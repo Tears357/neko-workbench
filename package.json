@@ -1,0 +1,103 @@
+{
+  "name": "neko-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-VRAM Electron desktop workbench for ComfyUI",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "build:electron": "node scripts/build-electron.mjs",
+    "build:renderer": "vite build",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && node scripts/build-electron.mjs && vite build",
+    "icon": "node scripts/make-icon.mjs",
+    "dist": "npm run build && node scripts/make-icon.mjs && electron-builder --win nsis zip",
+    "dev": "node scripts/dev.mjs",
+    "start": "electron ."
+  },
+  "build": {
+    "appId": "com.neko.workbench",
+    "productName": "猫猫工作台",
+    "npmRebuild": false,
+    "buildDependenciesFromSource": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist-electron/**/*",
+      "dist-renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "dist-electron/mcp-stdio.cjs",
+        "to": "mcp-stdio.cjs"
+      },
+      {
+        "from": "build/builtin-workflows",
+        "to": "builtin-workflows"
+      },
+      {
+        "from": "build/splash-videos",
+        "to": "splash-videos"
+      },
+      {
+        "from": "build/civitai-catalog.json.gz",
+        "to": "civitai-catalog.json.gz"
+      },
+      {
+        "from": "build/README-使用与MCP接入说明.txt",
+        "to": "../README-使用与MCP接入说明.txt"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "artifactName": "${productName}-${version}-win-${arch}.${ext}",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "猫猫工作台",
+      "installerLanguages": [
+        "zh_CN",
+        "en_US"
+      ],
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    }
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/ws": "^8.5.13",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^34.3.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.24.2",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}

@@ -1,0 +1,374 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { ModelDownloadLinks, OnlineModelMatch } from '../core/modelLookup';
+import type {
+  AgentClientId,
+  AgentClientInstallResult,
+  AgentClientStatus,
+  AppUpdateDownloadResult,
+  AppUpdateInfo,
+  AppUpdateProgress,
+  CivitaiCatalogMeta,
+  CivitaiCatalogQueryParams,
+  CivitaiCatalogQueryResult,
+  ComfyConfig,
+  ComfyLiveObjectInfo,
+  ComfyStatus,
+  CustomRecipe,
+  EditableControl,
+  GalleryItem,
+  GalleryMetadata,
+  GenerationEvent,
+  GpuTelemetry,
+  HubConnectivityItem,
+  HubModelCard,
+  HubModelFileOption,
+  HubSearchParams,
+  HubSearchResult,
+  InterrogateMode,
+  InterrogateResult,
+  K2BuildPromptParams,
+  K2BuildPromptResult,
+  K2CatalogResponse,
+  K2CharOutfitItem,
+  K2CharQueryResponse,
+  K2GitHubUpdateInfo,
+  K2PluginInstallProgress,
+  K2PluginInstallResult,
+  K2PluginStatus,
+  LocalInterrogatorBackend,
+  LogEntry,
+  McpServerInfo,
+  McpUiCommand,
+  ModelCategory,
+  ModelDownloadTask,
+  ModelHubConfig,
+  ModelScanResult,
+  PresetCoverMap,
+  PrivateAddonState,
+  SanitizeReport,
+  SplashVideoItem,
+  ThemeTone,
+  UserPromptEntry,
+  UserPromptImportResult,
+  UserPromptKind,
+  WorkflowCategory,
+  WorkflowDepCheckItem,
+  WorkflowNodeCheckResult,
+  WorkflowOverrides,
+  WorkflowPreset
+} from '../shared/types';
+
+export interface LoadedWorkflowResponse {
+  filePath: string;
+  raw: unknown;
+  controls: EditableControl[];
+}
+
+const workbenchApi = {
+  getPathForFile: (file: File): string => {
+    try {
+      const resolved = webUtils.getPathForFile(file);
+      if (resolved) return resolved;
+    } catch {
+      // fallback for non-Electron environments
+    }
+    return (file as unknown as { path?: string }).path || '';
+  },
+  getConfig: (): Promise<ComfyConfig> => ipcRenderer.invoke('config:get'),
+  saveConfig: (next: ComfyConfig): Promise<ComfyConfig> => ipcRenderer.invoke('config:save', next),
+  redetectConfig: (): Promise<ComfyConfig> => ipcRenderer.invoke('config:redetect'),
+
+  getAddon: (): Promise<PrivateAddonState> => ipcRenderer.invoke('addon:get'),
+  pickAddonDir: (): Promise<PrivateAddonState | null> => ipcRenderer.invoke('addon:pickDir'),
+  clearAddonDir: (): Promise<PrivateAddonState> => ipcRenderer.invoke('addon:clear'),
+  openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('shell:openExternal', url),
+  lookupModelOnline: (
+    filename: string
+  ): Promise<{ links: ModelDownloadLinks; matches: OnlineModelMatch[] }> =>
+    ipcRenderer.invoke('models:lookupOnline', filename),
+
+  getComfyStatus: (): Promise<ComfyStatus> => ipcRenderer.invoke('comfy:status'),
+  getComfyLogs: (): Promise<LogEntry[]> => ipcRenderer.invoke('comfy:logs'),
+  clearComfyLogs: (): Promise<boolean> => ipcRenderer.invoke('comfy:clearLogs'),
+  startComfy: (): Promise<ComfyStatus> => ipcRenderer.invoke('comfy:start'),
+  stopComfy: (): Promise<ComfyStatus> => ipcRenderer.invoke('comfy:stop'),
+  attachComfy: (): Promise<ComfyStatus> => ipcRenderer.invoke('comfy:attach'),
+  freeVram: (): Promise<{ ok: boolean; statusCode: number }> => ipcRenderer.invoke('comfy:free'),
+  interruptComfy: (): Promise<boolean> => ipcRenderer.invoke('comfy:interrupt'),
+  openNativeComfy: (): Promise<void> => ipcRenderer.invoke('comfy:openNative'),
+
+  getTelemetry: (): Promise<GpuTelemetry> => ipcRenderer.invoke('telemetry:get'),
+
+  loadWorkflowFile: (filePath: string): Promise<LoadedWorkflowResponse> =>
+    ipcRenderer.invoke('workflow:loadFile', filePath),
+  pickWorkflowFile: (): Promise<LoadedWorkflowResponse | null> =>
+    ipcRenderer.invoke('workflow:pickFile'),
+  reparseWorkflowControls: (rawWorkflow: unknown): Promise<EditableControl[]> =>
+    ipcRenderer.invoke('workflow:reparseControls', rawWorkflow),
+  pickImageFile: (): Promise<{ filePath: string; filename: string; dataUrl: string } | null> =>
+    ipcRenderer.invoke('workflow:pickImage'),
+  uploadImage: (
+    localFilePath: string
+  ): Promise<{ name: string; subfolder: string; type: string }> =>
+    ipcRenderer.invoke('workflow:uploadImage', localFilePath),
+  queueWorkflow: (payload: {
+    rawWorkflow: unknown;
+    overrides: WorkflowOverrides;
+  }): Promise<{ prompt_id: string; number: number; node_errors?: Record<string, unknown> }> =>
+    ipcRenderer.invoke('workflow:queue', payload),
+
+  listGallery: (
+    subfolder = ''
+  ): Promise<{ subfolders: string[]; items: GalleryItem[] }> =>
+    ipcRenderer.invoke('gallery:list', subfolder),
+  readGalleryMeta: (filePath: string): Promise<GalleryMetadata> =>
+    ipcRenderer.invoke('gallery:readMeta', filePath),
+  readImageDataUrl: (filePath: string): Promise<string> =>
+    ipcRenderer.invoke('gallery:readImageDataUrl', filePath),
+  openOutputFolder: (): Promise<string> => ipcRenderer.invoke('gallery:openFolder'),
+  revealGalleryFile: (filePath: string): Promise<boolean> =>
+    ipcRenderer.invoke('gallery:revealFile', filePath),
+
+  setTitleBarTheme: (tone: ThemeTone): Promise<boolean> =>
+    ipcRenderer.invoke('window:setTitleBarTheme', tone),
+
+  pickVideoFile: (): Promise<{ filePath: string; filename: string } | null> =>
+    ipcRenderer.invoke('workflow:pickVideo'),
+  exportWorkflowJson: (payload: {
+    rawWorkflow: unknown;
+    overrides: WorkflowOverrides;
+    suggestedName?: string;
+  }): Promise<{ canceled: boolean; filePath?: string }> =>
+    ipcRenderer.invoke('workflow:exportJson', payload),
+  exportSanitizedWorkflow: (payload: {
+    rawWorkflow: unknown;
+    overrides: WorkflowOverrides;
+    suggestedName?: string;
+  }): Promise<{
+    canceled: boolean;
+    filePath?: string;
+    checklistPath?: string;
+    report: SanitizeReport;
+  }> => ipcRenderer.invoke('workflow:exportSanitized', payload),
+  checkWorkflowDeps: (rawWorkflow: unknown): Promise<WorkflowDepCheckItem[]> =>
+    ipcRenderer.invoke('workflow:checkDeps', rawWorkflow),
+
+  scanModels: (): Promise<ModelScanResult> => ipcRenderer.invoke('models:scan'),
+  openModelFolder: (dirPath: string): Promise<string> =>
+    ipcRenderer.invoke('models:openFolder', dirPath),
+  revealModelFile: (filePath: string): Promise<boolean> =>
+    ipcRenderer.invoke('models:revealFile', filePath),
+  hubSearch: (params: HubSearchParams): Promise<HubSearchResult> =>
+    ipcRenderer.invoke('models:hubSearch', params),
+  hubResolveFiles: (card: HubModelCard): Promise<HubModelFileOption[]> =>
+    ipcRenderer.invoke('models:hubResolveFiles', card),
+  hubTestConnectivity: (overrideCfg?: Partial<ModelHubConfig>): Promise<HubConnectivityItem[]> =>
+    ipcRenderer.invoke('models:hubTestConnectivity', overrideCfg),
+  hubResolveDest: (payload: {
+    category: ModelCategory;
+    baseModel?: string;
+    customSubfolder?: string;
+    filename?: string;
+  }): Promise<{ destDir: string; destPath: string }> =>
+    ipcRenderer.invoke('models:hubResolveDest', payload),
+  hubDownload: (payload: {
+    card: HubModelCard;
+    file: HubModelFileOption;
+    category: ModelCategory;
+    customSubfolder?: string;
+  }): Promise<ModelDownloadTask> => ipcRenderer.invoke('models:hubDownload', payload),
+  hubCancelDownload: (taskId: string): Promise<boolean> =>
+    ipcRenderer.invoke('models:hubCancelDownload', taskId),
+  hubListDownloads: (): Promise<ModelDownloadTask[]> =>
+    ipcRenderer.invoke('models:hubListDownloads'),
+  getCivitaiCatalogMeta: (): Promise<CivitaiCatalogMeta> => ipcRenderer.invoke('catalog:getMeta'),
+  queryCivitaiCatalog: (params: CivitaiCatalogQueryParams): Promise<CivitaiCatalogQueryResult> =>
+    ipcRenderer.invoke('catalog:query', params),
+  clearCivitaiOnlineCache: (): Promise<CivitaiCatalogMeta> =>
+    ipcRenderer.invoke('catalog:clearOnlineCache'),
+  enrichLocalModelByHash: (fullPath: string): Promise<{
+    found: boolean;
+    message: string;
+    triggerWords?: string[];
+    baseModel?: string;
+    sourceUrl?: string;
+  }> => ipcRenderer.invoke('models:enrichLocalByHash', fullPath),
+
+  listCustomRecipes: (): Promise<CustomRecipe[]> => ipcRenderer.invoke('recipes:listCustom'),
+  saveCustomRecipe: (recipe: CustomRecipe): Promise<CustomRecipe[]> =>
+    ipcRenderer.invoke('recipes:saveCustom', recipe),
+  deleteCustomRecipe: (id: string): Promise<CustomRecipe[]> =>
+    ipcRenderer.invoke('recipes:deleteCustom', id),
+  exportRecipe: (payload: {
+    name: string;
+    content: string;
+    ext: 'json' | 'md';
+  }): Promise<{ canceled: boolean; filePath?: string }> =>
+    ipcRenderer.invoke('recipes:export', payload),
+
+  getComfyObjectInfo: (): Promise<ComfyLiveObjectInfo | null> =>
+    ipcRenderer.invoke('comfy:objectInfo'),
+
+  pickUpscaleWorkflow: (): Promise<{ filePath: string; filename: string } | null> =>
+    ipcRenderer.invoke('upscale:pickWorkflow'),
+  runUpscale: (payload: {
+    mediaPath: string;
+    mediaType: 'image' | 'video';
+    scale: number;
+  }): Promise<{
+    prompt_id: string;
+    number: number;
+    node_errors?: Record<string, unknown>;
+    mode: string;
+  }> => ipcRenderer.invoke('upscale:run', payload),
+
+  detectInterrogators: (): Promise<{
+    connected: boolean;
+    backends: LocalInterrogatorBackend[];
+    visionConfigured: boolean;
+  }> => ipcRenderer.invoke('interrogate:detectBackends'),
+  runInterrogate: (payload: {
+    imagePath: string;
+    backendId: string;
+    mode: InterrogateMode;
+    modelName?: string;
+  }): Promise<InterrogateResult> => ipcRenderer.invoke('interrogate:run', payload),
+
+  listPresetCovers: (): Promise<PresetCoverMap> => ipcRenderer.invoke('presets:listCovers'),
+  setPresetCover: (presetId: string, imagePath: string): Promise<PresetCoverMap> =>
+    ipcRenderer.invoke('presets:setCover', presetId, imagePath),
+  resolvePresetSidecarCover: (workflowPath: string): Promise<string> =>
+    ipcRenderer.invoke('presets:resolveSidecar', workflowPath),
+
+  listBuiltinPresets: (): Promise<WorkflowPreset[]> => ipcRenderer.invoke('presets:listBuiltin'),
+  getSplashStartupInfo: (): Promise<{ suppress: boolean; videos: SplashVideoItem[] }> =>
+    ipcRenderer.invoke('splash:getStartupInfo'),
+  checkMissingNodes: (rawWorkflow: unknown): Promise<WorkflowNodeCheckResult> =>
+    ipcRenderer.invoke('workflow:checkMissingNodes', rawWorkflow),
+  refreshComfyObjectInfo: (): Promise<boolean> => ipcRenderer.invoke('comfy:refreshObjectInfo'),
+  getK2PluginStatus: (): Promise<K2PluginStatus> => ipcRenderer.invoke('plugins:getK2Status'),
+  checkK2Update: (): Promise<K2GitHubUpdateInfo> => ipcRenderer.invoke('plugins:checkK2Update'),
+  getAppVersion: (): Promise<string> => ipcRenderer.invoke('appUpdate:getVersion'),
+  checkAppUpdate: (): Promise<AppUpdateInfo> => ipcRenderer.invoke('appUpdate:check'),
+  downloadAppUpdate: (assetUrl: string, assetName: string): Promise<AppUpdateDownloadResult> =>
+    ipcRenderer.invoke('appUpdate:download', assetUrl, assetName),
+  openAppReleases: (url?: string): Promise<void> =>
+    ipcRenderer.invoke('appUpdate:openReleases', url),
+  onAppUpdateProgress: (cb: (progress: AppUpdateProgress) => void) => {
+    const handler = (_e: unknown, data: AppUpdateProgress) => cb(data);
+    ipcRenderer.on('appUpdate:progress', handler);
+    return () => ipcRenderer.removeListener('appUpdate:progress', handler);
+  },
+  installK2FromGitHub: (): Promise<K2PluginInstallResult> =>
+    ipcRenderer.invoke('plugins:installK2FromGitHub'),
+  importK2FromZip: (): Promise<K2PluginInstallResult> => ipcRenderer.invoke('plugins:importK2FromZip'),
+  openK2PluginFolder: (): Promise<string> => ipcRenderer.invoke('plugins:openK2Folder'),
+  getK2Catalog: (): Promise<K2CatalogResponse> => ipcRenderer.invoke('k2:getCatalog'),
+  queryK2Chars: (params: {
+    q?: string;
+    work?: string;
+    offset?: number;
+    limit?: number;
+  }): Promise<K2CharQueryResponse> => ipcRenderer.invoke('k2:queryChars', params),
+  getK2CharOutfits: (charId: string): Promise<K2CharOutfitItem[]> =>
+    ipcRenderer.invoke('k2:getCharOutfits', charId),
+  buildK2Prompt: (params: K2BuildPromptParams): Promise<K2BuildPromptResult> =>
+    ipcRenderer.invoke('k2:buildPrompt', params),
+  onK2InstallProgress: (cb: (progress: K2PluginInstallProgress) => void) => {
+    const handler = (_e: unknown, data: K2PluginInstallProgress) => cb(data);
+    ipcRenderer.on('plugins:installProgress', handler);
+    return () => ipcRenderer.removeListener('plugins:installProgress', handler);
+  },
+
+  listUserPresets: (): Promise<WorkflowPreset[]> => ipcRenderer.invoke('presets:listUser'),
+  saveUserPreset: (input: {
+    name: string;
+    category: WorkflowCategory;
+    badge?: string;
+    description?: string;
+    rawWorkflow: unknown;
+  }): Promise<WorkflowPreset[]> => ipcRenderer.invoke('presets:saveUser', input),
+  deleteUserPreset: (id: string): Promise<WorkflowPreset[]> =>
+    ipcRenderer.invoke('presets:deleteUser', id),
+
+  listUserPrompts: (): Promise<UserPromptEntry[]> => ipcRenderer.invoke('prompts:listUser'),
+  saveUserPrompt: (
+    input: Omit<UserPromptEntry, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ): Promise<UserPromptEntry[]> => ipcRenderer.invoke('prompts:saveUser', input),
+  deleteUserPrompt: (id: string): Promise<UserPromptEntry[]> =>
+    ipcRenderer.invoke('prompts:deleteUser', id),
+  importUserPrompts: (defaults: {
+    kind: UserPromptKind;
+    cat?: string;
+    author?: string;
+    isNsfw?: boolean;
+  }): Promise<UserPromptImportResult> => ipcRenderer.invoke('prompts:importFiles', defaults),
+  exportUserPrompts: (): Promise<{ canceled: boolean; filePath?: string; count: number }> =>
+    ipcRenderer.invoke('prompts:exportJson'),
+
+  getMcpInfo: (): Promise<McpServerInfo> => ipcRenderer.invoke('mcp:getInfo'),
+  detectMcpClients: (): Promise<AgentClientStatus[]> => ipcRenderer.invoke('mcp:detectClients'),
+  installMcpClient: (clientId: AgentClientId): Promise<AgentClientInstallResult> =>
+    ipcRenderer.invoke('mcp:installClient', clientId),
+  uninstallMcpClient: (clientId: AgentClientId): Promise<AgentClientInstallResult> =>
+    ipcRenderer.invoke('mcp:uninstallClient', clientId),
+  syncActiveWorkflow: (
+    snapshot: {
+      preset: WorkflowPreset | null;
+      rawWorkflow: unknown;
+      overrides: WorkflowOverrides;
+    } | null
+  ): Promise<boolean> => ipcRenderer.invoke('mcp:syncActiveWorkflow', snapshot),
+
+  pickBackgroundMedia: (): Promise<{
+    filePath: string;
+    title: string;
+  } | null> => ipcRenderer.invoke('appearance:pickMedia'),
+  getSystemTheme: (): Promise<ThemeTone> => ipcRenderer.invoke('appearance:getSystemTheme'),
+  getSystemWallpaper: (): Promise<{ filePath: string; title: string } | null> =>
+    ipcRenderer.invoke('appearance:getSystemWallpaper'),
+  openReadmeFile: (): Promise<boolean> => ipcRenderer.invoke('help:openReadme'),
+  onSystemThemeChanged: (cb: (tone: ThemeTone) => void) => {
+    const handler = (_e: unknown, tone: ThemeTone) => cb(tone);
+    ipcRenderer.on('appearance:systemThemeChanged', handler);
+    return () => ipcRenderer.removeListener('appearance:systemThemeChanged', handler);
+  },
+
+  onMcpUiCommand: (cb: (cmd: McpUiCommand) => void) => {
+    const handler = (_e: unknown, data: McpUiCommand) => cb(data);
+    ipcRenderer.on('mcp:uiCommand', handler);
+    return () => ipcRenderer.removeListener('mcp:uiCommand', handler);
+  },
+
+  onComfyStatus: (cb: (status: ComfyStatus) => void) => {
+    const handler = (_e: unknown, data: ComfyStatus) => cb(data);
+    ipcRenderer.on('comfy:status', handler);
+    return () => ipcRenderer.removeListener('comfy:status', handler);
+  },
+  onComfyLog: (cb: (entry: LogEntry) => void) => {
+    const handler = (_e: unknown, data: LogEntry) => cb(data);
+    ipcRenderer.on('comfy:log', handler);
+    return () => ipcRenderer.removeListener('comfy:log', handler);
+  },
+  onTelemetry: (cb: (telemetry: GpuTelemetry) => void) => {
+    const handler = (_e: unknown, data: GpuTelemetry) => cb(data);
+    ipcRenderer.on('telemetry:update', handler);
+    return () => ipcRenderer.removeListener('telemetry:update', handler);
+  },
+  onGenerationEvent: (cb: (event: GenerationEvent) => void) => {
+    const handler = (_e: unknown, data: GenerationEvent) => cb(data);
+    ipcRenderer.on('generation:event', handler);
+    return () => ipcRenderer.removeListener('generation:event', handler);
+  },
+  onModelDownloadUpdate: (cb: (task: ModelDownloadTask) => void) => {
+    const handler = (_e: unknown, data: ModelDownloadTask) => cb(data);
+    ipcRenderer.on('models:downloadProgress', handler);
+    return () => {
+      ipcRenderer.removeListener('models:downloadProgress', handler);
+    };
+  }
+};
+
+contextBridge.exposeInMainWorld('workbench', workbenchApi);
+
+export type WorkbenchApi = typeof workbenchApi;

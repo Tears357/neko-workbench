@@ -1,0 +1,878 @@
+export type LaunchProfile = '8g_main' | '6g_ultra';
+export type BuiltinThemeBg =
+  | 'pastel-sakura'
+  | 'pastel-lavender'
+  | 'pastel-cloud'
+  | 'nebula-dark'
+  | 'aurora-dark';
+export type ThemeTone = 'light' | 'dark';
+export type WorkflowCategory = 'txt2img' | 'img2img' | 'edit' | 'replace' | 'video' | 'moss';
+
+export interface AppearanceConfig {
+  mode: 'preset' | 'image';
+  preset: BuiltinThemeBg;
+  themeTone: ThemeTone;
+  mediaPath: string;
+  wallpaperTitle: string;
+  dimOpacity: number;
+  cardOpacity: number;
+  followSystemTheme?: boolean;
+  userCustomized?: boolean;
+}
+
+export interface SplashConfig {
+  enabled: boolean;
+  volume: number;
+}
+
+export interface UpscaleConfig {
+  imageWorkflowPath: string;
+  videoWorkflowPath: string;
+  defaultScale: number;
+}
+
+export interface AppUpdateConfig {
+  autoCheckOnStartup: boolean;
+  repo: string;
+}
+
+export interface ComfyLiveObjectInfo {
+  unetNames: string[];
+  ckptNames: string[];
+  loraNames: string[];
+  samplers: string[];
+  schedulers: string[];
+  resolutionAspectRatios: string[];
+  resolutionMegapixels: string[];
+  comfyVersion?: string;
+  hasNativeSeedVR2: boolean;
+  hasNativeVideoUpscale: boolean;
+}
+
+export interface SplashVideoItem {
+  id: string;
+  filename: string;
+  url: string;
+}
+
+export type ModelHubSourceId =
+  | 'modelscope'
+  | 'hf_mirror'
+  | 'huggingface'
+  | 'civitai_green'
+  | 'civitai_red'
+  | 'github';
+
+export type ProxyMode = 'system' | 'direct' | 'custom';
+
+export interface ModelHubConfig {
+  proxyMode: ProxyMode;
+  proxyUrl: string;
+  bypassDomestic: boolean;
+  preferHfMirror: boolean;
+  githubMirrorPrefix: string;
+  civitaiApiKey: string;
+  hfToken: string;
+  modelScopeToken: string;
+  githubToken: string;
+  allowCivitaiNsfw: boolean;
+  organizeByBaseModel: boolean;
+  favoriteModelIds: string[];
+}
+
+export interface ComfyConfig {
+  installDir: string;
+  comfyUiDir: string;
+  pythonPath: string;
+  sharedModelsDir: string;
+  inputDir: string;
+  outputDir: string;
+  launchProfile: LaunchProfile;
+  preferredPort: number;
+  privateAddonDir: string;
+  minimizeToTrayOnClose: boolean;
+  showNsfwPromptTags: boolean;
+  showMascot: boolean;
+  visionApi?: {
+    enabled: boolean;
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+  };
+  mcpServer?: McpServerConfig;
+  modelHub?: ModelHubConfig;
+  appearance: AppearanceConfig;
+  splash?: SplashConfig;
+  upscale?: UpscaleConfig;
+  appUpdate?: AppUpdateConfig;
+}
+
+export interface McpServerConfig {
+  enabled: boolean;
+  port: number;
+}
+
+export interface McpServerInfo {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  httpUrl: string;
+  stdioCommand: string;
+  stdioArgs: string[];
+  stdioEnv?: Record<string, string>;
+  tools: Array<{ name: string; description: string }>;
+  error?: string;
+}
+
+export interface McpUiCommand {
+  tab?: 'create' | 'video' | 'interrogate' | 'gallery' | 'models';
+  presetId?: string;
+  workflowPath?: string;
+  positivePrompt?: string;
+  negativePrompt?: string;
+  promptMode?: 'replace' | 'append' | 'style';
+  recipe?: LoraRecipe;
+  notice?: string;
+}
+
+export type AgentClientId = 'dsh' | 'claude-code' | 'cursor' | 'claude-desktop';
+
+export interface AgentClientStatus {
+  id: AgentClientId;
+  name: string;
+  description: string;
+  transport: 'streamable-http' | 'stdio';
+  configPath: string;
+  skillPath?: string;
+  detected: boolean;
+  installed: boolean;
+  skillInstalled?: boolean;
+  restartHint: string;
+}
+
+export interface AgentClientInstallResult {
+  ok: boolean;
+  clientId: AgentClientId;
+  message: string;
+  backupPath?: string;
+  skillPath?: string;
+  status: AgentClientStatus;
+}
+
+export interface RunHistoryItem {
+  id: string;
+  presetName: string;
+  status: 'running' | 'done' | 'error';
+  startedAt: number;
+  elapsedSec?: number;
+  stepText?: string;
+}
+
+export interface ComfyStatus {
+  state: 'stopped' | 'starting' | 'running' | 'attached' | 'error';
+  pid: number | null;
+  port: number;
+  baseUrl: string;
+  message: string;
+  queueRemaining: number;
+}
+
+export interface GpuTelemetry {
+  available: boolean;
+  gpuName: string;
+  vramUsedMiB: number;
+  vramTotalMiB: number;
+  gpuUtilPct: number;
+  ramUsedMiB: number;
+  ramTotalMiB: number;
+  timestamp: number;
+}
+
+export interface LoraCatalogEntry {
+  index: number;
+  lora: string;
+  category: string;
+  styleNote: string;
+  minWeight: number;
+  maxWeight: number;
+  triggerWords?: string;
+  warning?: string;
+  exclusiveGroup?: string;
+}
+
+export interface LoraRecipeItem {
+  index: number;
+  lora: string;
+  strength: number;
+}
+
+export interface LoraRecipe {
+  id: string;
+  name: string;
+  targetFamily: 'krea2' | 'moss';
+  baseModel?: string;
+  description: string;
+  items: LoraRecipeItem[];
+  samplePrompt?: string;
+}
+
+export interface CustomRecipe extends LoraRecipe {
+  createdAt: number;
+  presetId?: string;
+  presetName?: string;
+  prompt?: string;
+  notes?: string;
+}
+
+export interface WorkflowPreset {
+  id: string;
+  name: string;
+  family: 'krea2' | 'moss' | 'h3' | 'generic';
+  category?: WorkflowCategory;
+  tags?: string[];
+  badge: string;
+  description: string;
+  filePath: string;
+  source: 'core' | 'builtin' | 'private' | 'imported';
+  notes?: string[];
+  loraCatalogId?: string;
+}
+
+export interface PowerLoraSlot {
+  index: number;
+  on: boolean;
+  lora: string;
+  strength: number;
+  strengthTwo: number | null;
+}
+
+export type EditableControl =
+  | {
+      kind: 'prompt';
+      nodeId: string;
+      title: string;
+      isNegative: boolean;
+      text: string;
+      isTemplate?: boolean;
+      field?: 'text' | 'value';
+    }
+  | {
+      kind: 'seed';
+      nodeId: string;
+      title: string;
+      field: 'noise_seed' | 'seed';
+      seed: number;
+      controlAfterGenerate: string;
+    }
+  | {
+      kind: 'video';
+      nodeId: string;
+      title: string;
+      filename: string;
+    }
+  | {
+      kind: 'model';
+      nodeId: string;
+      title: string;
+      nodeType: string;
+      modelName: string;
+      weightDtype?: string;
+    }
+  | {
+      kind: 'resolution';
+      nodeId: string;
+      title: string;
+      aspectRatio: string;
+      megapixels: string;
+      divisibleBy: string;
+      aspectOptions?: string[];
+      megapixelOptions?: string[];
+    }
+  | {
+      kind: 'sampler';
+      nodeId: string;
+      title: string;
+      seed: number;
+      controlAfterGenerate: string;
+      steps: number;
+      cfg: number;
+      samplerName: string;
+      scheduler: string;
+      denoise: number;
+      passLabel?: string;
+      groupTitle?: string;
+    }
+  | {
+      kind: 'boolean';
+      nodeId: string;
+      title: string;
+      value: boolean;
+    }
+  | {
+      kind: 'number';
+      nodeId: string;
+      title: string;
+      field: string;
+      value: number;
+      min: number;
+      max: number;
+      step: number;
+      extraFields?: Record<string, string>;
+    }
+  | {
+      kind: 'image';
+      nodeId: string;
+      title: string;
+      filename: string;
+    }
+  | {
+      kind: 'save_prefix';
+      nodeId: string;
+      title: string;
+      prefix: string;
+    }
+  | {
+      kind: 'lora_panel';
+      nodeId: string;
+      title: string;
+      slots: PowerLoraSlot[];
+      loaderKind?: 'rgthree' | 'lora_manager';
+    }
+  | {
+      kind: 'lora_single';
+      nodeId: string;
+      title: string;
+      nodeType: 'LoraLoader' | 'LoraLoaderModelOnly';
+      loraName: string;
+      strengthModel: number;
+      strengthClip?: number;
+    }
+  | {
+      kind: 'pose_studio';
+      nodeId: string;
+      title: string;
+      capturedImage: string;
+      viewWidth?: number;
+      viewHeight?: number;
+      poseSummary?: string;
+    }
+  | {
+      kind: 'dynamic_node';
+      nodeId: string;
+      nodeType: string;
+      title: string;
+      groupTitle?: string;
+      stage: DynamicNodeStage;
+      fields: DynamicWidgetField[];
+    };
+
+export type DynamicNodeStage =
+  | 'input'
+  | 'prompt'
+  | 'model'
+  | 'sampling'
+  | 'control'
+  | 'post'
+  | 'other';
+
+export interface DynamicWidgetField {
+  name: string;
+  label: string;
+  widgetIndex: number;
+  valueType: 'COMBO' | 'INT' | 'FLOAT' | 'BOOLEAN' | 'STRING';
+  value: string | number | boolean;
+  options?: string[];
+  min?: number;
+  max?: number;
+  step?: number;
+  multiline?: boolean;
+}
+
+export type InterrogateMode = 'full' | 'style' | 'character';
+
+export interface LocalInterrogatorBackend {
+  id: string;
+  nodeType: string;
+  label: string;
+  kind: 'tagger' | 'vlm';
+  supportsStyleSplit: boolean;
+  supportsCustomPrompt: boolean;
+  defaultModel?: string;
+  models?: string[];
+}
+
+export interface InterrogateResult {
+  source: 'png_meta' | 'comfy_local' | 'vision_api';
+  backendLabel: string;
+  rawText: string;
+  styleTags: string[];
+  subjectTags: string[];
+  styleDescription?: string;
+  subjectDescription?: string;
+  negativePrompt?: string;
+  elapsedSec?: number;
+}
+
+export type PresetCoverMap = Record<string, string>;
+
+export interface WorkflowOverrides {
+  loraPanels?: Record<string, PowerLoraSlot[]>;
+  [nodeId: string]: Record<string, any> | undefined;
+}
+
+export interface OutputImageRef {
+  filename: string;
+  subfolder: string;
+  type: string;
+  url: string;
+  fullPath?: string;
+}
+
+export interface GenerationEvent {
+  type: 'status' | 'executing' | 'progress' | 'preview' | 'executed' | 'error' | 'completed';
+  promptId?: string;
+  nodeId?: string | null;
+  nodeTitle?: string;
+  value?: number;
+  max?: number;
+  dataUrl?: string;
+  images?: OutputImageRef[];
+  error?: string;
+  elapsedSec?: number;
+  peakVramMiB?: number;
+  interrupted?: boolean;
+}
+
+export interface GalleryItem {
+  filename: string;
+  subfolder: string;
+  fullPath: string;
+  sizeBytes: number;
+  mtimeMs: number;
+  ext: string;
+  isVideo?: boolean;
+  hasPromptMeta: boolean;
+  hasWorkflowMeta: boolean;
+}
+
+export type ModelCategory =
+  | 'diffusion'
+  | 'checkpoints'
+  | 'loras'
+  | 'text_encoders'
+  | 'vae'
+  | 'controlnet'
+  | 'upscale'
+  | 'other';
+
+export interface ModelFileItem {
+  id: string;
+  name: string;
+  relativePath: string;
+  fullPath: string;
+  dirPath: string;
+  category: ModelCategory;
+  folderName: string;
+  sizeBytes: number;
+  mtimeMs: number;
+  previewPath?: string;
+  rootLabel: string;
+  baseModel?: string;
+  triggerWords?: string[];
+  source?: ModelHubSourceId | 'local';
+  sourceUrl?: string;
+  author?: string;
+  license?: string;
+  description?: string;
+  tags?: string[];
+  subfolder?: string;
+}
+
+export interface HubModelFileOption {
+  id: string;
+  name: string;
+  sizeBytes?: number;
+  downloadUrl: string;
+  sha256?: string;
+  format?: string;
+}
+
+export interface HubModelCard {
+  id: string;
+  source: ModelHubSourceId;
+  name: string;
+  author: string;
+  category: ModelCategory;
+  baseModel?: string;
+  description: string;
+  previewUrl?: string;
+  sourceUrl: string;
+  downloads?: number;
+  likes?: number;
+  triggerWords: string[];
+  tags: string[];
+  license?: string;
+  nsfw?: boolean;
+  files: HubModelFileOption[];
+}
+
+export interface HubSearchParams {
+  source: ModelHubSourceId;
+  query: string;
+  category?: 'all' | ModelCategory;
+  baseModel?: string;
+  sort?: 'hot' | 'downloads' | 'newest';
+  page?: number;
+  includeNsfw?: boolean;
+}
+
+export interface HubSearchResult {
+  source: ModelHubSourceId;
+  items: HubModelCard[];
+  hasMore: boolean;
+  error?: string;
+}
+
+export interface HubConnectivityItem {
+  source: ModelHubSourceId;
+  name: string;
+  host: string;
+  proxyNeed: 'direct' | 'recommended' | 'required';
+  proxyHint: string;
+  usesProxy: boolean;
+  ok: boolean;
+  statusCode?: number;
+  latencyMs?: number;
+  error?: string;
+}
+
+export interface ModelDownloadTask {
+  id: string;
+  filename: string;
+  source: ModelHubSourceId;
+  category: ModelCategory;
+  destDir: string;
+  destPath: string;
+  url: string;
+  totalBytes: number;
+  receivedBytes: number;
+  speedBytesPerSec: number;
+  status: 'queued' | 'downloading' | 'completed' | 'error' | 'canceled';
+  error?: string;
+  startedAt: number;
+}
+
+export interface ModelScanResult {
+  totalFiles: number;
+  totalBytes: number;
+  roots: Array<{ label: string; path: string; exists: boolean }>;
+  items: ModelFileItem[];
+  categoryCounts: Record<string, number>;
+  categoryBytes: Record<string, number>;
+}
+
+export interface WorkflowModelDep {
+  nodeId: string;
+  nodeTitle: string;
+  nodeType: string;
+  category: ModelCategory;
+  filename: string;
+  active: boolean;
+}
+
+export interface WorkflowDepCheckItem extends WorkflowModelDep {
+  found: boolean;
+  matchedPath?: string;
+  suggestedMatch?: string;
+}
+
+export interface SanitizeReport {
+  removedPrivateLoras: string[];
+  scrubbedPathCount: number;
+  warnings: string[];
+  modelChecklistMarkdown: string;
+}
+
+export interface GalleryMetadata {
+  filename: string;
+  promptJson: Record<string, unknown> | null;
+  workflowJson: Record<string, unknown> | null;
+  positivePrompts: string[];
+  seed?: number;
+}
+
+export interface PrivateAddonState {
+  loaded: boolean;
+  dir: string;
+  name: string;
+  version: string;
+  presets: WorkflowPreset[];
+  loraCatalogs: Record<string, LoraCatalogEntry[]>;
+  recipes: LoraRecipe[];
+  error?: string;
+}
+
+export interface LogEntry {
+  id: number;
+  stream: 'stdout' | 'stderr' | 'system';
+  text: string;
+  timestamp: number;
+}
+
+export interface K2PluginStatus {
+  installed: boolean;
+  version: string;
+  installDir: string;
+  comfyUiDir: string;
+  hasComfyDir: boolean;
+  githubRepoUrl: string;
+  quarkFallbackUrl: string;
+}
+
+export interface K2PluginInstallProgress {
+  stage: 'idle' | 'downloading' | 'extracting' | 'done' | 'error';
+  percent: number;
+  message: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+  extractedFiles?: number;
+  totalFiles?: number;
+}
+
+export interface K2PluginInstallResult {
+  ok: boolean;
+  message: string;
+  status: K2PluginStatus;
+  needsRestart: boolean;
+  canceled?: boolean;
+}
+
+export interface MissingWorkflowNode {
+  nodeType: string;
+  count: number;
+  titles: string[];
+  isK2Editorial: boolean;
+}
+
+export interface WorkflowNodeCheckResult {
+  connected: boolean;
+  missingNodes: MissingWorkflowNode[];
+}
+
+export interface K2MotifItem {
+  id: string;
+  title: string;
+  zh: string;
+  branch: string;
+  branchZh: string;
+  aspect: string;
+  aspectZh: string;
+  ratio: string;
+  words: number;
+  paras: number;
+  thumb: string;
+  tags: string[];
+}
+
+export interface K2CharacterItem {
+  id: string;
+  zh: string;
+  workEn: string;
+  workZh: string;
+  thumb: string;
+  pop: number;
+  local?: boolean;
+}
+
+export interface K2WorkItem {
+  id: string;
+  en: string;
+  zh: string;
+  count: number;
+}
+
+export interface K2CostumeTemplate {
+  id: string;
+  zh: string;
+  desc: string;
+}
+
+export interface K2CharOutfitItem {
+  id: string;
+  zh: string;
+}
+
+export interface K2CatalogResponse {
+  installed: boolean;
+  version: string;
+  totalMotifs: number;
+  totalChars: number;
+  motifs: K2MotifItem[];
+  branches: Array<{ id: string; zh: string }>;
+  aspects: string[];
+  costumeTemplates: K2CostumeTemplate[];
+  works: K2WorkItem[];
+}
+
+export interface K2CharQueryResponse {
+  total: number;
+  offset: number;
+  items: K2CharacterItem[];
+}
+
+export interface K2BuildPromptParams {
+  charId: string;
+  motifId: string;
+  aspect: string;
+  costume: string;
+  item?: string;
+  noText?: boolean;
+  displayText?: string;
+}
+
+export interface K2BuildPromptResult {
+  ok: boolean;
+  text: string;
+  words?: number;
+  paras?: number;
+  error?: string;
+}
+
+export type UserPromptKind = 'preset' | 'template';
+
+export interface UserPromptEntry {
+  id: string;
+  kind: UserPromptKind;
+  name: string;
+  cat: string;
+  tags: string;
+  negative?: string;
+  desc?: string;
+  ratio?: string;
+  author?: string;
+  isNsfw?: boolean;
+  format?: 'tags' | 'structured';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserPromptImportResult {
+  canceled: boolean;
+  entries: UserPromptEntry[];
+  importedCount: number;
+  skippedDuplicates: number;
+  errors: string[];
+}
+
+export interface K2GitHubUpdateInfo {
+  ok: boolean;
+  hasUpdate: boolean;
+  localVersion: string;
+  remoteVersion: string;
+  localSha?: string;
+  remoteSha?: string;
+  remoteDate?: string;
+  remoteMessage?: string;
+  error?: string;
+}
+
+export type CivitaiCatalogMediaFilter = 'all' | 'image' | 'video';
+
+export interface CivitaiCatalogItem {
+  id: number;
+  name: string;
+  zhName: string;
+  type: string;
+  categories: string[];
+  versionGroup: string;
+  families: string[];
+  mediaKind: 'image' | 'video' | 'both' | 'audio';
+  downloads: number;
+  likes: number;
+  author: string;
+  sourceUrl: string;
+  previewUrl: string;
+  fullPreviewUrl: string;
+  isNsfw: boolean;
+  isVideoPreview: boolean;
+  date: string;
+  baseModels: string[];
+  triggerWords?: string[];
+  cachedFromOnline?: boolean;
+  cachedAt?: string;
+}
+
+export interface CivitaiCatalogMeta {
+  builtinUpdatedAt: string;
+  author: string;
+  totalBuiltin: number;
+  totalCachedOnline: number;
+  lastOnlineSyncAt?: string;
+  totalMerged: number;
+  imageCount: number;
+  videoCount: number;
+  familyCounts: Record<string, number>;
+}
+
+export interface CivitaiCatalogQueryParams {
+  mediaType?: CivitaiCatalogMediaFilter;
+  family?: string;
+  itemType?: string;
+  categories?: string[];
+  catMatchMode?: 'and' | 'or';
+  query?: string;
+  sort?: 'downloads' | 'likes' | 'newest' | 'cached_first';
+  includeNsfw?: boolean;
+  onlyCachedOnline?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface CivitaiCatalogQueryResult {
+  items: CivitaiCatalogItem[];
+  total: number;
+  page: number;
+  totalPages: number;
+  hasMore: boolean;
+  meta: CivitaiCatalogMeta;
+  availableCategories: string[];
+}
+
+export interface AppUpdateAsset {
+  name: string;
+  downloadUrl: string;
+  sizeBytes: number;
+  kind: 'setup' | 'zip' | 'other';
+}
+
+export interface AppUpdateInfo {
+  ok: boolean;
+  hasUpdate: boolean;
+  notPublishedYet?: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  repo: string;
+  releaseUrl: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  setupAsset?: AppUpdateAsset;
+  zipAsset?: AppUpdateAsset;
+  error?: string;
+}
+
+export interface AppUpdateProgress {
+  stage: 'downloading' | 'launching' | 'done' | 'error';
+  percent: number;
+  message: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+  filePath?: string;
+}
+
+export interface AppUpdateDownloadResult {
+  ok: boolean;
+  filePath?: string;
+  launched?: boolean;
+  message: string;
+}

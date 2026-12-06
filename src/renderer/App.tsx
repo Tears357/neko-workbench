@@ -1,0 +1,910 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  BookOpen,
+  Box,
+  Download,
+  ExternalLink,
+  Film,
+  HelpCircle,
+  Image as ImageIcon,
+  Moon,
+  Palette,
+  Play,
+  PlugZap,
+  ScanEye,
+  Settings,
+  Square,
+  Sun,
+  Terminal,
+  Trash2,
+  Wand2
+} from 'lucide-react';
+import { loadSessionDraft, patchSessionDraft } from '../core/draftStore';
+import type {
+  AppearanceConfig,
+  AppUpdateInfo,
+  ComfyConfig,
+  ComfyStatus,
+  CustomRecipe,
+  GenerationEvent,
+  GpuTelemetry,
+  LogEntry,
+  LoraRecipe,
+  McpServerInfo,
+  ModelScanResult,
+  PrivateAddonState,
+  SplashVideoItem,
+  WorkflowCategory,
+  WorkflowDepCheckItem,
+  WorkflowOverrides,
+  WorkflowPreset
+} from '../shared/types';
+import { GalleryView } from './components/GalleryView';
+import { GuideModal } from './components/GuideModal';
+import { InterrogateView } from './components/InterrogateView';
+import { ModelsView } from './components/ModelsView';
+import { NekoMascot } from './components/NekoMascot';
+import { ProcessLogView } from './components/ProcessLogView';
+import { RecipesView } from './components/RecipesView';
+import { SettingsView } from './components/SettingsView';
+import { SplashOverlay } from './components/SplashOverlay';
+import { StudioView } from './components/StudioView';
+import { AppearanceModal, BrandMark, Toast, toMediaUrl } from './components/ui';
+
+type NavTab =
+  | 'create'
+  | 'video'
+  | 'interrogate'
+  | 'recipes'
+  | 'models'
+  | 'gallery'
+  | 'logs'
+  | 'settings';
+
+const LAST_SPLASH_STORAGE_KEY = 'neko_last_splash_v1';
+
+function pickRandomSplashVideo(videos: SplashVideoItem[]): SplashVideoItem | null {
+  if (!videos || videos.length === 0) return null;
+  if (videos.length === 1) return videos[0];
+
+  let lastFilename = '';
+  try {
+    lastFilename = localStorage.getItem(LAST_SPLASH_STORAGE_KEY) || '';
+  } catch {
+    lastFilename = '';
+  }
+
+  const pool = videos.filter((v) => v.filename !== lastFilename);
+  const candidates = pool.length > 0 ? pool : videos;
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+
+  try {
+    localStorage.setItem(LAST_SPLASH_STORAGE_KEY, chosen.filename);
+  } catch {
+    // ignore storage write failures
+  }
+  return chosen;
+}
+
+const DEFAULT_APPEARANCE: AppearanceConfig = {
+  mode: 'preset',
+  preset: 'pastel-sakura',
+  themeTone: 'light',
+  mediaPath: '',
+  wallpaperTitle: '樱紫晴空',
+  dimOpacity: 0.28,
+  cardOpacity: 0.86,
+  userCustomized: false
+};
+
+export default function App() {
+  const [tab, setTab] = useState<NavTab>(() => loadSessionDraft().lastTab || 'create');
+  const [config, setConfig] = useState<ComfyConfig | null>(null);
+  const [addon, setAddon] = useState<PrivateAddonState | null>(null);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [systemTone, setSystemTone] = useState<'light' | 'dark'>('light');
+  const [toastMsg, setToastMsg] = useState('');
+
+  const [comfyStatus, setComfyStatus] = useState<ComfyStatus>({
+    state: 'stopped',
+    pid: null,
+    port: 8188,
+    baseUrl: 'http://127.0.0.1:8188',
+    message: '初始化中...',
+    queueRemaining: 0
+  });
+  const [telemetry, setTelemetry] = useState<GpuTelemetry>({
+    available: false,
+    gpuName: 'GPU',
+    vramUsedMiB: 0,
+    vramTotalMiB: 8188,
+    gpuUtilPct: 0,
+    ramUsedMiB: 0,
+    ramTotalMiB: 32768,
+    timestamp: 0
+  });
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [genEvent, setGenEvent] = useState<GenerationEvent | null>(null);
+  const [freeHint, setFreeHint] = useState<string>('');
+  const [probingComfy, setProbingComfy] = useState(false);
+
+  const [modelScan, setModelScan] = useState<ModelScanResult | null>(null);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [customRecipes, setCustomRecipes] = useState<CustomRecipe[]>([]);
+  const [userPresets, setUserPresets] = useState<WorkflowPreset[]>([]);
+  const [builtinPresets, setBuiltinPresets] = useState<WorkflowPreset[]>([]);
+  const [splashVideos, setSplashVideos] = useState<SplashVideoItem[]>([]);
+  const [activeSplash, setActiveSplash] = useState<SplashVideoItem | null>(null);
+  const splashTriggeredRef = useRef(false);
+  const updateCheckedRef = useRef(false);
+  const [appUpdateBanner, setAppUpdateBanner] = useState<AppUpdateInfo | null>(null);
+  const [studioIsGenerating, setStudioIsGenerating] = useState(false);
+  const [mcpInfo, setMcpInfo] = useState<McpServerInfo | null>(null);
+  const [pendingRecipe, setPendingRecipe] = useState<LoraRecipe | null>(null);
+  const [pendingPromptPatch, setPendingPromptPatch] = useState<{
+    mode: 'replace' | 'append' | 'style';
+    positive: string;
+    negative?: string;
+  } | null>(null);
+
+  const [importedWorkflow, setImportedWorkflow] = useState<{
+    filePath: string;
+    raw: unknown;
+  } | null>(null);
+  const [incomingInterrogatePath, setIncomingInterrogatePath] = useState<string | null>(null);
+  const [studioSnapshot, setStudioSnapshot] = useState<{
+    preset: WorkflowPreset | null;
+    rawWorkflow: unknown;
+    overrides: WorkflowOverrides;
+    depChecks: WorkflowDepCheckItem[];
+  }>({
+    preset: null,
+    rawWorkflow: null,
+    overrides: {},
+    depChecks: []
+  });
+
+  const handleSplashFinish = useCallback(() => {
+    setActiveSplash(null);
+  }, []);
+
+  const notify = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 2600);
+  }, []);
+
+  const refreshModels = useCallback(async () => {
+    setModelsLoading(true);
+    try {
+      const res = await window.workbench.scanModels();
+      setModelScan(res);
+    } finally {
+      setModelsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const [cfg, add, st, tel, initialLogs, recipes, models, savedPresets, builtins, mcp, splashInfo, sysTone] =
+        await Promise.all([
+          window.workbench.getConfig(),
+          window.workbench.getAddon(),
+          window.workbench.getComfyStatus(),
+          window.workbench.getTelemetry(),
+          window.workbench.getComfyLogs(),
+          window.workbench.listCustomRecipes(),
+          window.workbench.scanModels(),
+          window.workbench.listUserPresets(),
+          window.workbench.listBuiltinPresets(),
+          window.workbench.getMcpInfo(),
+          window.workbench.getSplashStartupInfo(),
+          window.workbench.getSystemTheme()
+        ]);
+      setSystemTone(sysTone);
+      setConfig(cfg);
+      setAddon(add);
+      setComfyStatus(st);
+      setTelemetry(tel);
+      setLogs(initialLogs);
+      setCustomRecipes(recipes);
+      setModelScan(models);
+      setUserPresets(savedPresets);
+      setBuiltinPresets(builtins);
+      setMcpInfo(mcp);
+      setSplashVideos(splashInfo.videos);
+      if (!splashTriggeredRef.current) {
+        splashTriggeredRef.current = true;
+        if (!splashInfo.suppress && cfg.splash?.enabled !== false && splashInfo.videos.length > 0) {
+          setActiveSplash(pickRandomSplashVideo(splashInfo.videos));
+        }
+      }
+      if (!updateCheckedRef.current && cfg.appUpdate?.autoCheckOnStartup !== false) {
+        updateCheckedRef.current = true;
+        window.setTimeout(() => {
+          void window.workbench
+            .checkAppUpdate()
+            .then((info) => {
+              if (info.ok && info.hasUpdate) {
+                setAppUpdateBanner(info);
+                notify(`发现猫猫工作台新版本 v${info.latestVersion}，可在「设置」一键更新`);
+              }
+            })
+            .catch(() => {});
+        }, 3500);
+      }
+    })();
+
+    const offStatus = window.workbench.onComfyStatus((st) => setComfyStatus(st));
+    const offSysTheme = window.workbench.onSystemThemeChanged((tone) => setSystemTone(tone));
+    const offTel = window.workbench.onTelemetry((t) => setTelemetry(t));
+    const offLog = window.workbench.onComfyLog((entry) =>
+      setLogs((prev) => [...prev.slice(-499), entry])
+    );
+    const offGen = window.workbench.onGenerationEvent((ev) => setGenEvent(ev));
+    const offMcpUi = window.workbench.onMcpUiCommand((cmd) => {
+      if (cmd.tab) setTab(cmd.tab);
+      if (cmd.workflowPath) {
+        void window.workbench.loadWorkflowFile(cmd.workflowPath).then((loaded) => {
+          setImportedWorkflow({ filePath: loaded.filePath, raw: loaded.raw });
+          if (!cmd.tab) setTab('create');
+        });
+      }
+      if (cmd.positivePrompt || cmd.negativePrompt) {
+        setPendingPromptPatch({
+          mode: cmd.promptMode || 'replace',
+          positive: cmd.positivePrompt || '',
+          negative: cmd.negativePrompt
+        });
+        if (!cmd.tab) setTab('create');
+      }
+      if (cmd.recipe) {
+        setPendingRecipe(cmd.recipe);
+        if (!cmd.tab) setTab('create');
+      }
+      if (cmd.notice) {
+        notify(cmd.notice);
+      }
+    });
+
+    return () => {
+      offStatus();
+      offSysTheme();
+      offTel();
+      offLog();
+      offGen();
+      offMcpUi();
+    };
+  }, [notify]);
+
+  const appearance = config?.appearance ?? DEFAULT_APPEARANCE;
+  const effectiveAppearance: AppearanceConfig = React.useMemo(() => {
+    if (!appearance.followSystemTheme) return appearance;
+    const isDarkPreset = appearance.preset === 'nebula-dark' || appearance.preset === 'aurora-dark';
+    let nextPreset = appearance.preset;
+    if (appearance.mode !== 'image') {
+      if (systemTone === 'dark' && !isDarkPreset) nextPreset = 'nebula-dark';
+      if (systemTone === 'light' && isDarkPreset) nextPreset = 'pastel-sakura';
+    }
+    return {
+      ...appearance,
+      themeTone: systemTone,
+      preset: nextPreset
+    };
+  }, [appearance, systemTone]);
+
+  useEffect(() => {
+    if (tab === 'create' || tab === 'video') {
+      patchSessionDraft({ lastTab: tab });
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    void window.workbench.setTitleBarTheme(effectiveAppearance.themeTone || 'light');
+  }, [effectiveAppearance.themeTone]);
+
+  const isRunning = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
+  const vramPct = telemetry.vramTotalMiB
+    ? Math.min(100, Math.round((telemetry.vramUsedMiB / telemetry.vramTotalMiB) * 100))
+    : 0;
+  const ramPct = telemetry.ramTotalMiB
+    ? Math.min(100, Math.round((telemetry.ramUsedMiB / telemetry.ramTotalMiB) * 100))
+    : 0;
+
+  const handleProfileChange = async (profile: '8g_main' | '6g_ultra') => {
+    if (!config) return;
+    const saved = await window.workbench.saveConfig({ ...config, launchProfile: profile });
+    setConfig(saved);
+  };
+
+  const handleAppearanceChange = async (nextApp: AppearanceConfig) => {
+    if (!config) return;
+    const nextCfg = { ...config, appearance: nextApp };
+    setConfig(nextCfg);
+    await window.workbench.saveConfig(nextCfg);
+  };
+
+  const handleToggleShowNsfw = async (next: boolean) => {
+    if (!config) return;
+    const nextCfg = { ...config, showNsfwPromptTags: next };
+    setConfig(nextCfg);
+    await window.workbench.saveConfig(nextCfg);
+  };
+
+  const handleFreeVram = async () => {
+    const res = await window.workbench.freeVram();
+    setFreeHint(res.ok ? '已清理' : '未连接');
+    setTimeout(() => setFreeHint(''), 2200);
+  };
+
+  const handleStartComfy = async () => {
+    notify('正在启动 ComfyUI 引擎（可在「日志」页查看实时进度）...');
+    const res = await window.workbench.startComfy();
+    if (res.state === 'running' || res.state === 'attached') {
+      notify(`ComfyUI 引擎已就绪 (:${res.port})`);
+    } else if (res.state === 'error') {
+      notify(res.message);
+      if (res.message.includes('main.py')) {
+        setTab('settings');
+      }
+    }
+  };
+
+  const handleAttachComfy = async () => {
+    setProbingComfy(true);
+    try {
+      const res = await window.workbench.attachComfy();
+      if (res.state === 'running' || res.state === 'attached') {
+        notify(`已成功接入 ComfyUI (:${res.port})`);
+      } else {
+        notify('未探测到运行中的 ComfyUI (8188-8195)，可点击「启动引擎」直接拉起');
+      }
+    } finally {
+      setProbingComfy(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const filePath = window.workbench.getPathForFile(file);
+    if (filePath && filePath.toLowerCase().endsWith('.json')) {
+      try {
+        const loaded = await window.workbench.loadWorkflowFile(filePath);
+        setImportedWorkflow({ filePath: loaded.filePath, raw: loaded.raw });
+        setTab('create');
+        notify(`已载入工作流: ${loaded.filePath.split(/[\\/]/).pop()}`);
+      } catch (err) {
+        notify(`工作流载入失败: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  };
+
+  const handleSaveCustomRecipe = async (recipe: CustomRecipe) => {
+    const next = await window.workbench.saveCustomRecipe(recipe);
+    setCustomRecipes(next);
+  };
+
+  const handleDeleteCustomRecipe = async (id: string) => {
+    const next = await window.workbench.deleteCustomRecipe(id);
+    setCustomRecipes(next);
+    notify('已删除自定义配方');
+  };
+
+  const handleSaveUserPreset = async (input: {
+    name: string;
+    category: WorkflowCategory;
+    badge?: string;
+    description?: string;
+    rawWorkflow: unknown;
+  }) => {
+    const next = await window.workbench.saveUserPreset(input);
+    setUserPresets(next);
+    notify(`已保存本地预设: ${input.name}`);
+  };
+
+  const handleDeleteUserPreset = async (id: string) => {
+    const next = await window.workbench.deleteUserPreset(id);
+    setUserPresets(next);
+    notify('已删除本地预设');
+  };
+
+  const handleSnapshotChange = useCallback(
+    (snapshot: {
+      preset: WorkflowPreset | null;
+      rawWorkflow: unknown;
+      overrides: WorkflowOverrides;
+      depChecks: WorkflowDepCheckItem[];
+    }) => {
+      setStudioSnapshot(snapshot);
+      void window.workbench.syncActiveWorkflow({
+        preset: snapshot.preset,
+        rawWorkflow: snapshot.rawWorkflow,
+        overrides: snapshot.overrides
+      });
+    },
+    []
+  );
+
+  const isStudioTab = tab === 'create' || tab === 'video';
+
+  return (
+    <div
+      className="app-root"
+      data-theme={effectiveAppearance.themeTone || 'light'}
+      data-bg-mode={effectiveAppearance.mode}
+      data-bg-preset={effectiveAppearance.preset}
+      style={
+        {
+          '--bg-dim': String(effectiveAppearance.dimOpacity),
+          '--card-alpha': String(effectiveAppearance.cardOpacity)
+        } as React.CSSProperties
+      }
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={(e) => void handleDrop(e)}
+    >
+      {effectiveAppearance.mode === 'image' && effectiveAppearance.mediaPath && (
+        <img
+          className="bg-media-layer"
+          src={toMediaUrl(effectiveAppearance.mediaPath)}
+          alt="background"
+        />
+      )}
+      {effectiveAppearance.mode === 'image' && <div className="bg-dim-layer" />}
+
+      <div className="app-shell">
+        <header className="topbar">
+          <div className="brand-group">
+            <BrandMark size={22} />
+            <span className="brand-title">猫猫工作台</span>
+            {addon?.loaded ? (
+              <span className="pill pill-violet">扩展包 · {addon.presets.length} 预设</span>
+            ) : (
+              <span className="pill pill-cyan">v1.0 · 全功能</span>
+            )}
+            {mcpInfo?.running && (
+              <button
+                type="button"
+                className="pill pill-emerald"
+                style={{ cursor: 'pointer', border: 'none' }}
+                title={`Agent MCP 已就绪: ${mcpInfo.httpUrl}（点击查看接入配置）`}
+                onClick={() => setTab('settings')}
+              >
+                MCP :{mcpInfo.port}
+              </button>
+            )}
+            <span
+              className={`pill ${
+                isRunning
+                  ? 'pill-emerald'
+                  : comfyStatus.state === 'starting'
+                    ? 'pill-amber'
+                    : comfyStatus.state === 'error'
+                      ? 'pill-danger'
+                      : 'pill-slate'
+              }`}
+              style={{ cursor: comfyStatus.state === 'error' || comfyStatus.state === 'starting' ? 'pointer' : undefined }}
+              title={comfyStatus.message}
+              onClick={() => {
+                if (comfyStatus.state === 'error' || comfyStatus.state === 'starting') {
+                  setTab('logs');
+                }
+              }}
+            >
+              <Activity size={11} />
+              {comfyStatus.state === 'running'
+                ? `托管 :${comfyStatus.port}`
+                : comfyStatus.state === 'attached'
+                  ? `已接入 :${comfyStatus.port}`
+                  : comfyStatus.state === 'starting'
+                    ? '启动中'
+                    : comfyStatus.state === 'error'
+                      ? '启动失败 · 看日志'
+                      : '未启动'}
+            </span>
+          </div>
+
+          <div className="telemetry-strip">
+            <div className="telemetry-pill">
+              <div className="telemetry-pill-text tabular">
+                <span>VRAM</span>
+                <strong>
+                  {(telemetry.vramUsedMiB / 1024).toFixed(1)}/{(telemetry.vramTotalMiB / 1024).toFixed(1)}G
+                </strong>
+              </div>
+              <div className="mini-bar-track">
+                <div
+                  className="meter-fill"
+                  style={{
+                    width: `${vramPct}%`,
+                    background:
+                      vramPct > 88
+                        ? 'var(--accent-rose)'
+                        : 'linear-gradient(90deg, #8b5cf6, #ec4899)'
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="telemetry-pill">
+              <div className="telemetry-pill-text tabular">
+                <span>RAM</span>
+                <strong>
+                  {(telemetry.ramUsedMiB / 1024).toFixed(1)}/{(telemetry.ramTotalMiB / 1024).toFixed(0)}G
+                </strong>
+              </div>
+              <div className="mini-bar-track">
+                <div
+                  className="meter-fill"
+                  style={{
+                    width: `${ramPct}%`,
+                    background: 'linear-gradient(90deg, #38bdf8, #10b981)'
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="topbar-controls">
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                const isDark = effectiveAppearance.themeTone === 'dark';
+                void handleAppearanceChange({
+                  ...appearance,
+                  followSystemTheme: false,
+                  mode: appearance.mode === 'image' ? 'image' : 'preset',
+                  preset: isDark ? 'pastel-sakura' : 'nebula-dark',
+                  themeTone: isDark ? 'light' : 'dark',
+                  cardOpacity: isDark ? 0.86 : 0.88,
+                  userCustomized: true
+                });
+              }}
+              title={effectiveAppearance.themeTone === 'dark' ? '切换浅色昼间模式' : '切换深色暗黑模式'}
+            >
+              {effectiveAppearance.themeTone === 'dark' ? (
+                <>
+                  <Sun size={12} color="#f59e0b" /> 浅色
+                </>
+              ) : (
+                <>
+                  <Moon size={12} color="#8b5cf6" /> 暗黑
+                </>
+              )}
+            </button>
+
+            <button
+              className="btn btn-sm"
+              onClick={() => setAppearanceOpen(true)}
+              title="切换主题配色与静态背景"
+            >
+              <Palette size={12} color="#ec4899" /> 主题背景
+            </button>
+
+            <button
+              className="btn btn-sm"
+              onClick={() => setGuideOpen(true)}
+              title="查看猫猫工作台使用说明与插件启用引导"
+            >
+              <HelpCircle size={12} color="#8b5cf6" /> 使用说明
+            </button>
+
+            {appUpdateBanner?.hasUpdate && (
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => setTab('settings')}
+                title={`发现新版本 v${appUpdateBanner.latestVersion}，点击前往设置下载更新`}
+              >
+                <Download size={12} /> 新版本 v{appUpdateBanner.latestVersion}
+              </button>
+            )}
+
+            <select
+              className="select"
+              style={{ width: 108, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
+              value={config?.launchProfile || '8g_main'}
+              onChange={(e) => void handleProfileChange(e.target.value as '8g_main' | '6g_ultra')}
+              disabled={isRunning}
+              title="ComfyUI 启动显存档位"
+            >
+              <option value="8g_main">8G 主力档</option>
+              <option value="6g_ultra">6G 救砖档</option>
+            </select>
+
+            {!isRunning ? (
+              <>
+                <button
+                  className="btn btn-emerald btn-sm"
+                  onClick={() => void handleStartComfy()}
+                  disabled={comfyStatus.state === 'starting'}
+                >
+                  <Play size={12} /> {comfyStatus.state === 'starting' ? '启动中...' : '启动引擎'}
+                </button>
+                <button
+                  className="btn btn-sm"
+                  disabled={probingComfy}
+                  onClick={() => void handleAttachComfy()}
+                >
+                  <PlugZap size={12} /> {probingComfy ? '探测中...' : '探测'}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => void handleFreeVram()}
+                  title="卸载模型释放显存"
+                >
+                  <Trash2 size={12} /> {freeHint || '清显存'}
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => void window.workbench.openNativeComfy()}
+                >
+                  <ExternalLink size={12} /> 原生画布
+                </button>
+                <button
+                  className="btn btn-danger btn-sm"
+                  onClick={() => void window.workbench.stopComfy()}
+                >
+                  <Square size={11} /> 停止
+                </button>
+              </>
+            )}
+          </div>
+        </header>
+
+        <div className="main-body">
+          <nav className="nav-rail">
+            <button
+              className={`nav-btn ${tab === 'create' ? 'active' : ''}`}
+              onClick={() => setTab('create')}
+            >
+              <Wand2 size={18} />
+              <span>创作</span>
+            </button>
+            <button
+              className={`nav-btn ${tab === 'video' ? 'active' : ''}`}
+              onClick={() => setTab('video')}
+            >
+              <Film size={18} />
+              <span>视频</span>
+            </button>
+            <button
+              className={`nav-btn ${tab === 'interrogate' ? 'active' : ''}`}
+              onClick={() => setTab('interrogate')}
+            >
+              <ScanEye size={18} />
+              <span>反推</span>
+            </button>
+
+            <div className="nav-divider" />
+
+            <button
+              className={`nav-btn ${tab === 'recipes' ? 'active' : ''}`}
+              onClick={() => setTab('recipes')}
+            >
+              <BookOpen size={18} />
+              <span>方案</span>
+            </button>
+            <button
+              className={`nav-btn ${tab === 'models' ? 'active' : ''}`}
+              onClick={() => setTab('models')}
+            >
+              <Box size={18} />
+              <span>模型</span>
+            </button>
+            <button
+              className={`nav-btn ${tab === 'gallery' ? 'active' : ''}`}
+              onClick={() => setTab('gallery')}
+            >
+              <ImageIcon size={18} />
+              <span>画廊</span>
+            </button>
+
+            <div className="nav-divider" />
+
+            <button
+              className={`nav-btn ${tab === 'logs' ? 'active' : ''}`}
+              onClick={() => setTab('logs')}
+            >
+              <Terminal size={18} />
+              <span>日志</span>
+            </button>
+            <button
+              className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
+              onClick={() => setTab('settings')}
+            >
+              <Settings size={18} />
+              <span>设置</span>
+            </button>
+          </nav>
+
+          <main className="workspace-content">
+            <div
+              style={{
+                display: isStudioTab ? 'flex' : 'none',
+                flex: 1,
+                minWidth: 0,
+                minHeight: 0
+              }}
+            >
+              <StudioView
+                active={isStudioTab}
+                workspaceMode={tab === 'video' ? 'video' : 'create'}
+                addon={addon}
+                userPresets={userPresets}
+                builtinPresets={builtinPresets}
+                comfyStatus={comfyStatus}
+                genEvent={genEvent}
+                inputDir={config?.inputDir || ''}
+                showNsfwPromptTags={Boolean(config?.showNsfwPromptTags)}
+                onToggleShowNsfw={(next) => void handleToggleShowNsfw(next)}
+                upscaleConfig={config?.upscale}
+                modelScan={modelScan}
+                customRecipes={customRecipes}
+                externalWorkflow={importedWorkflow}
+                pendingRecipe={pendingRecipe}
+                pendingPromptPatch={pendingPromptPatch}
+                onGeneratingChange={setStudioIsGenerating}
+                onClearExternalWorkflow={() => setImportedWorkflow(null)}
+                onClearPendingRecipe={() => setPendingRecipe(null)}
+                onClearPendingPromptPatch={() => setPendingPromptPatch(null)}
+                onOpenInterrogate={() => setTab('interrogate')}
+                onWorkflowSnapshotChange={handleSnapshotChange}
+                onSaveUserPreset={(input) => void handleSaveUserPreset(input)}
+                onDeleteUserPreset={(id) => void handleDeleteUserPreset(id)}
+                onSaveCustomRecipe={(r) => void handleSaveCustomRecipe(r)}
+                onRefreshModels={() => refreshModels()}
+                onStartComfy={() => void handleStartComfy()}
+                onAttachComfy={() => void handleAttachComfy()}
+                onGoToModels={() => setTab('models')}
+                onOpenGallery={() => setTab('gallery')}
+                onOpenSettings={() => setTab('settings')}
+                onNotify={notify}
+              />
+            </div>
+
+            <div
+              style={{
+                display: tab === 'interrogate' ? 'flex' : 'none',
+                flex: 1,
+                minWidth: 0,
+                minHeight: 0
+              }}
+            >
+              <InterrogateView
+                comfyStatus={comfyStatus}
+                incomingImagePath={incomingInterrogatePath}
+                onClearIncomingImagePath={() => setIncomingInterrogatePath(null)}
+                onApplyPromptToStudio={(patch) => {
+                  setPendingPromptPatch(patch);
+                  setTab('create');
+                  notify('已将反推词注入创作面板');
+                }}
+                onNotify={notify}
+              />
+            </div>
+
+            {tab === 'recipes' && (
+              <RecipesView
+                addon={addon}
+                customRecipes={customRecipes}
+                activePreset={studioSnapshot.preset}
+                activeRawWorkflow={studioSnapshot.rawWorkflow}
+                activeOverrides={studioSnapshot.overrides}
+                onApplyRecipeToStudio={(rec) => {
+                  setPendingRecipe(rec);
+                  setTab('create');
+                }}
+                onDeleteCustomRecipe={(id) => void handleDeleteCustomRecipe(id)}
+                onNotify={notify}
+              />
+            )}
+
+            {tab === 'models' && (
+              <ModelsView
+                config={config}
+                scanResult={modelScan}
+                loading={modelsLoading}
+                depChecks={studioSnapshot.depChecks}
+                onRefresh={() => void refreshModels()}
+                onConfigSaved={(next) => setConfig(next)}
+                onApplyPromptToStudio={(patch) => {
+                  setPendingPromptPatch({
+                    mode: patch.mode || 'append',
+                    positive: patch.positive || ''
+                  });
+                  setTab('create');
+                }}
+                onNotify={notify}
+              />
+            )}
+
+            {tab === 'gallery' && (
+              <GalleryView
+                upscaleConfig={config?.upscale}
+                comfyStatus={comfyStatus}
+                onLoadWorkflowToStudio={(filePath, raw) => {
+                  setImportedWorkflow({ filePath, raw });
+                  setTab('create');
+                }}
+                onSendToInterrogate={(filePath) => {
+                  setIncomingInterrogatePath(filePath);
+                  setTab('interrogate');
+                }}
+                onOpenSettings={() => setTab('settings')}
+                onUpscaleStarted={() => setTab('create')}
+                onNotify={notify}
+              />
+            )}
+
+            {tab === 'logs' && (
+              <ProcessLogView
+                config={config}
+                comfyStatus={comfyStatus}
+                logs={logs}
+                onClearLogs={async () => {
+                  await window.workbench.clearComfyLogs();
+                  setLogs([]);
+                }}
+              />
+            )}
+
+            {tab === 'settings' && (
+              <SettingsView
+                config={config}
+                addon={addon}
+                splashVideoCount={splashVideos.length}
+                onPreviewSplash={() => {
+                  const next = pickRandomSplashVideo(splashVideos);
+                  if (next) setActiveSplash(next);
+                }}
+                onConfigSaved={(next) => {
+                  setConfig(next);
+                  void refreshModels();
+                  void window.workbench.getMcpInfo().then(setMcpInfo);
+                }}
+                onAddonReloaded={(next) => setAddon(next)}
+                onOpenAppearanceModal={() => setAppearanceOpen(true)}
+                onOpenGuideModal={() => setGuideOpen(true)}
+                onNotify={notify}
+              />
+            )}
+          </main>
+        </div>
+      </div>
+
+      <AppearanceModal
+        open={appearanceOpen}
+        appearance={appearance}
+        onChange={(next) => void handleAppearanceChange(next)}
+        onClose={() => setAppearanceOpen(false)}
+      />
+
+      <GuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+
+      <NekoMascot
+        visible={config?.showMascot !== false}
+        comfyStatus={comfyStatus}
+        genEvent={genEvent}
+        isGenerating={studioIsGenerating}
+      />
+
+      <Toast message={toastMsg} />
+
+      {activeSplash && (
+        <SplashOverlay
+          video={activeSplash}
+          volume={config?.splash?.volume ?? 0.35}
+          onFinish={handleSplashFinish}
+        />
+      )}
+    </div>
+  );
+}

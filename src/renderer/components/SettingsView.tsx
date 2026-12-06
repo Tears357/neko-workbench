@@ -1,0 +1,1348 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { BookOpen, Bot, CheckCircle2, Copy, Download, ExternalLink, FolderOpen, PackagePlus, Palette, Play, Plug, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
+import { clearAllWorkflowDrafts } from '../../core/draftStore';
+import type {
+  AgentClientId,
+  AgentClientStatus,
+  AppUpdateConfig,
+  AppUpdateInfo,
+  AppUpdateProgress,
+  ComfyConfig,
+  ComfyLiveObjectInfo,
+  K2GitHubUpdateInfo,
+  K2PluginInstallProgress,
+  K2PluginStatus,
+  McpServerInfo,
+  PrivateAddonState,
+  SplashConfig,
+  UpscaleConfig
+} from '../../shared/types';
+import { PrecisionSlider, SectionLabel, ToggleSwitch } from './ui';
+
+interface Props {
+  config: ComfyConfig | null;
+  addon: PrivateAddonState | null;
+  splashVideoCount: number;
+  onPreviewSplash: () => void;
+  onConfigSaved: (next: ComfyConfig) => void;
+  onAddonReloaded: (next: PrivateAddonState) => void;
+  onOpenAppearanceModal: () => void;
+  onOpenGuideModal: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export const SettingsView: React.FC<Props> = ({
+  config,
+  addon,
+  splashVideoCount,
+  onPreviewSplash,
+  onConfigSaved,
+  onAddonReloaded,
+  onOpenAppearanceModal,
+  onOpenGuideModal,
+  onNotify
+}) => {
+  const [draft, setDraft] = useState<ComfyConfig | null>(config);
+  const [savedNotice, setSavedNotice] = useState('');
+  const [mcpInfo, setMcpInfo] = useState<McpServerInfo | null>(null);
+  const [mcpCopyHint, setMcpCopyHint] = useState('');
+  const [agentClients, setAgentClients] = useState<AgentClientStatus[]>([]);
+  const [busyClientId, setBusyClientId] = useState<AgentClientId | null>(null);
+  const [k2Status, setK2Status] = useState<K2PluginStatus | null>(null);
+  const [k2UpdateInfo, setK2UpdateInfo] = useState<K2GitHubUpdateInfo | null>(null);
+  const [k2CheckingUpdate, setK2CheckingUpdate] = useState(false);
+  const [k2Progress, setK2Progress] = useState<K2PluginInstallProgress | null>(null);
+  const [k2Busy, setK2Busy] = useState(false);
+  const [appVersion, setAppVersion] = useState('1.0.0');
+  const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [appCheckingUpdate, setAppCheckingUpdate] = useState(false);
+  const [appDownloadingUpdate, setAppDownloadingUpdate] = useState(false);
+  const [appUpdateProgress, setAppUpdateProgress] = useState<AppUpdateProgress | null>(null);
+  const [liveInfo, setLiveInfo] = useState<ComfyLiveObjectInfo | null>(null);
+  const splashSaveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setDraft(config);
+  }, [config]);
+
+  const refreshAgentClients = async () => {
+    try {
+      const list = await window.workbench.detectMcpClients();
+      setAgentClients(list);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    void window.workbench.getMcpInfo().then(setMcpInfo).catch(() => {});
+    void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
+    void window.workbench.getAppVersion().then(setAppVersion).catch(() => {});
+    void window.workbench.getComfyObjectInfo().then(setLiveInfo).catch(() => {});
+    void refreshAgentClients();
+    const offK2 = window.workbench.onK2InstallProgress((p) => {
+      setK2Progress(p);
+      if (p.stage === 'done' || p.stage === 'error') {
+        void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
+      }
+    });
+    const offAppUpdate = window.workbench.onAppUpdateProgress((p) => {
+      setAppUpdateProgress(p);
+    });
+    return () => {
+      offK2();
+      offAppUpdate();
+    };
+  }, [config]);
+
+  useEffect(() => {
+    return () => {
+      if (splashSaveTimerRef.current !== null) {
+        window.clearTimeout(splashSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  if (!draft) return null;
+
+  const splashEnabled = draft.splash?.enabled !== false;
+  const splashVolume = draft.splash?.volume ?? 0.35;
+  const upscaleCfg: UpscaleConfig = {
+    imageWorkflowPath: draft.upscale?.imageWorkflowPath || '',
+    videoWorkflowPath: draft.upscale?.videoWorkflowPath || '',
+    defaultScale: draft.upscale?.defaultScale ?? 2.0
+  };
+  const appUpdateCfg: AppUpdateConfig = {
+    autoCheckOnStartup: draft.appUpdate?.autoCheckOnStartup !== false,
+    repo: draft.appUpdate?.repo || 'Tears357/neko-workbench'
+  };
+
+  const persistAppUpdate = async (patch: Partial<AppUpdateConfig>, message?: string) => {
+    const nextAppUpdate: AppUpdateConfig = {
+      ...appUpdateCfg,
+      ...patch
+    };
+    const nextConfig: ComfyConfig = {
+      ...draft,
+      appUpdate: nextAppUpdate
+    };
+    setDraft(nextConfig);
+    const saved = await window.workbench.saveConfig(nextConfig);
+    onConfigSaved(saved);
+    if (message) onNotify(message);
+  };
+
+  const persistUpscale = async (patch: Partial<UpscaleConfig>, message?: string) => {
+    const nextUpscale: UpscaleConfig = {
+      ...upscaleCfg,
+      ...patch
+    };
+    const nextConfig: ComfyConfig = {
+      ...draft,
+      upscale: nextUpscale
+    };
+    setDraft(nextConfig);
+    const saved = await window.workbench.saveConfig(nextConfig);
+    onConfigSaved(saved);
+    if (message) onNotify(message);
+  };
+
+  const persistSplash = (nextSplash: SplashConfig, immediate = false) => {
+    const nextConfig: ComfyConfig = {
+      ...draft,
+      splash: nextSplash
+    };
+    setDraft(nextConfig);
+    if (splashSaveTimerRef.current !== null) {
+      window.clearTimeout(splashSaveTimerRef.current);
+      splashSaveTimerRef.current = null;
+    }
+    const commit = async () => {
+      const saved = await window.workbench.saveConfig(nextConfig);
+      onConfigSaved(saved);
+    };
+    if (immediate) {
+      void commit();
+    } else {
+      splashSaveTimerRef.current = window.setTimeout(() => {
+        splashSaveTimerRef.current = null;
+        void commit();
+      }, 180);
+    }
+  };
+
+  const handleSave = async () => {
+    const saved = await window.workbench.saveConfig(draft);
+    onConfigSaved(saved);
+    const reloaded = await window.workbench.getAddon();
+    onAddonReloaded(reloaded);
+    const nextMcp = await window.workbench.getMcpInfo().catch(() => null);
+    if (nextMcp) setMcpInfo(nextMcp);
+    setSavedNotice('配置已保存');
+    setTimeout(() => setSavedNotice(''), 2500);
+  };
+
+  return (
+    <div className="pane-scroll" style={{ flex: 1, maxWidth: 940 }}>
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Palette size={15} color="#f472b6" />
+            外观、背景壁纸与窗口行为
+          </span>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm" onClick={onOpenGuideModal}>
+              <BookOpen size={12} /> 查看使用说明
+            </button>
+            <button type="button" className="btn btn-sm" onClick={onOpenAppearanceModal}>
+              <Palette size={12} /> 打开主题配色与背景设置
+            </button>
+          </div>
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>点击关闭按钮时最小化到系统托盘</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              默认关闭即彻底退出（防止后台残留；已启用单实例锁，重复打开只会聚焦现有窗口）
+            </div>
+          </div>
+          <ToggleSwitch
+            checked={draft.minimizeToTrayOnClose}
+            label="最小化到托盘"
+            onChange={(next) => setDraft({ ...draft, minimizeToTrayOnClose: next })}
+          />
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>显示右下角猫猫状态挂件</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              Q版猫猫状态徽章，零显存占用，点击可收起或展开
+            </div>
+          </div>
+          <ToggleSwitch
+            checked={draft.showMascot !== false}
+            label="显示猫猫挂件"
+            onChange={(next) => setDraft({ ...draft, showMascot: next })}
+          />
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>启动开场动画（每次启动随机触发）</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              {splashVideoCount > 0
+                ? `已内置 ${splashVideoCount} 段动画，右上角默认提供 Skip 跳过按钮`
+                : '当前未检测到开场动画视频'}
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {splashVideoCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={onPreviewSplash}
+                title="随机试播一段启动动画"
+              >
+                <Play size={12} /> 随机试播
+              </button>
+            )}
+            <ToggleSwitch
+              checked={splashEnabled}
+              label="启用开场动画"
+              onChange={(next) =>
+                persistSplash({ enabled: next, volume: splashVolume }, true)
+              }
+            />
+          </div>
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>开场动画音量</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              默认保持柔和音量（35%），拖动滑块即可实时保存
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 230 }}>
+            {splashVolume <= 0 ? (
+              <VolumeX size={15} color="var(--text-secondary)" />
+            ) : (
+              <Volume2 size={15} color="#8b5cf6" />
+            )}
+            <div style={{ flex: 1 }}>
+              <PrecisionSlider
+                value={Math.round(splashVolume * 100)}
+                min={0}
+                max={100}
+                step={5}
+                showNumberInput={false}
+                disabled={!splashEnabled}
+                onChange={(pct) =>
+                  persistSplash(
+                    { enabled: splashEnabled, volume: Math.round(pct) / 100 },
+                    false
+                  )
+                }
+              />
+            </div>
+            <span
+              className="tabular"
+              style={{
+                width: 38,
+                textAlign: 'right',
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'var(--text-secondary)'
+              }}
+            >
+              {Math.round(splashVolume * 100)}%
+            </span>
+          </div>
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>Prompt Forge 解锁 NSFW 专属板块（标签 / 预设 / 模板）</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              默认隐藏以保持公共分发界面洁净，开启后可在词库助手的 NSFW 板块检索成人向标签、预设与模板
+            </div>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(draft.showNsfwPromptTags)}
+            label="解锁 NSFW 板块"
+            onChange={(next) => setDraft({ ...draft, showNsfwPromptTags: next })}
+          />
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>本地工作流草稿与反推缓存</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              切换界面或重启后自动保留提示词、参数修改、MOSS 坐标框与反推结果；若需彻底重置可在此清空
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              clearAllWorkflowDrafts();
+              onNotify('已清空所有本地草稿缓存');
+            }}
+          >
+            <Trash2 size={12} /> 清空缓存草稿
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span>可选：外部 OpenAI 兼容视觉反推 API（本机未装 VLM 节点时兜底）</span>
+          <ToggleSwitch
+            checked={Boolean(draft.visionApi?.enabled)}
+            label="启用视觉 API"
+            onChange={(next) =>
+              setDraft({
+                ...draft,
+                visionApi: {
+                  enabled: next,
+                  baseUrl: draft.visionApi?.baseUrl || '',
+                  apiKey: draft.visionApi?.apiKey || '',
+                  model: draft.visionApi?.model || ''
+                }
+              })
+            }
+          />
+        </div>
+        {draft.visionApi?.enabled && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="field">
+              <label>Base URL (例如 https://api.siliconflow.cn/v1)</label>
+              <input
+                className="input"
+                value={draft.visionApi.baseUrl}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    visionApi: { ...draft.visionApi!, baseUrl: e.target.value }
+                  })
+                }
+              />
+            </div>
+            <div className="field-row">
+              <div className="field">
+                <label>API Key</label>
+                <input
+                  type="password"
+                  className="input"
+                  value={draft.visionApi.apiKey}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      visionApi: { ...draft.visionApi!, apiKey: e.target.value }
+                    })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label>视觉模型名 (如 Qwen/Qwen2.5-VL-72B-Instruct)</label>
+                <input
+                  className="input"
+                  value={draft.visionApi.model}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      visionApi: { ...draft.visionApi!, model: e.target.value }
+                    })
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Bot size={15} color="#8b5cf6" />
+            Agent / MCP 接管服务（让 AI 助手直接调用工作台）
+          </span>
+          {mcpInfo?.running ? (
+            <span className="pill pill-emerald">监听中 {mcpInfo.httpUrl}</span>
+          ) : (
+            <span className="pill pill-slate">未启动</span>
+          )}
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>启用内置 MCP 服务 (仅限本机 127.0.0.1)</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              开启后，Antigravity / Claude / Cursor 等 Agent 可直接列出预设、解析工作流、出图、反推画风与推送 UI 状态（改端口需点击底部保存）
+            </div>
+          </div>
+          <ToggleSwitch
+            checked={draft.mcpServer?.enabled !== false}
+            label="启用内置 MCP 服务"
+            onChange={(next) =>
+              setDraft({
+                ...draft,
+                mcpServer: {
+                  enabled: next,
+                  port: draft.mcpServer?.port || 18188
+                }
+              })
+            }
+          />
+        </div>
+
+        <div className="field-row" style={{ alignItems: 'flex-end' }}>
+          <div className="field">
+            <label>MCP 监听端口 (默认 18188)</label>
+            <input
+              type="number"
+              className="input tabular"
+              min={1024}
+              max={65535}
+              value={draft.mcpServer?.port ?? 18188}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  mcpServer: {
+                    enabled: draft.mcpServer?.enabled !== false,
+                    port: Number(e.target.value) || 18188
+                  }
+                })
+              }
+            />
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                const url = mcpInfo?.httpUrl || `http://127.0.0.1:${draft.mcpServer?.port || 18188}/mcp`;
+                const snippet = JSON.stringify(
+                  {
+                    mcpServers: {
+                      'neko-workbench': {
+                        url
+                      }
+                    }
+                  },
+                  null,
+                  2
+                );
+                void navigator.clipboard.writeText(snippet);
+                setMcpCopyHint('已复制 HTTP MCP 配置');
+                setTimeout(() => setMcpCopyHint(''), 2200);
+              }}
+            >
+              <Copy size={12} /> 复制 HTTP MCP 配置
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                const snippet = JSON.stringify(
+                  {
+                    mcpServers: {
+                      'neko-workbench': {
+                        command: mcpInfo?.stdioCommand || 'node',
+                        args: mcpInfo?.stdioArgs || [],
+                        env: mcpInfo?.stdioEnv || {}
+                      }
+                    }
+                  },
+                  null,
+                  2
+                );
+                void navigator.clipboard.writeText(snippet);
+                setMcpCopyHint('已复制 Stdio MCP 配置');
+                setTimeout(() => setMcpCopyHint(''), 2200);
+              }}
+            >
+              <Copy size={12} /> 复制 Stdio MCP 配置
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                const port = mcpInfo?.port || draft.mcpServer?.port || 18188;
+                const dshYaml = [
+                  '- insert:',
+                  '    - id: neko-workbench-mcp',
+                  "      name: '@deepseek-ai/dsh-mcp-client'",
+                  '      config:',
+                  '        serverName: neko_workbench',
+                  '        transport: streamable-http',
+                  `        url: http://127.0.0.1:${port}/mcp`,
+                  '        failOnStartupError: false',
+                  '        reconnect:',
+                  '          enabled: true'
+                ].join('\n');
+                void navigator.clipboard.writeText(dshYaml);
+                setMcpCopyHint('已复制 DSH YAML 配置');
+                setTimeout(() => setMcpCopyHint(''), 2200);
+              }}
+            >
+              <Copy size={12} /> 复制 DSH YAML 配置
+            </button>
+            {mcpCopyHint && <span className="pill pill-emerald">{mcpCopyHint}</span>}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Plug size={12} /> 一键快捷接入本机 Agent 客户端（自动备份原配置）
+            </span>
+            <button type="button" className="btn btn-sm" onClick={() => void refreshAgentClients()}>
+              <RefreshCw size={11} /> 重新扫描
+            </button>
+          </div>
+          {agentClients.map((client) => {
+            const busy = busyClientId === client.id;
+            return (
+              <div
+                key={client.id}
+                className="switch-row"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 9,
+                  background: 'var(--glass-well)',
+                  border: '1px solid var(--border-glow)'
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 600, fontSize: 12 }}>{client.name}</span>
+                    <span className={`pill ${client.detected ? 'pill-cyan' : 'pill-slate'}`} style={{ fontSize: 10 }}>
+                      {client.detected ? '已检测到' : '未检测到'}
+                    </span>
+                    {client.installed && (
+                      <span className="pill pill-emerald" style={{ fontSize: 10 }}>
+                        <CheckCircle2 size={10} /> 已接入
+                        {client.id === 'dsh' && client.skillInstalled ? ' · 含调试技能' : ''}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                    {client.description}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${client.installed ? '' : 'btn-primary'}`}
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusyClientId(client.id);
+                      try {
+                        const res = await window.workbench.installMcpClient(client.id);
+                        onNotify(res.message);
+                        await refreshAgentClients();
+                      } catch (err) {
+                        onNotify(err instanceof Error ? err.message : String(err));
+                      } finally {
+                        setBusyClientId(null);
+                      }
+                    }}
+                  >
+                    {client.installed ? '更新接入' : '一键接入'}
+                  </button>
+                  {client.installed && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusyClientId(client.id);
+                        try {
+                          const res = await window.workbench.uninstallMcpClient(client.id);
+                          onNotify(res.message);
+                          await refreshAgentClients();
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setBusyClientId(null);
+                        }
+                      }}
+                    >
+                      移除
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {mcpInfo?.tools && mcpInfo.tools.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {mcpInfo.tools.map((t) => (
+              <span key={t.name} className="pill pill-violet" title={t.description}>
+                {t.name}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Sparkles size={15} color="#8b5cf6" />
+            工作台版本与 GitHub 自动更新
+          </span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.0.0'}</span>
+            <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
+          </div>
+        </div>
+
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>启动时自动检查 GitHub 新版本</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              复用「模型库」中的代理节点或 GitHub 加速前缀检测 GitHub Releases，发现新版会在顶部提醒
+            </div>
+          </div>
+          <ToggleSwitch
+            checked={appUpdateCfg.autoCheckOnStartup}
+            onChange={(next) =>
+              void persistAppUpdate(
+                { autoCheckOnStartup: next },
+                next ? '已开启启动时自动检查工作台更新' : '已关闭启动时自动检查工作台更新'
+              )
+            }
+          />
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)', minWidth: 92 }}>GitHub 仓库：</span>
+          <input
+            className="input"
+            style={{ flex: 1, minWidth: 210 }}
+            value={appUpdateCfg.repo}
+            placeholder="Tears357/neko-workbench"
+            onChange={(e) =>
+              setDraft({
+                ...draft,
+                appUpdate: {
+                  ...appUpdateCfg,
+                  repo: e.target.value
+                }
+              })
+            }
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={appCheckingUpdate || appDownloadingUpdate}
+            onClick={async () => {
+              setAppCheckingUpdate(true);
+              try {
+                const saved = await window.workbench.saveConfig({
+                  ...draft,
+                  appUpdate: appUpdateCfg
+                });
+                onConfigSaved(saved);
+                const info = await window.workbench.checkAppUpdate();
+                setAppUpdateInfo(info);
+                if (!info.ok) {
+                  onNotify(info.error || '检查工作台更新失败');
+                } else if (info.hasUpdate) {
+                  onNotify(`发现猫猫工作台新版本 v${info.latestVersion}！`);
+                } else if (info.notPublishedYet) {
+                  onNotify(`仓库 ${info.repo} 暂未发布首个 GitHub Release`);
+                } else {
+                  onNotify(`猫猫工作台已是最新版本 (v${info.currentVersion})`);
+                }
+              } finally {
+                setAppCheckingUpdate(false);
+              }
+            }}
+          >
+            <RefreshCw size={12} /> {appCheckingUpdate ? '检查中...' : '立即检查更新'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void window.workbench.openAppReleases(appUpdateInfo?.releaseUrl)}
+          >
+            <ExternalLink size={12} /> 打开发布页
+          </button>
+        </div>
+
+        {appUpdateInfo && (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 9,
+              background: 'var(--glass-well)',
+              border: '1px solid var(--border-glow)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              fontSize: 12
+            }}
+          >
+            {!appUpdateInfo.ok ? (
+              <div style={{ color: '#ef4444' }}>
+                检查更新失败：{appUpdateInfo.error}（可在「模型 → 代理与加速」检查代理或填写 GitHub 加速前缀）
+              </div>
+            ) : appUpdateInfo.notPublishedYet ? (
+              <div style={{ color: 'var(--text-secondary)' }}>
+                仓库 <code>{appUpdateInfo.repo}</code> 尚未发布首个 GitHub Release，待上传 Release 后即可自动检测更新。
+              </div>
+            ) : appUpdateInfo.hasUpdate ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="pill pill-amber">
+                    发现新版本 v{appUpdateInfo.latestVersion}
+                  </span>
+                  {appUpdateInfo.releaseName && (
+                    <strong style={{ color: 'var(--text-primary)' }}>{appUpdateInfo.releaseName}</strong>
+                  )}
+                  {appUpdateInfo.publishedAt && (
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      发布时间：{appUpdateInfo.publishedAt.slice(0, 10)}
+                    </span>
+                  )}
+                </div>
+                {appUpdateInfo.releaseNotes && (
+                  <pre
+                    style={{
+                      margin: 0,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'rgba(15, 23, 42, 0.06)',
+                      fontSize: 11.5,
+                      color: 'var(--text-secondary)',
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      maxHeight: 120,
+                      overflowY: 'auto'
+                    }}
+                  >
+                    {appUpdateInfo.releaseNotes}
+                  </pre>
+                )}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {appUpdateInfo.setupAsset && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={appDownloadingUpdate}
+                      onClick={async () => {
+                        if (!appUpdateInfo.setupAsset) return;
+                        setAppDownloadingUpdate(true);
+                        try {
+                          const res = await window.workbench.downloadAppUpdate(
+                            appUpdateInfo.setupAsset.downloadUrl,
+                            appUpdateInfo.setupAsset.name
+                          );
+                          onNotify(res.message);
+                        } finally {
+                          setAppDownloadingUpdate(false);
+                        }
+                      }}
+                    >
+                      <Download size={12} />{' '}
+                      {appDownloadingUpdate ? '正在下载...' : '下载并安装新版 (.exe)'}
+                    </button>
+                  )}
+                  {appUpdateInfo.zipAsset && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={appDownloadingUpdate}
+                      onClick={async () => {
+                        if (!appUpdateInfo.zipAsset) return;
+                        setAppDownloadingUpdate(true);
+                        try {
+                          const res = await window.workbench.downloadAppUpdate(
+                            appUpdateInfo.zipAsset.downloadUrl,
+                            appUpdateInfo.zipAsset.name
+                          );
+                          onNotify(res.message);
+                        } finally {
+                          setAppDownloadingUpdate(false);
+                        }
+                      }}
+                    >
+                      <Download size={12} /> 下载便携版 (.zip)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void window.workbench.openAppReleases(appUpdateInfo.releaseUrl)}
+                  >
+                    <ExternalLink size={12} /> 前往 Release 页面下载
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div style={{ color: 'var(--text-secondary)' }}>
+                当前已是最新版本（v{appUpdateInfo.currentVersion}）。
+              </div>
+            )}
+          </div>
+        )}
+
+        {appUpdateProgress && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+              {appUpdateProgress.message} ({appUpdateProgress.percent}%)
+            </div>
+            <div className="meter-track">
+              <div
+                className="meter-fill"
+                style={{ width: `${appUpdateProgress.percent}%`, background: 'var(--signature-grad)' }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <PackagePlus size={15} color="#ec4899" />
+            K2-Editorial 官方授权内置扩展（0 显存占用）
+          </span>
+          {k2Status?.installed ? (
+            <span className="pill pill-emerald">
+              已安装 {k2Status.version ? `v${k2Status.version}` : ''}
+            </span>
+          ) : (
+            <span className="pill pill-amber">未安装</span>
+          )}
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+          配套内置「K2 白垩光标准档」「K2 平面设计档」工作流，内置 558 条母题、2,432 位角色立绘与 2,800+ 套服装库。安装目标：
+          <code>{k2Status?.installDir || '<ComfyUI>/custom_nodes/Comfyui-K2-Editorial'}</code>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={k2Busy || k2CheckingUpdate}
+            onClick={async () => {
+              setK2CheckingUpdate(true);
+              try {
+                const info = await window.workbench.checkK2Update();
+                setK2UpdateInfo(info);
+                if (!info.ok) {
+                  onNotify(info.error || '检查 K2 更新失败');
+                } else if (info.hasUpdate) {
+                  onNotify(
+                    `发现 K2-Editorial 新版 (${info.remoteVersion || info.remoteSha || 'latest'})，可点「从 GitHub 更新」`
+                  );
+                } else {
+                  onNotify(`K2-Editorial 已是最新版本 (${info.localVersion || info.remoteSha || ''})`);
+                }
+              } finally {
+                setK2CheckingUpdate(false);
+              }
+            }}
+          >
+            <RefreshCw size={12} /> {k2CheckingUpdate ? '检查中...' : '检查 GitHub 更新'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={k2Busy || !k2Status?.hasComfyDir}
+            onClick={async () => {
+              setK2Busy(true);
+              try {
+                const res = await window.workbench.installK2FromGitHub();
+                setK2Status(res.status);
+                if (res.ok) setK2UpdateInfo(null);
+                onNotify(res.message);
+              } finally {
+                setK2Busy(false);
+              }
+            }}
+          >
+            <Download size={12} /> {k2Busy ? '安装中...' : k2Status?.installed ? '从 GitHub 更新' : 'GitHub 一键安装'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() =>
+              void window.workbench.openExternal(
+                k2Status?.quarkFallbackUrl || 'https://pan.quark.cn/s/bfad1553f7b9'
+              )
+            }
+          >
+            <ExternalLink size={12} /> 夸克网盘备用下载
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={k2Busy || !k2Status?.hasComfyDir}
+            onClick={async () => {
+              setK2Busy(true);
+              try {
+                const res = await window.workbench.importK2FromZip();
+                setK2Status(res.status);
+                if (!res.canceled) onNotify(res.message);
+              } finally {
+                setK2Busy(false);
+              }
+            }}
+          >
+            <Upload size={12} /> 本地 ZIP 一键导入
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void window.workbench.openK2PluginFolder()}
+          >
+            <FolderOpen size={12} /> 打开插件目录
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void window.workbench.getK2PluginStatus().then(setK2Status)}
+          >
+            <RefreshCw size={12} /> 重新检测
+          </button>
+        </div>
+        {k2UpdateInfo && (
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {!k2UpdateInfo.ok ? (
+              <span className="pill pill-danger">检查失败：{k2UpdateInfo.error}</span>
+            ) : k2UpdateInfo.hasUpdate ? (
+              <span className="pill pill-amber">
+                发现新版：{k2UpdateInfo.remoteVersion || k2UpdateInfo.remoteSha || 'new'}{' '}
+                {k2UpdateInfo.remoteMessage ? `· ${k2UpdateInfo.remoteMessage}` : ''}
+              </span>
+            ) : (
+              <span className="pill pill-emerald">
+                已是最新 ({k2UpdateInfo.localVersion || k2UpdateInfo.remoteSha || 'latest'})
+              </span>
+            )}
+          </div>
+        )}
+        {k2Progress && k2Progress.stage !== 'idle' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+              {k2Progress.message} ({k2Progress.percent}%)
+            </div>
+            <div className="meter-track">
+              <div
+                className="meter-fill"
+                style={{ width: `${k2Progress.percent}%`, background: 'var(--signature-grad)' }}
+              />
+            </div>
+          </div>
+        )}
+        <div
+          style={{
+            padding: '8px 10px',
+            borderRadius: 9,
+            background: 'var(--glass-well)',
+            border: '1px solid var(--border-glow)',
+            fontSize: 11.5,
+            color: 'var(--text-secondary)',
+            lineHeight: 1.6
+          }}
+        >
+          <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 3 }}>
+            插件如何启用（安装后无需手动开关）：
+          </div>
+          <div>1. 上方状态显示「已安装」即表示插件已放入 ComfyUI 的 <code>custom_nodes/Comfyui-K2-Editorial</code>。</div>
+          <div>2. 若是刚安装或更新，请点击顶部「停止」再点「启动引擎」（或重启你外部打开的 ComfyUI）加载节点。</div>
+          <div>3. 回到「创作」页选中内置「K2 白垩光标准档」或「K2 平面设计档」，直接点「打开 K2 可视化选图面板」（或提示词右上角「K2 长文出题」）即可在工作台内可视化挑角色、母题与服装，无需切回原生画布。</div>
+        </div>
+        <div
+          style={{
+            padding: '8px 10px',
+            borderRadius: 9,
+            background: 'var(--glass-well)',
+            border: '1px solid var(--border-glow)',
+            fontSize: 11.5,
+            color: 'var(--text-secondary)',
+            lineHeight: 1.55
+          }}
+        >
+          <div>
+            <strong>3 步导入说明：</strong>
+            1. 点「GitHub 一键安装」或打开夸克网盘下载 ZIP；2. 点「本地 ZIP 一键导入」自动安全解压至 custom_nodes；3. 重启 ComfyUI 引擎后即可出图。
+          </div>
+          <div style={{ marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>
+              <strong>授权署名（PolyForm Strict 1.0.0）：</strong>
+            </span>
+            <button
+              type="button"
+              className="trigger-chip"
+              onClick={() =>
+                void window.workbench.openExternal('https://github.com/lingdongbudong/Comfyui-K2-Editorial')
+              }
+            >
+              <ExternalLink size={10} /> 插件作者：灵冻不冻 (GitHub)
+            </button>
+            <button
+              type="button"
+              className="trigger-chip"
+              onClick={() =>
+                void window.workbench.openExternal('https://space.bilibili.com/516891894')
+              }
+            >
+              <ExternalLink size={10} /> 灵冻不冻 (B站)
+            </button>
+            <button
+              type="button"
+              className="trigger-chip"
+              onClick={() =>
+                void window.workbench.openExternal('https://space.bilibili.com/1522948414/dynamic')
+              }
+            >
+              <ExternalLink size={10} /> 母题创作者：辞雪沐春 (B站)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <PackagePlus size={15} color="#a855f7" />
+            图片 / 视频一键超分工作流（预览悬停操作条）
+          </span>
+          {liveInfo ? (
+            liveInfo.hasNativeVideoUpscale ? (
+              <span className="pill pill-emerald">
+                原生图片+视频超分已就绪 (ComfyUI {liveInfo.comfyVersion || '≥ 0.42.3'})
+              </span>
+            ) : (
+              <span className="pill pill-amber">
+                ComfyUI {liveInfo.comfyVersion || '版本偏低'} · 请更新至 ≥ 0.42.3 或导入自定义工作流
+              </span>
+            )
+          ) : (
+            <span className="pill pill-violet">原生超分需 ComfyUI ≥ 0.42.3</span>
+          )}
+        </div>
+        <div
+          style={{
+            padding: '8px 10px',
+            borderRadius: 9,
+            background: 'var(--glass-well)',
+            border: '1px solid var(--border-glow)',
+            fontSize: 11.5,
+            color: 'var(--text-secondary)',
+            lineHeight: 1.6
+          }}
+        >
+          <div>
+            <strong>版本要求说明：</strong>
+            预览区悬停操作条默认直接调用 <strong>ComfyUI ≥ 0.42.3</strong> 原生内置 <code>SeedVR2</code> 图像/视频超分（零第三方放大插件，视频自动分块防爆显存并保留原音频与帧率）。
+          </div>
+          <div>
+            如果使用的是 <strong>低于 0.42.3 的旧版本 ComfyUI</strong>，请先更新 ComfyUI，或在下方导入自定义的图片/视频超分工作流 <code>.json</code>。
+          </div>
+        </div>
+
+        <div className="switch-row">
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>图片一键超分工作流</div>
+            <div
+              style={{
+                fontSize: 11,
+                color: 'var(--text-secondary)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap'
+              }}
+              title={upscaleCfg.imageWorkflowPath || '默认：内置 ComfyUI ≥ 0.42.3 原生 SeedVR2 图片超分'}
+            >
+              {upscaleCfg.imageWorkflowPath || '默认：内置 ComfyUI ≥ 0.42.3 原生 SeedVR2 图片超分'}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const picked = await window.workbench.pickUpscaleWorkflow();
+                if (picked) {
+                  await persistUpscale(
+                    { imageWorkflowPath: picked.filePath },
+                    `已导入图片超分工作流：${picked.filename}`
+                  );
+                }
+              }}
+            >
+              <Upload size={12} /> 导入 .json
+            </button>
+            {upscaleCfg.imageWorkflowPath && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  void persistUpscale({ imageWorkflowPath: '' }, '已恢复默认原生图片超分')
+                }
+              >
+                恢复默认
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="switch-row">
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>视频一键超分工作流</div>
+            <div
+              style={{
+                fontSize: 11,
+                color: 'var(--text-secondary)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap'
+              }}
+              title={upscaleCfg.videoWorkflowPath || '默认：内置 ComfyUI ≥ 0.42.3 原生 SeedVR2 视频超分'}
+            >
+              {upscaleCfg.videoWorkflowPath || '默认：内置 ComfyUI ≥ 0.42.3 原生 SeedVR2 视频超分'}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const picked = await window.workbench.pickUpscaleWorkflow();
+                if (picked) {
+                  await persistUpscale(
+                    { videoWorkflowPath: picked.filePath },
+                    `已导入视频超分工作流：${picked.filename}`
+                  );
+                }
+              }}
+            >
+              <Upload size={12} /> 导入 .json
+            </button>
+            {upscaleCfg.videoWorkflowPath && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  void persistUpscale({ videoWorkflowPath: '' }, '已恢复默认原生视频超分')
+                }
+              >
+                恢复默认
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>默认超分倍率</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              悬停操作条的默认倍率（支持 1.0x ~ 4.0x 自定义）
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {[1.25, 1.5, 2.0, 2.5, 3.0, 4.0].map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={`chip-btn tabular ${Math.abs(upscaleCfg.defaultScale - s) < 0.01 ? 'active' : ''}`}
+                onClick={() => void persistUpscale({ defaultScale: s })}
+              >
+                {s}x
+              </button>
+            ))}
+            <input
+              type="number"
+              className="input tabular"
+              style={{ width: 68, padding: '4px 6px' }}
+              min={1}
+              max={4}
+              step={0.25}
+              value={upscaleCfg.defaultScale}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v) && v >= 1 && v <= 4) {
+                  void persistUpscale({ defaultScale: v });
+                }
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <ShieldCheck size={15} color={addon?.loaded ? '#f5d0fe' : '#38bdf8'} />
+            外部预设扩展包（可选）
+          </span>
+          {addon?.loaded ? (
+            <span className="pill pill-violet">已挂载扩展包 · {addon.name}</span>
+          ) : (
+            <span className="pill pill-cyan">标准全功能版</span>
+          )}
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+          当前工作台已内置全部核心功能（万能工作流反射、MOSS 坐标构图画板、词库、反推、MCP、模型与画廊）。如需加载第三方工作流或 LoRA 预设包，可挂载含 manifest.json 的扩展目录：
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input
+            className="input"
+            style={{ flex: 1 }}
+            value={draft.privateAddonDir}
+            placeholder="未挂载外部扩展包（支持随时拖入 .json 工作流或保存本地预设）"
+            onChange={(e) => setDraft({ ...draft, privateAddonDir: e.target.value })}
+          />
+          <button
+            className="btn"
+            onClick={async () => {
+              const res = await window.workbench.pickAddonDir();
+              if (res) {
+                onAddonReloaded(res);
+                setDraft((prev) => (prev ? { ...prev, privateAddonDir: res.dir } : prev));
+              }
+            }}
+          >
+            <FolderOpen size={13} /> 选择扩展目录
+          </button>
+          {draft.privateAddonDir && (
+            <button
+              className="btn"
+              onClick={async () => {
+                const res = await window.workbench.clearAddonDir();
+                onAddonReloaded(res);
+                setDraft((prev) => (prev ? { ...prev, privateAddonDir: '' } : prev));
+              }}
+            >
+              卸载
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span>ComfyUI 环境路径</span>
+          <button
+            className="btn btn-sm"
+            onClick={async () => {
+              const detected = await window.workbench.redetectConfig();
+              setDraft(detected);
+              onConfigSaved(detected);
+            }}
+          >
+            <RefreshCw size={12} /> 重新探测 Comfy Desktop
+          </button>
+        </div>
+
+        <SectionLabel title="核心可执行路径" />
+        <div className="field">
+          <label>ComfyUI 主目录 (含 main.py)</label>
+          <input
+            className="input"
+            value={draft.comfyUiDir}
+            onChange={(e) => setDraft({ ...draft, comfyUiDir: e.target.value })}
+          />
+        </div>
+
+        <div className="field">
+          <label>Python 解释器路径 (.venv\Scripts\python.exe)</label>
+          <input
+            className="input"
+            value={draft.pythonPath}
+            onChange={(e) => setDraft({ ...draft, pythonPath: e.target.value })}
+          />
+        </div>
+
+        <SectionLabel title="共享资产目录" />
+        <div className="field">
+          <label>共享模型目录 (ComfyUI-Shared\models)</label>
+          <input
+            className="input"
+            value={draft.sharedModelsDir}
+            onChange={(e) => setDraft({ ...draft, sharedModelsDir: e.target.value })}
+          />
+        </div>
+
+        <div className="field-row">
+          <div className="field">
+            <label>输入目录 (input)</label>
+            <input
+              className="input"
+              value={draft.inputDir}
+              onChange={(e) => setDraft({ ...draft, inputDir: e.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label>输出目录 (output)</label>
+            <input
+              className="input"
+              value={draft.outputDir}
+              onChange={(e) => setDraft({ ...draft, outputDir: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6 }}>
+          <button className="btn btn-primary" onClick={() => void handleSave()}>
+            <Save size={13} /> 保存配置
+          </button>
+          {savedNotice && <span className="pill pill-emerald">{savedNotice}</span>}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span>多源模型市场与代理节点说明</span>
+          <span className="pill pill-violet">魔搭 / HF / Civitai / GitHub</span>
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+          魔搭 ModelScope 与 HF 国内镜像默认直连免代理；Hugging Face、GitHub 与 Civitai 站点可在左侧「模型」页的「代理节点与下载队列」子标签一键配置 Clash (7890) / Mihomo (7897) / v2rayN (10809) 本地代理并测速，下载的权重会自动归位到对应模型目录。
+        </div>
+      </div>
+    </div>
+  );
+};

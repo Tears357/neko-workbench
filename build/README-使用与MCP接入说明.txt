@@ -1,0 +1,49 @@
+猫猫工作台 v1.0.0 使用与 Agent MCP 接入说明
+
+GitHub 开源仓库：https://github.com/Tears357/neko-workbench
+
+1. 快速上手（全功能二合一标准版）
+- 首次启动会自动扫描本机 Comfy Desktop、官方 ComfyUI 桌面版以及常见盘符中的便携版 / 整合包目录；如需手动指定，请在「设置」中填写 ComfyUI 主目录与模型目录。
+- 内置 4 套开箱即用初始工作流：K2 白垩光标准档 (3:4)、K2 平面设计档 (1:1)、Krea2 原生SeedVR2真4K、原生SeedVR2 本地真4K超分。
+- 支持直接将 ComfyUI 工作流 .json 拖入窗口自动反射参数模块，内置 LoRA 面板切换/增删、`LoraManager` / `rgthree` 原生节点编译兼容、`ResolutionSelector` V3 选项自动对齐，并支持 `%date:...%` 输出路径占位符自动展开；常用配置可点击「存为预设」长期保存在本地。
+- 预览视口悬停操作条：生图结果与画廊卡片支持悬停调出操作条，可自定义倍率（1.0x~4.0x）一键触发原生 SeedVR2 图片/视频超分（需 ComfyUI ≥ 0.42.3）、全屏灯箱查看或一键导入该图工作流参数；可在「设置」导入自定义超分工作流。
+- 导入工作流时会自动比对本地模型库（支持子目录与无扩展名模糊匹配推荐）与自定义节点，缺少必需模型或自定义节点时会锁定出图按钮并给出检索下载或插件一键安装引导；点击「刷新模型」同步刷新本地目录与引擎节点缓存。
+- 支持直接拖拽 PNG / JPG / WebP 图片到「反推」页面或参考图卡片，自动提取 PNG 原图元数据或调用本机反推节点（QwenVL / PixAITaggerPlus / WD14）。
+
+2. 工作台内置 GitHub 自动更新
+- 工作台已在「设置 -> 工作台版本与 GitHub 自动更新」内置版本检测与更新下载器（默认仓库 Tears357/neko-workbench）。
+- 开启「启动时自动检查 GitHub 新版本」后，每次启动会自动比对 GitHub Releases；检测到新版本时顶部栏会弹出「新版本」按钮，点击进入设置即可一键下载新版安装包（自动启动覆盖安装并保留本地配置）或便携压缩包，全程复用模型库里的代理与 GitHub 加速前缀。
+
+3. K2-Editorial 插件如何安装、更新与启用
+- 安装、检测更新与导入：在「设置 -> K2-Editorial 官方授权内置扩展」或工作流缺节点引导条中，支持：
+  1) GitHub 一键远程安装与一键检查/覆盖更新（复用设置中的代理与 GitHub 加速前缀）；
+  2) 夸克网盘备用下载（https://pan.quark.cn/s/bfad1553f7b9）；
+  3) 本地 ZIP 一键导入（自动安全解压至 ComfyUI/custom_nodes/Comfyui-K2-Editorial）。
+- 如何启用（无需手动开关插件）：
+  1) 只要状态显示「已安装」即已就绪；若是新安装或更新，请重启一次 ComfyUI 引擎加载 K2EditorialBuilder 节点。
+  2) 回到「创作」页，选中内置的「K2 白垩光标准档 (3:4)」或「K2 平面设计档 (1:1)」，点击「打开 K2 可视化选图面板（选角色 · 选母题）」（或在任意工作流提示词右上角点「K2 长文出题」），即可在工作台内直接浏览 2,432 位角色立绘与 558+ 条母题缩略图并一键应用或生成长提示词，全程无需切回 ComfyUI 原生画布。
+- 授权与署名保留（PolyForm Strict License 1.0.0，已获作者授权内置）：
+  - 插件作者：灵冻不冻 (lingdongbudong) — https://github.com/lingdongbudong/Comfyui-K2-Editorial
+  - 母题创作者：辞雪沐春 — https://space.bilibili.com/1522948414/dynamic
+
+4. 外观同步与启动开场动画
+- 点击顶部「主题背景」可开启「跟随 Windows 系统浅色 / 深色模式」，也可点击「一键同步本机桌面壁纸」沿用你的 Windows 桌面壁纸（零显存开销）。
+- 启动开场动画：每次启动默认播放精选开场动画，右上角提供 Skip 跳过按钮（或按 Esc 跳过）；可在「设置 -> 外观、背景壁纸与窗口行为」随时关闭动画或调节音量。
+- 点击顶部「使用说明」按钮可随时查看内置图文指南并一键打开本文档。
+
+5. 模型库、本地模型收录与在线同步缓存
+- 左侧「模型」页提供本地与共享模型库扫描，并接入 ModelScope、HF 镜像、Hugging Face、Civitai 与 GitHub 下载源及本地代理一键测速。
+- 内置离线「本地模型收录」（来源：小翼，内置基准 2026-12-06），按「生图类 / 视频类」分类收录 45,023 条模型预览，平时检索不占用下载带宽，点击「联网解析下载文件」才按需拉取文件直链；同时每次在「在线模型市场」实时查询 Civitai 的结果也会自动增量同步进本地缓存，下次可直接离线查阅。
+
+6. 词库助手（Prompt Forge）与自定义提示词管理
+- 内置 2,742 标签、1,401 位角色（按番剧/游戏/VTuber 精细分类）、302 套预设与 165 套高质量社区/精选模板（保留对应群友来源署名）。
+- 支持创作面板正向框「+ 存为提示词」一键收藏，并在词库抽屉内支持新建/编辑/删除、.json / .txt / .md 多选批量导入与 JSON 导出。
+
+7. 挂载外部预设扩展包（可选）
+- 本软件内置全部核心功能（万能工作流反射、MOSS 坐标构图画板、词库、反推、MCP、模型与画廊）。
+- 如需挂载包含 manifest.json 的外部预设扩展包，可将其命名为 preset-pack 放在主程序同级目录，或在「设置 -> 外部预设扩展包（可选）」中手动选择。
+
+8. Agent / MCP 接管接入说明
+- 工作台启动后默认在本地回环地址开启 MCP HTTP 服务：http://127.0.0.1:18188/mcp（可在「设置 -> Agent / MCP 接管服务」修改端口或关闭）。
+- 支持 HTTP 直连与零依赖 Stdio 桥接（内置 mcp-stdio.cjs）。在工作台「设置」页可一键接入 DeepSeek Harness (DSH)、Claude Code、Cursor、Claude Desktop，也可点击「复制 HTTP MCP 配置」「复制 Stdio MCP 配置」或「复制 DSH YAML 配置」。
+- 内置 13 个工具：workbench_status, comfy_control, list_presets, inspect_workflow, generate_image, get_generation_status, interrogate_image, search_prompt_forge, list_models, list_gallery, ui_push_state, list_loras_and_recipes, save_lora_recipe。

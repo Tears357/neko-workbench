@@ -1,0 +1,378 @@
+import { app, shell } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  AppUpdateAsset,
+  AppUpdateDownloadResult,
+  AppUpdateInfo,
+  AppUpdateProgress,
+  ComfyConfig
+} from '../shared/types';
+import type { ModelHubService } from './modelHubService';
+
+export const DEFAULT_APP_UPDATE_REPO = 'Tears357/neko-workbench';
+const REPO_SLUG_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+
+/**
+ * Normalize a GitHub repository URL or owner/repo string into `owner/repo`.
+ */
+export function normalizeRepoSlug(raw?: string): string {
+  let s = String(raw || '').trim();
+  if (!s) return DEFAULT_APP_UPDATE_REPO;
+  s = s.replace(/^https?:\/\/(www\.)?github\.com\//i, '');
+  s = s.replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  const parts = s.split('/').filter(Boolean);
+  if (parts.length >= 2) {
+    const candidate = `${parts[0]}/${parts[1]}`;
+    if (REPO_SLUG_RE.test(candidate)) return candidate;
+  }
+  return DEFAULT_APP_UPDATE_REPO;
+}
+
+/**
+ * Read current workbench application version.
+ */
+export function getCurrentAppVersion(): string {
+  try {
+    const v = app?.getVersion?.();
+    if (v && /^\d/.test(v)) return v.trim();
+  } catch {
+    // ignore outside full Electron runtime
+  }
+  const candidates = [
+    path.resolve(__dirname, '../package.json'),
+    path.resolve(process.cwd(), 'package.json')
+  ];
+  for (const pkgPath of candidates) {
+    if (!fs.existsSync(pkgPath)) continue;
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+      if (pkg.version) return String(pkg.version).trim();
+    } catch {
+      // ignore parse failures
+    }
+  }
+  return '1.0.0';
+}
+
+function parseSemverTuple(ver: string): [number, number, number] {
+  const cleaned = String(ver || '')
+    .trim()
+    .replace(/^[vV]/, '')
+    .split(/[-+]/)[0];
+  const parts = cleaned.split('.').map((n) => {
+    const parsed = Number.parseInt(n, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  });
+  return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+}
+
+/**
+ * Compare two semver strings; returns 1 when remoteVer > localVer, -1 when lower, 0 when equal.
+ */
+export function compareSemver(localVer: string, remoteVer: string): number {
+  const a = parseSemverTuple(localVer);
+  const b = parseSemverTuple(remoteVer);
+  for (let i = 0; i < 3; i++) {
+    if (b[i] > a[i]) return 1;
+    if (b[i] < a[i]) return -1;
+  }
+  return 0;
+}
+
+interface GitHubReleaseAssetRaw {
+  name?: string;
+  browser_download_url?: string;
+  size?: number;
+}
+
+interface GitHubReleaseRaw {
+  tag_name?: string;
+  name?: string;
+  body?: string;
+  published_at?: string;
+  html_url?: string;
+  assets?: GitHubReleaseAssetRaw[];
+}
+
+function classifyReleaseAssets(rawAssets: GitHubReleaseAssetRaw[] = []): {
+  setupAsset?: AppUpdateAsset;
+  zipAsset?: AppUpdateAsset;
+} {
+  const assets: AppUpdateAsset[] = rawAssets
+    .map((item): AppUpdateAsset | null => {
+      const name = String(item?.name || '').trim();
+      const downloadUrl = String(item?.browser_download_url || '').trim();
+      if (!name || !downloadUrl) return null;
+      const lower = name.toLowerCase();
+      let kind: AppUpdateAsset['kind'] = 'other';
+      if (lower.endsWith('.exe') && !lower.endsWith('.blockmap')) {
+        kind = 'setup';
+      } else if (lower.endsWith('.zip') && !lower.includes('源码') && !lower.includes('source')) {
+        kind = 'zip';
+      }
+      return {
+        name,
+        downloadUrl,
+        sizeBytes: Number(item?.size) || 0,
+        kind
+      };
+    })
+    .filter((item): item is AppUpdateAsset => Boolean(item));
+
+  const setupAsset =
+    assets.find((a) => a.kind === 'setup' && /setup/i.test(a.name)) ||
+    assets.find((a) => a.kind === 'setup');
+  const zipAsset =
+    assets.find((a) => a.kind === 'zip' && /(win|x64|portable)/i.test(a.name)) ||
+    assets.find((a) => a.kind === 'zip');
+
+  return { setupAsset, zipAsset };
+}
+
+function buildGitHubAssetUrl(config: ComfyConfig, rawUrl: string): string {
+  const mirror = (config.modelHub?.githubMirrorPrefix || '').trim().replace(/\/+$/, '');
+  return mirror ? `${mirror}/${rawUrl}` : rawUrl;
+}
+
+function isAllowedGitHubAssetUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'github.com' ||
+      host.endsWith('.github.com') ||
+      host === 'githubusercontent.com' ||
+      host.endsWith('.githubusercontent.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Query GitHub Releases API (`releases/latest`) for workbench updates.
+ */
+export async function checkAppUpdate(
+  config: ComfyConfig,
+  modelHubService: ModelHubService
+): Promise<AppUpdateInfo> {
+  const repo = normalizeRepoSlug(config.appUpdate?.repo);
+  const currentVersion = getCurrentAppVersion();
+  const defaultReleaseUrl = `https://github.com/${repo}/releases`;
+  const apiUrl = `https://api.github.com/repos/${repo}/releases/latest`;
+
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'neko-workbench'
+  };
+  if (config.modelHub?.githubToken) {
+    headers.Authorization = `Bearer ${config.modelHub.githubToken}`;
+  }
+
+  try {
+    const res = await modelHubService.hubFetch(apiUrl, { headers, timeoutMs: 12000 });
+    if (res.status === 404) {
+      return {
+        ok: true,
+        hasUpdate: false,
+        notPublishedYet: true,
+        currentVersion,
+        latestVersion: currentVersion,
+        repo,
+        releaseUrl: defaultReleaseUrl
+      };
+    }
+    if (!res.ok) {
+      throw new Error(`GitHub API 请求失败 (HTTP ${res.status})`);
+    }
+
+    const json = (await res.json()) as GitHubReleaseRaw;
+    const tagRaw = String(json.tag_name || json.name || '').trim();
+    const latestVersion = tagRaw.replace(/^[vV]/, '') || currentVersion;
+    const { setupAsset, zipAsset } = classifyReleaseAssets(json.assets);
+    const hasUpdate = Boolean(tagRaw && compareSemver(currentVersion, latestVersion) > 0);
+
+    return {
+      ok: true,
+      hasUpdate,
+      notPublishedYet: false,
+      currentVersion,
+      latestVersion,
+      repo,
+      releaseUrl: String(json.html_url || defaultReleaseUrl),
+      releaseName: String(json.name || tagRaw || '').trim() || undefined,
+      releaseNotes: String(json.body || '').trim() || undefined,
+      publishedAt: String(json.published_at || '').trim() || undefined,
+      setupAsset,
+      zipAsset
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      hasUpdate: false,
+      currentVersion,
+      latestVersion: currentVersion,
+      repo,
+      releaseUrl: defaultReleaseUrl,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+
+/**
+ * Download a GitHub release asset to the user's Downloads folder and launch setup/explorer.
+ */
+export async function downloadAndLaunchAppUpdate(
+  config: ComfyConfig,
+  modelHubService: ModelHubService,
+  assetUrl: string,
+  assetName: string,
+  onProgress?: (p: AppUpdateProgress) => void
+): Promise<AppUpdateDownloadResult> {
+  if (!isAllowedGitHubAssetUrl(assetUrl)) {
+    return {
+      ok: false,
+      message: '已拦截非 GitHub 官方域名的更新包链接'
+    };
+  }
+
+  const safeName =
+    path.basename(String(assetName || 'neko-workbench-update.exe')).replace(/[<>:"/\\|?*]/g, '_') ||
+    'neko-workbench-update.exe';
+  const downloadsDir = app.getPath('downloads');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const destPath = path.join(downloadsDir, safeName);
+  const partPath = `${destPath}.part`;
+  const downloadUrl = buildGitHubAssetUrl(config, assetUrl);
+
+  try {
+    onProgress?.({
+      stage: 'downloading',
+      percent: 5,
+      message: `正在连接 GitHub 下载 ${safeName}...`
+    });
+
+    const res = await modelHubService.hubFetch(downloadUrl, { timeoutMs: 300000 });
+    if (!res.ok || !res.body) {
+      throw new Error(`下载失败 (HTTP ${res.status})`);
+    }
+
+    const totalBytes = Number(res.headers.get('content-length') || '0');
+    const reader = res.body.getReader();
+    const outStream = fs.createWriteStream(partPath);
+    let receivedBytes = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.length > 0) {
+          const bufChunk = Buffer.from(value);
+          await new Promise<void>((resolve, reject) => {
+            if (!outStream.write(bufChunk)) {
+              outStream.once('drain', resolve);
+              outStream.once('error', reject);
+            } else {
+              resolve();
+            }
+          });
+          receivedBytes += bufChunk.length;
+          const pct =
+            totalBytes > 0
+              ? Math.min(95, 5 + Math.round((receivedBytes / totalBytes) * 90))
+              : Math.min(90, 8 + Math.round(receivedBytes / (2 * 1024 * 1024)));
+          onProgress?.({
+            stage: 'downloading',
+            percent: pct,
+            message: `正在下载 ${safeName} (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB)...`,
+            receivedBytes,
+            totalBytes: totalBytes || undefined
+          });
+        }
+      }
+      await new Promise<void>((resolve, reject) => {
+        outStream.end(() => resolve());
+        outStream.once('error', reject);
+      });
+    } catch (streamErr) {
+      outStream.destroy();
+      throw streamErr;
+    }
+
+    if (fs.existsSync(destPath)) {
+      fs.rmSync(destPath, { force: true });
+    }
+    fs.renameSync(partPath, destPath);
+
+    if (safeName.toLowerCase().endsWith('.exe')) {
+      onProgress?.({
+        stage: 'launching',
+        percent: 98,
+        message: `下载完成，正在启动安装程序 ${safeName}...`,
+        filePath: destPath
+      });
+      const openErr = await shell.openPath(destPath);
+      if (openErr) {
+        shell.showItemInFolder(destPath);
+        onProgress?.({
+          stage: 'done',
+          percent: 100,
+          message: `已下载至下载目录：${safeName}`,
+          filePath: destPath
+        });
+        return {
+          ok: true,
+          filePath: destPath,
+          launched: false,
+          message: `新版已下载至 ${destPath}，请手动双击运行（自动调起返回：${openErr}）`
+        };
+      }
+      onProgress?.({
+        stage: 'done',
+        percent: 100,
+        message: `已启动新版安装程序 ${safeName}`,
+        filePath: destPath
+      });
+      return {
+        ok: true,
+        filePath: destPath,
+        launched: true,
+        message: '已下载并启动新版安装程序，请按提示完成覆盖安装（用户配置将保留）'
+      };
+    }
+
+    shell.showItemInFolder(destPath);
+    onProgress?.({
+      stage: 'done',
+      percent: 100,
+      message: `新版压缩包已下载至下载目录：${safeName}`,
+      filePath: destPath
+    });
+    return {
+      ok: true,
+      filePath: destPath,
+      launched: false,
+      message: '新版压缩包已下载至下载目录，请解压覆盖使用'
+    };
+  } catch (err) {
+    if (fs.existsSync(partPath)) {
+      try {
+        fs.unlinkSync(partPath);
+      } catch {
+        // ignore cleanup failures
+      }
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    onProgress?.({
+      stage: 'error',
+      percent: 0,
+      message: `下载更新包失败：${msg}`
+    });
+    return {
+      ok: false,
+      message: `下载更新包失败：${msg}`
+    };
+  }
+}

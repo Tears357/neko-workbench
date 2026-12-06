@@ -1,0 +1,4143 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Bone,
+  BookMarked,
+  BookmarkPlus,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Dices,
+  Download,
+  ExternalLink,
+  FileJson,
+  Film,
+  FolderOpen,
+  History,
+  Image as ImageIcon,
+  LayoutGrid,
+  Maximize2,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ScanEye,
+  Search,
+  Settings,
+  Sparkles,
+  Square,
+  Trash2,
+  Upload,
+  X
+} from 'lucide-react';
+import {
+  clearRecentImported,
+  deleteWorkflowDraft,
+  getWorkflowDraftKey,
+  loadSessionDraft,
+  loadWorkflowDraft,
+  patchSessionDraft,
+  pushPromptHistory,
+  pushRecentImported,
+  removeRecentImported,
+  saveWorkflowDraft,
+  type RecentImportedWorkflow
+} from '../../core/draftStore';
+import { buildModelSearchLinks, type OnlineModelMatch } from '../../core/modelLookup';
+import {
+  buildMossLayoutPromptJson,
+  inferCanvasResolution,
+  type MossLayoutBox
+} from '../../core/mossLayout';
+import { generateSmartNegative } from '../../core/promptForgeEngine';
+import { extractEditableControls } from '../../core/workflowCompiler';
+import type {
+  ComfyLiveObjectInfo,
+  ComfyStatus,
+  CustomRecipe,
+  EditableControl,
+  GalleryItem,
+  GenerationEvent,
+  K2PluginInstallProgress,
+  K2PluginStatus,
+  LoraCatalogEntry,
+  LoraRecipe,
+  ModelScanResult,
+  OutputImageRef,
+  PowerLoraSlot,
+  PresetCoverMap,
+  PrivateAddonState,
+  RunHistoryItem,
+  UpscaleConfig,
+  WorkflowCategory,
+  WorkflowDepCheckItem,
+  WorkflowNodeCheckResult,
+  WorkflowOverrides,
+  WorkflowPreset
+} from '../../shared/types';
+import { DynamicNodeCard, DynamicNodeModules } from './DynamicNodeModules';
+import { K2EditorialModal } from './K2EditorialModal';
+import { MossLayoutCanvas } from './MossLayoutCanvas';
+import { PromptAssistDrawer } from './PromptAssistDrawer';
+import { mergeTagsIntoPrompt } from '../../core/promptForgeEngine';
+import { PrecisionSlider, SectionLabel, ToggleSwitch, toMediaUrl } from './ui';
+
+export type StudioWorkspaceMode = 'create' | 'video';
+
+interface Props {
+  active: boolean;
+  workspaceMode: StudioWorkspaceMode;
+  addon: PrivateAddonState | null;
+  userPresets: WorkflowPreset[];
+  builtinPresets: WorkflowPreset[];
+  comfyStatus: ComfyStatus;
+  genEvent: GenerationEvent | null;
+  inputDir: string;
+  showNsfwPromptTags: boolean;
+  onToggleShowNsfw?: (next: boolean) => void;
+  upscaleConfig?: UpscaleConfig;
+  modelScan: ModelScanResult | null;
+  customRecipes: CustomRecipe[];
+  externalWorkflow: { filePath: string; raw: unknown } | null;
+  pendingRecipe: LoraRecipe | null;
+  pendingPromptPatch: {
+    mode: 'replace' | 'append' | 'style';
+    positive: string;
+    negative?: string;
+  } | null;
+  onGeneratingChange?: (generating: boolean) => void;
+  onClearExternalWorkflow: () => void;
+  onClearPendingRecipe: () => void;
+  onClearPendingPromptPatch: () => void;
+  onOpenInterrogate: () => void;
+  onWorkflowSnapshotChange: (snapshot: {
+    preset: WorkflowPreset | null;
+    rawWorkflow: unknown;
+    overrides: WorkflowOverrides;
+    depChecks: WorkflowDepCheckItem[];
+  }) => void;
+  onSaveUserPreset: (input: {
+    name: string;
+    category: WorkflowCategory;
+    badge?: string;
+    description?: string;
+    rawWorkflow: unknown;
+  }) => void;
+  onDeleteUserPreset: (id: string) => void;
+  onSaveCustomRecipe: (recipe: CustomRecipe) => void;
+  onRefreshModels: () => Promise<void> | void;
+  onStartComfy: () => void;
+  onAttachComfy: () => void;
+  onGoToModels: () => void;
+  onOpenGallery: () => void;
+  onOpenSettings?: () => void;
+  onNotify: (msg: string) => void;
+}
+
+const CREATE_SUBMODES: Array<{ id: WorkflowCategory; label: string }> = [
+  { id: 'txt2img', label: '文生图' },
+  { id: 'img2img', label: '图生图' },
+  { id: 'edit', label: '图像编辑' },
+  { id: 'replace', label: '替换背景·人物' }
+];
+
+const DEFAULT_ASPECT_OPTIONS = [
+  { value: '16:9 (Widescreen)', label: '16:9', w: 18, h: 10 },
+  { value: '9:16 (Portrait Widescreen)', label: '9:16', w: 10, h: 18 },
+  { value: '4:3 (Standard)', label: '4:3', w: 16, h: 12 },
+  { value: '3:4 (Portrait Standard)', label: '3:4', w: 12, h: 16 },
+  { value: '1:1 (Square)', label: '1:1', w: 14, h: 14 },
+  { value: '3:2 (Photo)', label: '3:2', w: 16, h: 11 },
+  { value: '2:3 (Portrait Photo)', label: '2:3', w: 11, h: 16 },
+  { value: '21:9 (Ultrawide)', label: '21:9', w: 19, h: 8 }
+];
+
+const DEFAULT_MEGAPIXELS = ['1.0', '1.5', '2.0'];
+
+function buildAspectOptionItem(optValue: string): { value: string; label: string; w: number; h: number } {
+  const m = optValue.trim().match(/^(\d+)\s*:\s*(\d+)/);
+  if (m) {
+    const rw = Math.max(1, Number(m[1]));
+    const rh = Math.max(1, Number(m[2]));
+    const label = `${rw}:${rh}`;
+    const maxDim = 18;
+    const scale = maxDim / Math.max(rw, rh);
+    return {
+      value: optValue,
+      label,
+      w: Math.max(7, Math.round(rw * scale)),
+      h: Math.max(7, Math.round(rh * scale))
+    };
+  }
+  return { value: optValue, label: optValue.split(' ')[0] || optValue, w: 14, h: 14 };
+}
+
+function formatLoraForPanel(loraPath: string, loaderKind?: 'rgthree' | 'lora_manager'): string {
+  if (loaderKind === 'lora_manager') {
+    const base = loraPath.split(/[\\/]/).pop() || loraPath;
+    return base.replace(/\.(safetensors|ckpt|pt|pth|bin)$/i, '');
+  }
+  return loraPath;
+}
+
+function inferCategory(p: WorkflowPreset): WorkflowCategory {
+  if (p.category) return p.category;
+  if (p.family === 'moss') return 'moss';
+  const n = `${p.name} ${p.description}`.toLowerCase();
+  if (n.includes('换人') || n.includes('换背景')) return 'replace';
+  if (n.includes('视频') || (n.includes('h3') && !n.includes('双图编辑'))) return 'video';
+  if (n.includes('双图编辑') || n.includes('编辑')) return 'edit';
+  if (n.includes('超分') || n.includes('导入') || n.includes('吸画风') || n.includes('参考图')) {
+    return 'img2img';
+  }
+  return 'txt2img';
+}
+
+function joinInputMedia(inputDir: string, filename: string): string {
+  if (!filename) return '';
+  if (filename.startsWith('data:')) return filename;
+  if (/^[A-Za-z]:[\\/]/.test(filename)) return toMediaUrl(filename);
+  if (!inputDir) return '';
+  const sep = inputDir.endsWith('\\') || inputDir.endsWith('/') ? '' : '\\';
+  return toMediaUrl(`${inputDir}${sep}${filename}`);
+}
+
+export const StudioView: React.FC<Props> = ({
+  active,
+  workspaceMode,
+  addon,
+  userPresets,
+  builtinPresets,
+  comfyStatus,
+  genEvent: _genEvent,
+  inputDir,
+  showNsfwPromptTags,
+  onToggleShowNsfw,
+  upscaleConfig,
+  modelScan,
+  customRecipes,
+  externalWorkflow,
+  pendingRecipe,
+  pendingPromptPatch,
+  onGeneratingChange,
+  onClearExternalWorkflow,
+  onClearPendingRecipe,
+  onClearPendingPromptPatch,
+  onOpenInterrogate,
+  onWorkflowSnapshotChange,
+  onSaveUserPreset,
+  onDeleteUserPreset,
+  onSaveCustomRecipe,
+  onRefreshModels,
+  onStartComfy,
+  onAttachComfy,
+  onGoToModels,
+  onOpenGallery,
+  onOpenSettings,
+  onNotify
+}) => {
+  const [initialSession] = useState(() => loadSessionDraft());
+  const [createSubmode, setCreateSubmode] = useState<WorkflowCategory>(
+    initialSession.createSubmode || 'txt2img'
+  );
+  const [txtSeriesFilter, setTxtSeriesFilter] = useState<'all' | 'krea2' | 'moss'>(
+    initialSession.txtSeriesFilter || 'all'
+  );
+  const bootRestoredRef = useRef(false);
+  const [selectedPreset, setSelectedPreset] = useState<WorkflowPreset | null>(null);
+  const [rawWorkflow, setRawWorkflow] = useState<unknown>(null);
+  const [controls, setControls] = useState<EditableControl[]>([]);
+  const [overrides, setOverrides] = useState<WorkflowOverrides>({});
+  const [randomSeedNodes, setRandomSeedNodes] = useState<Record<string, boolean>>({});
+  const [uploadedImages, setUploadedImages] = useState<
+    Record<string, { localPath: string; previewUrl: string }>
+  >({});
+  const [uploadedVideos, setUploadedVideos] = useState<
+    Record<string, { localPath: string; filename: string }>
+  >({});
+  const [poseCapturedPreview, setPoseCapturedPreview] = useState<Record<string, string>>({});
+  const [depChecks, setDepChecks] = useState<WorkflowDepCheckItem[]>([]);
+
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showNegative, setShowNegative] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
+
+  const [loraSearch, setLoraSearch] = useState('');
+  const [loraCategory, setLoraCategory] = useState('全部');
+  const [onlyActiveLoras, setOnlyActiveLoras] = useState(false);
+  const [appliedRecipeId, setAppliedRecipeId] = useState<string | null>(null);
+  const [savingRecipeOpen, setSavingRecipeOpen] = useState(false);
+  const [newRecipeName, setNewRecipeName] = useState('');
+  const [addingLoraNodeId, setAddingLoraNodeId] = useState<string | null>(null);
+  const [newLoraSelection, setNewLoraSelection] = useState('');
+  const [newLoraStrength, setNewLoraStrength] = useState(0.8);
+  const [singleLoraFilter, setSingleLoraFilter] = useState('');
+
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [statusText, setStatusText] = useState('已就绪');
+  const [progressInfo, setProgressInfo] = useState<{
+    nodeTitle: string;
+    value: number;
+    max: number;
+  } | null>(null);
+  const [livePreviewUrl, setLivePreviewUrl] = useState<string>('');
+  const [livePreviewIsVideo, setLivePreviewIsVideo] = useState(false);
+  const [outputs, setOutputs] = useState<OutputImageRef[]>([]);
+  const [recentGallery, setRecentGallery] = useState<GalleryItem[]>([]);
+  const [selectedOutputKey, setSelectedOutputKey] = useState('');
+  const [lastStats, setLastStats] = useState<string>('');
+  const [queueError, setQueueError] = useState<string>('');
+  const [zoomScale, setZoomScale] = useState<1 | 1.35>(1);
+  const [upscaleScale, setUpscaleScale] = useState<number>(upscaleConfig?.defaultScale ?? 2.0);
+  const [upscaling, setUpscaling] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxZoom, setLightboxZoom] = useState<1 | 1.5 | 2>(1);
+  const [runHistory, setRunHistory] = useState<RunHistoryItem[]>(() =>
+    (initialSession.runHistory || []).map((item) =>
+      item.status === 'running'
+        ? { ...item, status: item.elapsedSec != null ? 'done' : 'error' }
+        : item
+    )
+  );
+  const [promptHistory, setPromptHistory] = useState<string[]>(initialSession.promptHistory || []);
+  const [recentImported, setRecentImported] = useState<RecentImportedWorkflow[]>(
+    initialSession.recentImported || []
+  );
+  const [promptHistoryOpen, setPromptHistoryOpen] = useState(false);
+  const [promptAssistOpen, setPromptAssistOpen] = useState(false);
+  const [promptAssistTargetNodeId, setPromptAssistTargetNodeId] = useState<string | null>(null);
+  const [promptAssistInitialDraft, setPromptAssistInitialDraft] = useState<{
+    kind: 'preset' | 'template';
+    tags: string;
+    negative: string;
+  } | null>(null);
+  const [k2ModalOpen, setK2ModalOpen] = useState(false);
+  const [k2TargetPromptNodeId, setK2TargetPromptNodeId] = useState<string | null>(null);
+  const [hiddenPresetIds, setHiddenPresetIds] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('neko_hidden_preset_ids_v1') || '[]');
+      return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [pinnedNodeMap, setPinnedNodeMap] = useState<Record<string, string[]>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('neko_pinned_nodes_v2') || '{}');
+      return saved && typeof saved === 'object' && !Array.isArray(saved)
+        ? (saved as Record<string, string[]>)
+        : {};
+    } catch {
+      return {};
+    }
+  });
+  const [nodeCheck, setNodeCheck] = useState<WorkflowNodeCheckResult | null>(null);
+  const [k2Status, setK2Status] = useState<K2PluginStatus | null>(null);
+  const [k2Progress, setK2Progress] = useState<K2PluginInstallProgress | null>(null);
+  const [k2Busy, setK2Busy] = useState(false);
+  const activePromptIdRef = useRef<string | null>(null);
+  const completedPromptIdsRef = useRef<Set<string>>(new Set());
+  const [presetCovers, setPresetCovers] = useState<PresetCoverMap>({});
+  const [sidecarCovers, setSidecarCovers] = useState<PresetCoverMap>({});
+  const [liveObjectInfo, setLiveObjectInfo] = useState<ComfyLiveObjectInfo | null>(null);
+  const [selectedLocalPreviewPath, setSelectedLocalPreviewPath] = useState<string>('');
+  const [dragTargetId, setDragTargetId] = useState<string | null>(null);
+  const [savingPresetOpen, setSavingPresetOpen] = useState(false);
+  const [newPresetName, setNewPresetName] = useState('');
+  const [newPresetCat, setNewPresetCat] = useState<WorkflowCategory>('txt2img');
+  const [onlineModelMatches, setOnlineModelMatches] = useState<Record<string, OnlineModelMatch[]>>({});
+  const [lookingUpModels, setLookingUpModels] = useState(false);
+  const [mossLayoutOpen, setMossLayoutOpen] = useState(false);
+  const [mossLayoutEnabled, setMossLayoutEnabled] = useState(false);
+  const [mossBoxes, setMossBoxes] = useState<MossLayoutBox[]>([]);
+
+  const allPresets = useMemo(() => {
+    const merged = [...userPresets, ...builtinPresets, ...(addon?.presets ?? [])];
+    const seen = new Set<string>();
+    return merged.filter((p) => {
+      if (seen.has(p.id)) return false;
+      seen.add(p.id);
+      return true;
+    });
+  }, [userPresets, builtinPresets, addon?.presets]);
+  const hasKreaOrMossPresets = useMemo(
+    () => allPresets.some((p) => p.family === 'krea2' || p.family === 'moss'),
+    [allPresets]
+  );
+
+  const visiblePresets = useMemo(() => {
+    const base = allPresets.filter((p) => !hiddenPresetIds.includes(p.id));
+    if (workspaceMode === 'video') {
+      return base.filter((p) => {
+        const cat = inferCategory(p);
+        return cat === 'video' || cat === 'replace';
+      });
+    }
+    if (createSubmode === 'txt2img') {
+      const list = base.filter((p) => {
+        const cat = inferCategory(p);
+        return cat === 'txt2img' || cat === 'moss';
+      });
+      if (txtSeriesFilter === 'krea2') {
+        return list.filter((p) => p.family === 'krea2' || p.id.startsWith('user-'));
+      }
+      if (txtSeriesFilter === 'moss') {
+        return list.filter((p) => p.family === 'moss' || p.id.startsWith('user-'));
+      }
+      return list;
+    }
+    return base.filter((p) => inferCategory(p) === createSubmode);
+  }, [allPresets, hiddenPresetIds, workspaceMode, createSubmode, txtSeriesFilter]);
+
+  const handleRemovePreset = (p: WorkflowPreset) => {
+    const isActive = selectedPreset?.id === p.id;
+    const isUserSaved = p.source === 'core' && p.id.startsWith('user-');
+    if (isUserSaved) {
+      onDeleteUserPreset(p.id);
+    } else {
+      setHiddenPresetIds((prev) => {
+        if (prev.includes(p.id)) return prev;
+        const next = [...prev, p.id];
+        localStorage.setItem('neko_hidden_preset_ids_v1', JSON.stringify(next));
+        return next;
+      });
+      onNotify(`已从列表移除预设「${p.name}」（可点击“恢复已移除预设”找回）`);
+    }
+    if (isActive) {
+      const fallback = visiblePresets.find((item) => item.id !== p.id);
+      if (fallback) void handleSelectPreset(fallback);
+    }
+  };
+
+  const handleRestoreHiddenPresets = () => {
+    setHiddenPresetIds([]);
+    localStorage.removeItem('neko_hidden_preset_ids_v1');
+    onNotify('已恢复全部被移除的预设');
+  };
+
+  const localModelOptions = useMemo(() => {
+    const diffusion = (modelScan?.items || [])
+      .filter((m) => m.category === 'diffusion')
+      .map((m) => m.relativePath);
+    const checkpoints = (modelScan?.items || [])
+      .filter((m) => m.category === 'checkpoints')
+      .map((m) => m.relativePath);
+    return { diffusion, checkpoints };
+  }, [modelScan]);
+
+  const availableLoraOptions = useMemo(() => {
+    const merged: string[] = [];
+    const seen = new Set<string>();
+    const pushName = (name: string) => {
+      const clean = name.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      merged.push(clean);
+    };
+    for (const n of liveObjectInfo?.loraNames || []) pushName(n);
+    for (const m of modelScan?.items || []) {
+      if (m.category === 'loras') pushName(m.relativePath);
+    }
+    return merged;
+  }, [liveObjectInfo?.loraNames, modelScan]);
+
+  useEffect(() => {
+    if (upscaleConfig?.defaultScale != null) {
+      setUpscaleScale(upscaleConfig.defaultScale);
+    }
+  }, [upscaleConfig?.defaultScale]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxOpen]);
+
+  const refreshRecentGallery = async () => {
+    try {
+      const res = await window.workbench.listGallery('');
+      setRecentGallery(res.items.slice(0, 8));
+    } catch {
+      // ignore gallery load errors
+    }
+  };
+
+  useEffect(() => {
+    void refreshRecentGallery();
+    void window.workbench.listPresetCovers().then(setPresetCovers).catch(() => {});
+    void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
+    const offK2 = window.workbench.onK2InstallProgress((p) => {
+      setK2Progress(p);
+      if (p.stage === 'done' || p.stage === 'error') {
+        void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
+      }
+    });
+    return () => {
+      offK2();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!allPresets.length) return;
+    let active = true;
+    void Promise.all(
+      allPresets.map(async (p) => {
+        const sc = await window.workbench.resolvePresetSidecarCover(p.filePath).catch(() => '');
+        return [p.id, sc] as const;
+      })
+    ).then((pairs) => {
+      if (!active) return;
+      const map: PresetCoverMap = {};
+      for (const [id, sc] of pairs) {
+        if (sc) map[id] = sc;
+      }
+      setSidecarCovers(map);
+    });
+    return () => {
+      active = false;
+    };
+  }, [allPresets.length]);
+
+  useEffect(() => {
+    const connected = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
+    if (!connected) return;
+    void window.workbench.getComfyObjectInfo().then(setLiveObjectInfo).catch(() => {});
+    if (rawWorkflow) {
+      void window.workbench
+        .reparseWorkflowControls(rawWorkflow)
+        .then((reparsed) => {
+          if (Array.isArray(reparsed) && reparsed.length > 0) {
+            setControls(reparsed);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [comfyStatus.state, rawWorkflow]);
+
+  const loadWorkflowIntoForm = async (
+    preset: WorkflowPreset,
+    raw: unknown,
+    parsedControls: EditableControl[],
+    options?: { ignoreDraft?: boolean }
+  ) => {
+    const draftKey = getWorkflowDraftKey(preset);
+    const cached = !options?.ignoreDraft ? loadWorkflowDraft(draftKey) : null;
+
+    setSelectedPreset(preset);
+    setRawWorkflow(raw);
+    setControls(parsedControls);
+    setOverrides(cached?.overrides || {});
+
+    const restoredImages: Record<string, { localPath: string; previewUrl: string }> = {};
+    if (cached?.uploadedImages) {
+      for (const [nid, img] of Object.entries(cached.uploadedImages)) {
+        if (img?.localPath) {
+          restoredImages[nid] = {
+            localPath: img.localPath,
+            previewUrl: toMediaUrl(img.localPath)
+          };
+        }
+      }
+    }
+    setUploadedImages(restoredImages);
+    setUploadedVideos(cached?.uploadedVideos || {});
+    setPoseCapturedPreview({});
+    setQueueError('');
+    setMossLayoutEnabled(Boolean(cached?.mossLayoutEnabled));
+    setMossBoxes(Array.isArray(cached?.mossBoxes) ? cached.mossBoxes : []);
+
+    const initRandom: Record<string, boolean> = {};
+    for (const c of parsedControls) {
+      if (c.kind === 'sampler' || c.kind === 'seed') {
+        initRandom[c.nodeId] = c.controlAfterGenerate === 'randomize';
+      }
+    }
+    setRandomSeedNodes({
+      ...initRandom,
+      ...(cached?.randomSeedNodes || {})
+    });
+
+    if (preset.source === 'imported' && preset.filePath) {
+      patchSessionDraft({ lastImportedPath: preset.filePath, lastPresetId: null });
+      setRecentImported(pushRecentImported(preset.filePath));
+    } else {
+      patchSessionDraft({ lastPresetId: preset.id, lastImportedPath: null });
+    }
+
+    try {
+      const checks = await window.workbench.checkWorkflowDeps(raw);
+      setDepChecks(checks);
+    } catch {
+      setDepChecks([]);
+    }
+  };
+
+  useEffect(() => {
+    patchSessionDraft({ createSubmode, txtSeriesFilter });
+  }, [createSubmode, txtSeriesFilter]);
+
+  useEffect(() => {
+    patchSessionDraft({ runHistory: runHistory.slice(0, 8) });
+  }, [runHistory]);
+
+  const flushCurrentDraft = () => {
+    if (!selectedPreset || !rawWorkflow) return;
+    const compactImages: Record<string, { localPath: string }> = {};
+    for (const [nid, img] of Object.entries(uploadedImages)) {
+      if (img?.localPath) compactImages[nid] = { localPath: img.localPath };
+    }
+    saveWorkflowDraft({
+      key: getWorkflowDraftKey(selectedPreset),
+      overrides,
+      uploadedImages: compactImages,
+      uploadedVideos,
+      randomSeedNodes,
+      mossLayoutEnabled,
+      mossBoxes,
+      updatedAt: Date.now()
+    });
+  };
+
+  useEffect(() => {
+    if (!selectedPreset || !rawWorkflow) return;
+    const timer = window.setTimeout(flushCurrentDraft, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    selectedPreset,
+    rawWorkflow,
+    overrides,
+    uploadedImages,
+    uploadedVideos,
+    randomSeedNodes,
+    mossLayoutEnabled,
+    mossBoxes
+  ]);
+
+  useEffect(() => {
+    const onBeforeUnload = () => flushCurrentDraft();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    selectedPreset,
+    rawWorkflow,
+    overrides,
+    uploadedImages,
+    uploadedVideos,
+    randomSeedNodes,
+    mossLayoutEnabled,
+    mossBoxes
+  ]);
+
+  useEffect(() => {
+    onWorkflowSnapshotChange({
+      preset: selectedPreset,
+      rawWorkflow,
+      overrides,
+      depChecks
+    });
+  }, [selectedPreset, rawWorkflow, overrides, depChecks, onWorkflowSnapshotChange]);
+
+  useEffect(() => {
+    if (externalWorkflow) {
+      const parsedControls = extractEditableControls(externalWorkflow.raw);
+      void loadWorkflowIntoForm(
+        {
+          id: 'imported-' + Date.now(),
+          name: externalWorkflow.filePath.split(/[\\/]/).pop() || '导入工作流',
+          family: 'generic',
+          badge: '导入',
+          description: externalWorkflow.filePath,
+          filePath: externalWorkflow.filePath,
+          source: 'imported'
+        },
+        externalWorkflow.raw,
+        parsedControls
+      );
+      onClearExternalWorkflow();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalWorkflow]);
+
+  useEffect(() => {
+    if (addon === null) return;
+    if (!bootRestoredRef.current) {
+      bootRestoredRef.current = true;
+      if (!externalWorkflow) {
+        if (initialSession.lastImportedPath) {
+          void window.workbench
+            .loadWorkflowFile(initialSession.lastImportedPath)
+            .then((loaded) =>
+              loadWorkflowIntoForm(
+                {
+                  id: `imported-${Date.now()}`,
+                  name: loaded.filePath.split(/[\\/]/).pop() || '导入工作流',
+                  family: 'generic',
+                  badge: 'JSON',
+                  description: loaded.filePath,
+                  filePath: loaded.filePath,
+                  source: 'imported'
+                },
+                loaded.raw,
+                loaded.controls
+              )
+            )
+            .catch(() => {
+              if (visiblePresets.length > 0) void handleSelectPreset(visiblePresets[0]);
+            });
+          return;
+        }
+        if (initialSession.lastPresetId) {
+          const savedPreset = allPresets.find((p) => p.id === initialSession.lastPresetId);
+          if (savedPreset) {
+            void handleSelectPreset(savedPreset);
+            return;
+          }
+        }
+      }
+    }
+
+    if (visiblePresets.length > 0) {
+      const stillInList = selectedPreset && visiblePresets.some((p) => p.id === selectedPreset.id);
+      if (!stillInList && selectedPreset?.source !== 'imported') {
+        void handleSelectPreset(visiblePresets[0]);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addon, workspaceMode, createSubmode, txtSeriesFilter, allPresets.length]);
+
+  useEffect(() => {
+    if (pendingRecipe) {
+      if (pendingRecipe.targetFamily === 'moss') {
+        setCreateSubmode('txt2img');
+        setTxtSeriesFilter('moss');
+      }
+      if (controls.length > 0) {
+        applyRecipe(pendingRecipe);
+        onClearPendingRecipe();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRecipe, controls.length]);
+
+  useEffect(() => {
+    if (!pendingPromptPatch || controls.length === 0) return;
+    const firstPos = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'prompt' }> =>
+        c.kind === 'prompt' && !c.isNegative && !c.isTemplate
+    );
+    if (firstPos) {
+      const fKey = firstPos.field || 'text';
+      const currentVal = String(overrides[firstPos.nodeId]?.[fKey] ?? firstPos.text ?? '');
+      const nextVal =
+        pendingPromptPatch.mode === 'replace'
+          ? pendingPromptPatch.positive
+          : currentVal.trim()
+            ? `${currentVal.trim()}, ${pendingPromptPatch.positive}`
+            : pendingPromptPatch.positive;
+      setNodeOverride(firstPos.nodeId, fKey, nextVal);
+    }
+    if (pendingPromptPatch.negative) {
+      const firstNeg = controls.find(
+        (c): c is Extract<EditableControl, { kind: 'prompt' }> =>
+          c.kind === 'prompt' && c.isNegative
+      );
+      if (firstNeg) {
+        setNodeOverride(firstNeg.nodeId, firstNeg.field || 'text', pendingPromptPatch.negative);
+      }
+    }
+    onClearPendingPromptPatch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPromptPatch, controls.length]);
+
+  useEffect(() => {
+    onGeneratingChange?.(isGenerating);
+  }, [isGenerating, onGeneratingChange]);
+
+  useEffect(() => {
+    const off = window.workbench.onGenerationEvent((ev) => {
+      if (ev.type === 'executing') {
+        if (ev.promptId && completedPromptIdsRef.current.has(ev.promptId)) {
+          return;
+        }
+        if (ev.nodeId) {
+          if (ev.promptId) activePromptIdRef.current = ev.promptId;
+          setIsGenerating(true);
+          setStatusText(`执行: ${ev.nodeTitle || ev.nodeId}`);
+        } else {
+          if (ev.promptId) completedPromptIdsRef.current.add(ev.promptId);
+          activePromptIdRef.current = null;
+          setIsGenerating(false);
+          setProgressInfo(null);
+        }
+      } else if (ev.type === 'progress') {
+        if (ev.promptId && completedPromptIdsRef.current.has(ev.promptId)) {
+          return;
+        }
+        if (ev.promptId) activePromptIdRef.current = ev.promptId;
+        setIsGenerating(true);
+        setProgressInfo({
+          nodeTitle: ev.nodeTitle || `Node ${ev.nodeId || ''}`,
+          value: ev.value ?? 0,
+          max: ev.max ?? 1
+        });
+      } else if (ev.type === 'preview' && ev.dataUrl) {
+        setLivePreviewIsVideo(false);
+        setLivePreviewUrl(ev.dataUrl);
+      } else if (ev.type === 'executed' && ev.images && ev.images.length > 0) {
+        const first = ev.images[0];
+        const isVid = /\.(mp4|webm|mov)$/i.test(first.filename || '');
+        setOutputs((prev) => [...ev.images!, ...prev].slice(0, 12));
+        setSelectedOutputKey(first.url);
+        setLivePreviewIsVideo(isVid);
+        setLivePreviewUrl(first.url);
+        setSelectedLocalPreviewPath(first.fullPath || '');
+      } else if (ev.type === 'completed') {
+        if (ev.promptId) completedPromptIdsRef.current.add(ev.promptId);
+        activePromptIdRef.current = null;
+        setIsGenerating(false);
+        setProgressInfo(null);
+        setStatusText('创作完成');
+        if (ev.elapsedSec != null) {
+          setLastStats(
+            `${ev.elapsedSec}s · 峰值 ${((ev.peakVramMiB ?? 0) / 1024).toFixed(2)}G`
+          );
+        }
+        setRunHistory((prev) =>
+          prev.map((item, idx) =>
+            item.status === 'running'
+              ? { ...item, status: 'done', elapsedSec: idx === 0 ? ev.elapsedSec : item.elapsedSec }
+              : item
+          )
+        );
+        void refreshRecentGallery();
+      } else if (ev.type === 'error') {
+        if (ev.promptId) completedPromptIdsRef.current.add(ev.promptId);
+        activePromptIdRef.current = null;
+        setIsGenerating(false);
+        setProgressInfo(null);
+        setStatusText(ev.interrupted ? '已停止' : '执行报错');
+        if (!ev.interrupted) {
+          setQueueError(ev.error || 'ComfyUI 报错');
+        }
+        setRunHistory((prev) =>
+          prev.map((item) => (item.status === 'running' ? { ...item, status: 'error' } : item))
+        );
+      } else if (ev.type === 'status') {
+        if (Number(ev.value ?? 0) === 0 && !activePromptIdRef.current && isGenerating) {
+          setIsGenerating(false);
+          setProgressInfo(null);
+        }
+      }
+    });
+    return () => {
+      off();
+    };
+  }, [isGenerating]);
+
+  useEffect(() => {
+    if (comfyStatus.state === 'stopped' || comfyStatus.state === 'error') {
+      activePromptIdRef.current = null;
+      setIsGenerating(false);
+      setProgressInfo(null);
+      setRunHistory((prev) =>
+        prev.map((item) => (item.status === 'running' ? { ...item, status: 'error' } : item))
+      );
+    }
+  }, [comfyStatus.state]);
+
+  const handleSelectPreset = async (preset: WorkflowPreset) => {
+    try {
+      const res = await window.workbench.loadWorkflowFile(preset.filePath);
+      await loadWorkflowIntoForm(preset, res.raw, res.controls);
+    } catch (err) {
+      setQueueError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleImportJson = async () => {
+    const res = await window.workbench.pickWorkflowFile();
+    if (!res) return;
+    await loadWorkflowIntoForm(
+      {
+        id: 'imported-' + Date.now(),
+        name: res.filePath.split(/[\\/]/).pop() || '导入工作流',
+        family: 'generic',
+        badge: 'JSON',
+        description: res.filePath,
+        filePath: res.filePath,
+        source: 'imported'
+      },
+      res.raw,
+      res.controls
+    );
+  };
+
+  const setNodeOverride = (nodeId: string, field: string, value: unknown) => {
+    setOverrides((prev) => ({
+      ...prev,
+      [nodeId]: {
+        ...(prev[nodeId] || {}),
+        [field]: value
+      }
+    }));
+  };
+
+  const getNodeValue = <T,>(nodeId: string, field: string, fallback: T): T => {
+    const val = overrides[nodeId]?.[field];
+    return (val !== undefined ? val : fallback) as T;
+  };
+
+  const activeCatalogMap = useMemo(() => {
+    const map = new Map<string, LoraCatalogEntry>();
+    if (!addon?.loaded || !selectedPreset?.loraCatalogId) return map;
+    const entries = addon.loraCatalogs[selectedPreset.loraCatalogId] || [];
+    for (const entry of entries) {
+      map.set(entry.lora, entry);
+    }
+    return map;
+  }, [addon, selectedPreset]);
+
+  const availableRecipes = useMemo(() => {
+    const fam = selectedPreset?.family;
+    const builtin = addon?.loaded
+      ? addon.recipes.filter((r) => !fam || fam === 'generic' || r.targetFamily === fam)
+      : [];
+    const custom = customRecipes.filter(
+      (r) => !fam || fam === 'generic' || r.targetFamily === fam
+    );
+    return [...custom, ...builtin];
+  }, [addon, customRecipes, selectedPreset]);
+
+  const getEffectiveSlots = (
+    ctrl: Extract<EditableControl, { kind: 'lora_panel' }>
+  ): PowerLoraSlot[] => {
+    return overrides.loraPanels?.[ctrl.nodeId] ?? ctrl.slots;
+  };
+
+  const updateLoraSlot = (
+    nodeId: string,
+    baseSlots: PowerLoraSlot[],
+    slotIndex: number,
+    patch: Partial<PowerLoraSlot>
+  ) => {
+    const current = overrides.loraPanels?.[nodeId] ?? baseSlots;
+    const next = current.map((s) => (s.index === slotIndex ? { ...s, ...patch } : s));
+    setOverrides((prev) => ({
+      ...prev,
+      loraPanels: {
+        ...(prev.loraPanels || {}),
+        [nodeId]: next
+      }
+    }));
+  };
+
+  const applyRecipe = (recipe: LoraRecipe) => {
+    const loraCtrl = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'lora_panel' }> => c.kind === 'lora_panel'
+    );
+    if (!loraCtrl) return;
+
+    const current = getEffectiveSlots(loraCtrl);
+    const byName = new Map(recipe.items.map((it) => [it.lora, it.strength]));
+
+    const nextSlots = current.map((slot) => {
+      if (byName.has(slot.lora)) {
+        return { ...slot, on: true, strength: byName.get(slot.lora)! };
+      }
+      return { ...slot, on: false };
+    });
+
+    setOverrides((prev) => ({
+      ...prev,
+      loraPanels: {
+        ...(prev.loraPanels || {}),
+        [loraCtrl.nodeId]: nextSlots
+      }
+    }));
+
+    if (recipe.baseModel) {
+      const modelCtrl = controls.find(
+        (c): c is Extract<EditableControl, { kind: 'model' }> => c.kind === 'model'
+      );
+      if (modelCtrl && modelCtrl.nodeType === 'UNETLoader') {
+        setNodeOverride(modelCtrl.nodeId, 'unet_name', recipe.baseModel);
+      }
+    }
+
+    setAppliedRecipeId(recipe.id);
+    setTimeout(() => setAppliedRecipeId(null), 1600);
+    onNotify(`已套用方案: ${recipe.name}`);
+  };
+
+  const handleConfirmSaveRecipe = () => {
+    const loraCtrl = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'lora_panel' }> => c.kind === 'lora_panel'
+    );
+    if (!loraCtrl || !newRecipeName.trim()) return;
+    const activeItems = getEffectiveSlots(loraCtrl)
+      .filter((s) => s.on)
+      .map((s) => ({ index: s.index, lora: s.lora, strength: s.strength }));
+    const modelCtrl = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'model' }> => c.kind === 'model'
+    );
+    const firstPrompt = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'prompt' }> =>
+        c.kind === 'prompt' && !c.isNegative && !c.isTemplate
+    );
+
+    const recipe: CustomRecipe = {
+      id: `custom-${Date.now()}`,
+      name: newRecipeName.trim(),
+      targetFamily: selectedPreset?.family === 'moss' ? 'moss' : 'krea2',
+      baseModel: modelCtrl
+        ? getNodeValue(
+            modelCtrl.nodeId,
+            modelCtrl.nodeType === 'UNETLoader' ? 'unet_name' : 'ckpt_name',
+            modelCtrl.modelName
+          )
+        : undefined,
+      description: `保存自 ${selectedPreset?.name || '工作流'}`,
+      items: activeItems,
+      samplePrompt: firstPrompt
+        ? getNodeValue(firstPrompt.nodeId, firstPrompt.field || 'text', firstPrompt.text)
+        : undefined,
+      createdAt: Date.now(),
+      presetId: selectedPreset?.id,
+      presetName: selectedPreset?.name
+    };
+
+    onSaveCustomRecipe(recipe);
+    setNewRecipeName('');
+    setSavingRecipeOpen(false);
+    onNotify(`已保存配方: ${recipe.name}`);
+  };
+
+  const promptControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'prompt' }> => c.kind === 'prompt'
+  );
+  const mainPrompts = promptControls.filter((c) => !c.isNegative && !c.isTemplate);
+  const negPrompts = promptControls.filter((c) => c.isNegative);
+  const templatePrompts = promptControls.filter((c) => c.isTemplate);
+
+  const booleanControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'boolean' }> => c.kind === 'boolean'
+  );
+  const resolutionControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'resolution' }> => c.kind === 'resolution'
+  );
+  const modelControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'model' }> => c.kind === 'model'
+  );
+  const samplerControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'sampler' }> => c.kind === 'sampler'
+  );
+  const seedControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'seed' }> => c.kind === 'seed'
+  );
+  const numberControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'number' }> => c.kind === 'number'
+  );
+  const imageControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'image' }> => c.kind === 'image'
+  );
+  const videoControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'video' }> => c.kind === 'video'
+  );
+  const poseStudioControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'pose_studio' }> => c.kind === 'pose_studio'
+  );
+  const saveControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'save_prefix' }> => c.kind === 'save_prefix'
+  );
+  const loraControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'lora_panel' }> => c.kind === 'lora_panel'
+  );
+  const singleLoraControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'lora_single' }> => c.kind === 'lora_single'
+  );
+  const dynamicControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'dynamic_node' }> => c.kind === 'dynamic_node'
+  );
+  const k2NodeControl = dynamicControls.find((c) => c.nodeType === 'K2EditorialBuilder') || null;
+  const getK2FieldVal = (name: string, fallback: string | boolean = ''): string | boolean => {
+    if (!k2NodeControl) return fallback;
+    const ov = overrides[k2NodeControl.nodeId]?.[name];
+    if (ov !== undefined) return ov as string | boolean;
+    const f = k2NodeControl.fields.find((item) => item.name === name);
+    return f ? (f.value as string | boolean) : fallback;
+  };
+  const k2CharVal = k2NodeControl ? String(getK2FieldVal('角色', 'miku')) : 'miku';
+  const k2MotifVal = k2NodeControl ? String(getK2FieldVal('母题', '')) : '';
+  const k2AspectVal = k2NodeControl ? String(getK2FieldVal('画幅', '3:4')) : '3:4';
+  const k2CostumeVal = k2NodeControl ? String(getK2FieldVal('服装', '自动（跟随母题）')) : '自动（跟随母题）';
+  const k2ItemVal = k2NodeControl ? String(getK2FieldVal('单品', '')) : '';
+  const k2NoTextVal = k2NodeControl ? Boolean(getK2FieldVal('画面不显示英文', false)) : false;
+  const hasK2NodeControl = Boolean(k2NodeControl);
+  const k2InitialValues = useMemo(
+    () =>
+      hasK2NodeControl
+        ? {
+            charId: k2CharVal,
+            motifId: k2MotifVal,
+            aspect: k2AspectVal,
+            costume: k2CostumeVal,
+            item: k2ItemVal,
+            noText: k2NoTextVal
+          }
+        : undefined,
+    [hasK2NodeControl, k2CharVal, k2MotifVal, k2AspectVal, k2CostumeVal, k2ItemVal, k2NoTextVal]
+  );
+
+  const activeDraftKey = selectedPreset ? getWorkflowDraftKey(selectedPreset) : '';
+  const pinnedNodeIds = activeDraftKey ? pinnedNodeMap[activeDraftKey] || [] : [];
+
+  const togglePinNode = (nodeId: string) => {
+    if (!activeDraftKey) return;
+    setPinnedNodeMap((prev) => {
+      const cur = prev[activeDraftKey] || [];
+      const nextList = cur.includes(nodeId) ? cur.filter((x) => x !== nodeId) : [...cur, nodeId];
+      const next = { ...prev, [activeDraftKey]: nextList };
+      localStorage.setItem('neko_pinned_nodes_v2', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  // Extract dedicated Pose Control group so it renders as one cohesive visual card
+  const poseMasterBool = booleanControls.find(
+    (c) => c.title.includes('骨骼') || c.title.includes('Depth控姿')
+  );
+  const poseSourceBool = booleanControls.find((c) => c.title.includes('控姿来源'));
+  const poseRefImage = imageControls.find((c) => c.title.includes('动作参考图'));
+  const poseStudioCtrl = poseStudioControls[0];
+  const depthStrengthCtrl = numberControls.find(
+    (c) => c.extraFields?.control_lora_name !== undefined || c.title.includes('控姿')
+  );
+  const hasPoseCard = Boolean(poseMasterBool || poseStudioCtrl);
+
+  const regularBooleans = booleanControls.filter(
+    (c) => c.nodeId !== poseMasterBool?.nodeId && c.nodeId !== poseSourceBool?.nodeId
+  );
+  const regularImages = imageControls.filter((c) => c.nodeId !== poseRefImage?.nodeId);
+  const regularNumbers = numberControls.filter((c) => c.nodeId !== depthStrengthCtrl?.nodeId);
+
+  const poseMasterOn = poseMasterBool
+    ? getNodeValue(poseMasterBool.nodeId, 'value', poseMasterBool.value) === true
+    : false;
+  const poseSourceIs3D = poseSourceBool
+    ? getNodeValue(poseSourceBool.nodeId, 'value', poseSourceBool.value) === true
+    : false;
+
+  const activeLoraTriggers = useMemo(() => {
+    const loraCtrl = loraControls[0];
+    if (!loraCtrl) return [];
+    const slots = overrides.loraPanels?.[loraCtrl.nodeId] ?? loraCtrl.slots;
+    const triggers: string[] = [];
+    for (const s of slots) {
+      if (!s.on) continue;
+      const tw = activeCatalogMap.get(s.lora)?.triggerWords;
+      if (tw) triggers.push(tw);
+    }
+    return triggers;
+  }, [loraControls, overrides.loraPanels, activeCatalogMap]);
+
+  const handleQueue = async () => {
+    if (!rawWorkflow) return;
+    if (mainPrompts.length > 0) {
+      const firstPos = mainPrompts[0];
+      const posVal = getNodeValue(firstPos.nodeId, firstPos.field || 'text', firstPos.text);
+      if (posVal && posVal.trim()) {
+        setPromptHistory(pushPromptHistory(posVal));
+      }
+    }
+    setQueueError('');
+    setIsGenerating(true);
+    setStatusText('提交队列中...');
+
+    const runId = `${Date.now()}`;
+    setRunHistory((prev) => [
+      {
+        id: runId,
+        presetName: selectedPreset?.name || '自定义工作流',
+        status: 'running',
+        startedAt: Date.now()
+      },
+      ...prev.slice(0, 5)
+    ]);
+
+    try {
+      const finalOverrides: WorkflowOverrides = JSON.parse(JSON.stringify(overrides));
+
+      for (const [nodeId, imgData] of Object.entries(uploadedImages)) {
+        const uploaded = await window.workbench.uploadImage(imgData.localPath);
+        finalOverrides[nodeId] = {
+          ...(finalOverrides[nodeId] || {}),
+          image: uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name
+        };
+      }
+
+      for (const [nodeId, vidData] of Object.entries(uploadedVideos)) {
+        finalOverrides[nodeId] = {
+          ...(finalOverrides[nodeId] || {}),
+          video: vidData.localPath
+        };
+      }
+
+      for (const c of samplerControls) {
+        if (randomSeedNodes[c.nodeId]) {
+          finalOverrides[c.nodeId] = {
+            ...(finalOverrides[c.nodeId] || {}),
+            seed: -1
+          };
+        }
+      }
+
+      for (const c of seedControls) {
+        if (randomSeedNodes[c.nodeId]) {
+          finalOverrides[c.nodeId] = {
+            ...(finalOverrides[c.nodeId] || {}),
+            [c.field]: -1
+          };
+        }
+      }
+
+      if (mossLayoutEnabled && mossBoxes.length > 0 && mainPrompts.length > 0) {
+        const primaryPrompt = mainPrompts[0];
+        const fieldKey = primaryPrompt.field || 'text';
+        const summaryText = getNodeValue(primaryPrompt.nodeId, fieldKey, primaryPrompt.text);
+        const canvasRes = inferCanvasResolution(controls, finalOverrides);
+        finalOverrides[primaryPrompt.nodeId] = {
+          ...(finalOverrides[primaryPrompt.nodeId] || {}),
+          [fieldKey]: buildMossLayoutPromptJson(
+            summaryText,
+            mossBoxes,
+            canvasRes.width,
+            canvasRes.height
+          )
+        };
+      }
+
+      const res = await window.workbench.queueWorkflow({
+        rawWorkflow,
+        overrides: finalOverrides
+      });
+      if (res.prompt_id) {
+        activePromptIdRef.current = res.prompt_id;
+      }
+      if (res.node_errors && Object.keys(res.node_errors).length > 0) {
+        setQueueError(`节点校验警告: ${JSON.stringify(res.node_errors)}`);
+      }
+    } catch (err) {
+      setIsGenerating(false);
+      setStatusText('提交失败');
+      setQueueError(err instanceof Error ? err.message : String(err));
+      setRunHistory((prev) =>
+        prev.map((item) => (item.id === runId ? { ...item, status: 'error' } : item))
+      );
+    }
+  };
+
+  const isComfyConnected = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
+  const missingDeps = depChecks.filter((d) => d.active && !d.found);
+  const hasMissingModels = missingDeps.length > 0;
+  const missingCustomNodes = nodeCheck?.missingNodes || [];
+  const hasMissingNodes =
+    missingCustomNodes.length > 0 &&
+    (Boolean(nodeCheck?.connected) || missingCustomNodes.some((n) => n.isK2Editorial));
+  const hasMissingK2 = missingCustomNodes.some((n) => n.isK2Editorial);
+  const canStartQueue = Boolean(rawWorkflow) && isComfyConnected && !hasMissingModels && !hasMissingNodes;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        active &&
+        (e.ctrlKey || e.metaKey) &&
+        e.key === 'Enter' &&
+        canStartQueue &&
+        !isGenerating
+      ) {
+        e.preventDefault();
+        void handleQueue();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, canStartQueue, isGenerating, overrides, uploadedImages, uploadedVideos, randomSeedNodes]);
+
+  const isMossWorkflow =
+    workspaceMode !== 'video' &&
+    (selectedPreset?.family === 'moss' ||
+      selectedPreset?.category === 'moss' ||
+      modelControls.some((m) => /moss/i.test(m.modelName)));
+  const canvasRes = useMemo(
+    () => inferCanvasResolution(controls, overrides),
+    [controls, overrides]
+  );
+
+  const hasDraftEdits =
+    Object.keys(overrides).length > 0 ||
+    Object.keys(uploadedImages).length > 0 ||
+    Object.keys(uploadedVideos).length > 0 ||
+    mossBoxes.length > 0;
+
+  const handleResetWorkflowDraft = async () => {
+    if (!selectedPreset || !rawWorkflow) return;
+    deleteWorkflowDraft(getWorkflowDraftKey(selectedPreset));
+    await loadWorkflowIntoForm(selectedPreset, rawWorkflow, controls, { ignoreDraft: true });
+    onNotify('已恢复当前工作流默认参数');
+  };
+
+  useEffect(() => {
+    setMossLayoutOpen(false);
+    if (!isMossWorkflow) {
+      setMossLayoutEnabled(false);
+    }
+  }, [workspaceMode, selectedPreset?.id, isMossWorkflow]);
+
+  useEffect(() => {
+    if (!rawWorkflow) {
+      setNodeCheck(null);
+      return;
+    }
+    void window.workbench.checkMissingNodes(rawWorkflow).then(setNodeCheck).catch(() => {});
+  }, [rawWorkflow, comfyStatus.state, k2Status?.installed]);
+
+  const handleRefreshMissingNodes = async () => {
+    await window.workbench.refreshComfyObjectInfo().catch(() => false);
+    const k2 = await window.workbench.getK2PluginStatus().catch(() => null);
+    if (k2) setK2Status(k2);
+    if (rawWorkflow) {
+      const check = await window.workbench.checkMissingNodes(rawWorkflow).catch(() => null);
+      if (check) setNodeCheck(check);
+    }
+    onNotify('已刷新自定义节点状态');
+  };
+
+  const handleInstallK2FromGitHub = async () => {
+    setK2Busy(true);
+    try {
+      const res = await window.workbench.installK2FromGitHub();
+      setK2Status(res.status);
+      onNotify(res.message);
+      if (rawWorkflow) {
+        const check = await window.workbench.checkMissingNodes(rawWorkflow).catch(() => null);
+        if (check) setNodeCheck(check);
+      }
+    } finally {
+      setK2Busy(false);
+    }
+  };
+
+  const handleImportK2Zip = async () => {
+    setK2Busy(true);
+    try {
+      const res = await window.workbench.importK2FromZip();
+      setK2Status(res.status);
+      if (!res.canceled) onNotify(res.message);
+      if (rawWorkflow) {
+        const check = await window.workbench.checkMissingNodes(rawWorkflow).catch(() => null);
+        if (check) setNodeCheck(check);
+      }
+    } finally {
+      setK2Busy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!rawWorkflow) return;
+    void window.workbench.checkWorkflowDeps(rawWorkflow).then(setDepChecks).catch(() => {});
+  }, [rawWorkflow, modelScan]);
+
+  const handleLookupMissingModels = async () => {
+    if (missingDeps.length === 0) return;
+    setLookingUpModels(true);
+    try {
+      const next: Record<string, OnlineModelMatch[]> = { ...onlineModelMatches };
+      await Promise.all(
+        missingDeps.map(async (dep) => {
+          const res = await window.workbench.lookupModelOnline(dep.filename).catch(() => null);
+          if (res?.matches) {
+            next[dep.filename] = res.matches;
+          }
+        })
+      );
+      setOnlineModelMatches(next);
+      onNotify('已完成缺失模型在线检索');
+    } finally {
+      setLookingUpModels(false);
+    }
+  };
+
+  const handleRefreshModelsAndEngine = async () => {
+    onNotify('正在重新扫描本地模型库并刷新节点缓存...');
+    await Promise.resolve(onRefreshModels());
+    await window.workbench.refreshComfyObjectInfo().catch(() => false);
+    const live = await window.workbench.getComfyObjectInfo().catch(() => null);
+    if (live) setLiveObjectInfo(live);
+    if (rawWorkflow) {
+      const [checks, nodeRes] = await Promise.all([
+        window.workbench.checkWorkflowDeps(rawWorkflow).catch(() => null),
+        window.workbench.checkMissingNodes(rawWorkflow).catch(() => null)
+      ]);
+      if (checks) setDepChecks(checks);
+      if (nodeRes) setNodeCheck(nodeRes);
+    }
+    onNotify('已刷新本地模型与 ComfyUI 节点缓存');
+  };
+
+  // Summary metrics for right pane
+  const activeResolutionCtrl = resolutionControls[0];
+  const currentRatioLabel = activeResolutionCtrl
+    ? getNodeValue(activeResolutionCtrl.nodeId, 'aspect_ratio', activeResolutionCtrl.aspectRatio).split(' ')[0]
+    : '';
+  const currentMpLabel = activeResolutionCtrl
+    ? getNodeValue(activeResolutionCtrl.nodeId, 'megapixels', activeResolutionCtrl.megapixels)
+    : '';
+  const activeLoraStats = useMemo(() => {
+    const c = loraControls[0];
+    let count = 0;
+    let sum = 0;
+    if (c) {
+      const slots = getEffectiveSlots(c).filter((s) => s.on);
+      count += slots.length;
+      sum += slots.reduce((acc, s) => acc + s.strength, 0);
+    }
+    for (const sc of singleLoraControls) {
+      const st = Number(getNodeValue(sc.nodeId, 'strength_model', sc.strengthModel));
+      const ln = String(getNodeValue(sc.nodeId, 'lora_name', sc.loraName));
+      if (ln && st > 0) {
+        count += 1;
+        sum += st;
+      }
+    }
+    return count > 0 || c || singleLoraControls.length > 0 ? { count, sum } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loraControls, singleLoraControls, overrides]);
+
+  const handleViewportUpscale = async () => {
+    if (!selectedLocalPreviewPath || upscaling || isGenerating) return;
+    if (!isComfyConnected) {
+      onNotify('请先启动或探测 ComfyUI 引擎后再使用一键超分');
+      return;
+    }
+    setUpscaling(true);
+    setQueueError('');
+    setIsGenerating(true);
+    setStatusText(`提交${livePreviewIsVideo ? '视频' : '图片'}超分 ×${upscaleScale}...`);
+    const runId = `${Date.now()}`;
+    setRunHistory((prev) => [
+      {
+        id: runId,
+        presetName: `一键${livePreviewIsVideo ? '视频' : '图片'}超分 ×${upscaleScale}`,
+        status: 'running',
+        startedAt: Date.now()
+      },
+      ...prev.slice(0, 5)
+    ]);
+    try {
+      const res = await window.workbench.runUpscale({
+        mediaPath: selectedLocalPreviewPath,
+        mediaType: livePreviewIsVideo ? 'video' : 'image',
+        scale: upscaleScale
+      });
+      if (res.prompt_id) {
+        activePromptIdRef.current = res.prompt_id;
+      }
+      if (res.node_errors && Object.keys(res.node_errors).length > 0) {
+        setQueueError(`节点校验警告: ${JSON.stringify(res.node_errors)}`);
+      } else {
+        onNotify(
+          `已提交${livePreviewIsVideo ? '视频' : '图片'} ×${upscaleScale} 超分（${
+            res.mode === 'custom' ? '自定义工作流' : '原生 SeedVR2'
+          }）`
+        );
+      }
+    } catch (err) {
+      setIsGenerating(false);
+      setStatusText('超分提交失败');
+      const msg = err instanceof Error ? err.message : String(err);
+      setQueueError(msg);
+      onNotify(msg);
+      setRunHistory((prev) =>
+        prev.map((item) => (item.id === runId ? { ...item, status: 'error' } : item))
+      );
+    } finally {
+      setUpscaling(false);
+    }
+  };
+
+  const handleImportPreviewParams = async () => {
+    if (!selectedLocalPreviewPath || livePreviewIsVideo) return;
+    try {
+      const meta = await window.workbench.readGalleryMeta(selectedLocalPreviewPath);
+      if (meta.workflowJson) {
+        const parsedControls = await window.workbench
+          .reparseWorkflowControls(meta.workflowJson)
+          .catch(() => extractEditableControls(meta.workflowJson));
+        await loadWorkflowIntoForm(
+          {
+            id: `imported-${Date.now()}`,
+            name: `${meta.filename} (图片工作流)`,
+            family: 'generic',
+            badge: 'PNG参数',
+            description: selectedLocalPreviewPath,
+            filePath: selectedLocalPreviewPath,
+            source: 'imported'
+          },
+          meta.workflowJson,
+          parsedControls
+        );
+        onNotify(`已从「${meta.filename}」导入完整工作流与参数`);
+        return;
+      }
+      let applied = false;
+      if (meta.positivePrompts.length > 0 && mainPrompts[0]) {
+        setNodeOverride(mainPrompts[0].nodeId, mainPrompts[0].field || 'text', meta.positivePrompts[0]);
+        applied = true;
+      }
+      if (meta.seed !== undefined && samplerControls[0]) {
+        setNodeOverride(samplerControls[0].nodeId, 'seed', meta.seed);
+        applied = true;
+      }
+      onNotify(
+        applied
+          ? `已将「${meta.filename}」的提示词与种子参数填入当前工作流`
+          : '该图片未包含 ComfyUI 参数元数据（仅 PNG 保留工作流信息）'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="studio-split">
+      {/* Left: Clean Partitioned Parameter Flow */}
+      <section className="pane">
+        <div className="pane-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {workspaceMode === 'create' ? (
+              <div className="mode-tabs">
+                {CREATE_SUBMODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`mode-tab ${createSubmode === m.id ? 'active' : ''}`}
+                    onClick={() => setCreateSubmode(m.id)}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <Film size={16} color="#8b5cf6" /> 视频创作专区
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-violet-soft"
+              onClick={() => {
+                setK2TargetPromptNodeId(mainPrompts[0]?.nodeId || null);
+                setK2ModalOpen(true);
+              }}
+              title="打开 K2 长文出题可视化面板（不限白垩光，所有工作流均可使用）"
+            >
+              <Sparkles size={12} /> K2 长文出题
+            </button>
+            <button className="btn btn-sm" onClick={() => void handleImportJson()}>
+              <FileJson size={12} /> 导入 JSON
+            </button>
+            {hasDraftEdits && Boolean(rawWorkflow) && (
+              <button
+                className="btn btn-sm"
+                onClick={() => void handleResetWorkflowDraft()}
+                title="清空此工作流的修改缓存并恢复默认"
+              >
+                <RotateCcw size={12} /> 恢复默认
+              </button>
+            )}
+            <button
+              className="btn btn-sm"
+              disabled={!rawWorkflow}
+              onClick={() => {
+                const baseName = (selectedPreset?.name || '我的预设').replace(/\.json$/i, '');
+                setNewPresetName(`${baseName} 副本`);
+                setNewPresetCat(workspaceMode === 'video' ? 'video' : createSubmode);
+                setSavingPresetOpen((v) => !v);
+              }}
+            >
+              <BookmarkPlus size={12} /> 存为预设
+            </button>
+            <button
+              className="btn btn-sm"
+              disabled={!rawWorkflow}
+              onClick={async () => {
+                const res = await window.workbench.exportWorkflowJson({
+                  rawWorkflow,
+                  overrides,
+                  suggestedName: selectedPreset?.id || 'workflow'
+                });
+                if (!res.canceled && res.filePath) {
+                  onNotify(`已导出: ${res.filePath}`);
+                }
+              }}
+            >
+              <Download size={12} /> 导出方案
+            </button>
+            {selectedPreset?.source === 'imported' && selectedPreset.filePath ? (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                title="从最近导入列表移除当前工作流"
+                onClick={() => {
+                  const targetPath = selectedPreset.filePath;
+                  setRecentImported(removeRecentImported(targetPath));
+                  if (visiblePresets.length > 0) {
+                    void handleSelectPreset(visiblePresets[0]);
+                  }
+                  onNotify('已从最近导入移除');
+                }}
+              >
+                <Trash2 size={12} /> 移除此导入
+              </button>
+            ) : selectedPreset ? (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                title={
+                  selectedPreset.source === 'core' && selectedPreset.id.startsWith('user-')
+                    ? '删除当前选中的本地预设'
+                    : '从预设列表移除当前预设（可恢复）'
+                }
+                onClick={() => handleRemovePreset(selectedPreset)}
+              >
+                <Trash2 size={12} />{' '}
+                {selectedPreset.source === 'core' && selectedPreset.id.startsWith('user-')
+                  ? '删除当前预设'
+                  : '移除当前预设'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="pane-scroll">
+          {savingPresetOpen && Boolean(rawWorkflow) && (
+            <div className="card-soft" style={{ gap: 8 }}>
+              <div style={{ fontSize: 12, fontWeight: 600 }}>保存当前工作流为本地预设</div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 160 }}
+                  value={newPresetName}
+                  placeholder="输入预设名称..."
+                  onChange={(e) => setNewPresetName(e.target.value)}
+                />
+                <select
+                  className="select"
+                  style={{ width: 130 }}
+                  value={newPresetCat}
+                  onChange={(e) => setNewPresetCat(e.target.value as WorkflowCategory)}
+                >
+                  <option value="txt2img">文生图</option>
+                  <option value="img2img">图生图</option>
+                  <option value="edit">图像编辑</option>
+                  <option value="replace">替换背景·人物</option>
+                  <option value="video">视频创作</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    onSaveUserPreset({
+                      name: newPresetName,
+                      category: newPresetCat,
+                      rawWorkflow
+                    });
+                    setTxtSeriesFilter('all');
+                    if (newPresetCat !== 'video') {
+                      setCreateSubmode(newPresetCat);
+                    }
+                    setSavingPresetOpen(false);
+                  }}
+                >
+                  确认保存
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setSavingPresetOpen(false)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          )}
+
+          {workspaceMode === 'create' && createSubmode === 'txt2img' && hasKreaOrMossPresets && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                模型系列:
+              </span>
+              <div className="chip-row">
+                <button
+                  type="button"
+                  className={`chip-btn ${txtSeriesFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => setTxtSeriesFilter('all')}
+                >
+                  全部系列
+                </button>
+                <button
+                  type="button"
+                  className={`chip-btn ${txtSeriesFilter === 'krea2' ? 'active' : ''}`}
+                  onClick={() => setTxtSeriesFilter('krea2')}
+                >
+                  Krea2 / Kroma
+                </button>
+                <button
+                  type="button"
+                  className={`chip-btn ${txtSeriesFilter === 'moss' ? 'active' : ''}`}
+                  onClick={() => setTxtSeriesFilter('moss')}
+                >
+                  MOSS 高画质
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Clean Horizontal Preset Strip with Cover Thumbnails */}
+          {visiblePresets.length > 0 ? (
+            <div className="preset-strip">
+              {visiblePresets.map((p) => {
+                const coverPath = presetCovers[p.id] || sidecarCovers[p.id] || '';
+                const isUserSaved = p.source === 'core' && p.id.startsWith('user-');
+                const isActive = selectedPreset?.id === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    className={`preset-chip-wrap has-del ${isActive ? 'active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="preset-chip-main"
+                      onClick={() => void handleSelectPreset(p)}
+                      title={p.description}
+                    >
+                      {coverPath && (
+                        <img
+                          className="preset-chip-cover"
+                          src={toMediaUrl(coverPath)}
+                          alt={p.name}
+                        />
+                      )}
+                      <span className="preset-chip-name">{p.name}</span>
+                      <span className={`pill ${p.family === 'moss' ? 'pill-cyan' : 'pill-violet'}`}>
+                        {p.badge}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="preset-chip-del"
+                      title={isUserSaved ? '删除此本地预设' : '从列表移除此预设（可恢复）'}
+                      aria-label={isUserSaved ? '删除此本地预设' : '从列表移除此预设'}
+                      onClick={() => handleRemovePreset(p)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="card-soft" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                当前分区暂无预设，可直接将 ComfyUI 工作流 .json 拖入窗口或点击右上角“导入 JSON”。
+              </span>
+              <button className="btn btn-sm" onClick={() => void handleImportJson()}>
+                <FileJson size={12} /> 选择文件
+              </button>
+            </div>
+          )}
+
+          {hiddenPresetIds.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+              <span>已隐藏 {hiddenPresetIds.length} 个预设卡片</span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleRestoreHiddenPresets}
+              >
+                <RotateCcw size={11} /> 恢复已移除预设 ({hiddenPresetIds.length})
+              </button>
+            </div>
+          )}
+
+          {recentImported.length > 0 && (
+            <div className="recent-imported-section">
+              <div className="recent-imported-head">
+                <span>最近导入 ({recentImported.length})</span>
+                <button
+                  type="button"
+                  className="recent-clear-btn"
+                  onClick={() => {
+                    const wasImported = selectedPreset?.source === 'imported';
+                    setRecentImported(clearRecentImported());
+                    if (wasImported && visiblePresets.length > 0) {
+                      void handleSelectPreset(visiblePresets[0]);
+                    }
+                    onNotify('已清空最近导入记录');
+                  }}
+                >
+                  <Trash2 size={11} /> 清空全部
+                </button>
+              </div>
+              <div className="preset-strip">
+                {recentImported.slice(0, 6).map((item) => {
+                  const isActive =
+                    selectedPreset?.source === 'imported' &&
+                    selectedPreset.filePath === item.filePath;
+                  const displayName = item.name.replace(/\.json$/i, '');
+                  return (
+                    <div
+                      key={item.filePath}
+                      className={`preset-chip-wrap has-del ${isActive ? 'active' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        className="preset-chip-main"
+                        title={item.filePath}
+                        onClick={async () => {
+                          try {
+                            const loaded = await window.workbench.loadWorkflowFile(item.filePath);
+                            await loadWorkflowIntoForm(
+                              {
+                                id: `imported-${Date.now()}`,
+                                name: item.name,
+                                family: 'generic',
+                                badge: 'JSON',
+                                description: loaded.filePath,
+                                filePath: loaded.filePath,
+                                source: 'imported'
+                              },
+                              loaded.raw,
+                              loaded.controls
+                            );
+                          } catch {
+                            onNotify(`未能打开文件: ${item.name}`);
+                          }
+                        }}
+                      >
+                        <span className="preset-chip-name">{displayName}</span>
+                        <span className="pill pill-cyan">JSON</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="preset-chip-del"
+                        title="从最近导入移除"
+                        aria-label="从最近导入移除"
+                        onClick={() => {
+                          setRecentImported(removeRecentImported(item.filePath));
+                          if (isActive && visiblePresets.length > 0) {
+                            void handleSelectPreset(visiblePresets[0]);
+                          }
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Missing Model Health Guard */}
+          {missingDeps.length > 0 && (
+            <div className="alert-banner missing-models-card">
+              <div className="missing-models-head">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                  <AlertTriangle size={14} />
+                  缺少 {missingDeps.length} 个必需模型，已锁定出图
+                </span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={lookingUpModels}
+                    onClick={() => void handleLookupMissingModels()}
+                  >
+                    <Search size={11} /> {lookingUpModels ? '查询中...' : '联网查直链'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void handleRefreshModelsAndEngine()}
+                    title="重新扫描本地磁盘模型并刷新 ComfyUI object_info 节点缓存"
+                  >
+                    <RefreshCw size={11} /> 刷新模型
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={onGoToModels}>
+                    模型库
+                  </button>
+                </div>
+              </div>
+
+              <div className="missing-models-list">
+                {missingDeps.map((dep, i) => {
+                  const links = buildModelSearchLinks(dep.filename);
+                  const matches = onlineModelMatches[dep.filename] || [];
+                  return (
+                    <div key={`${dep.nodeId}-${i}`} className="missing-model-row">
+                      <div className="missing-model-meta">
+                        <span className="pill pill-amber">{dep.category}</span>
+                        <span className="missing-model-name" title={dep.filename}>
+                          {dep.filename}
+                        </span>
+                        <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                          ({dep.nodeTitle})
+                        </span>
+                        {dep.suggestedMatch && (
+                          <span className="pill pill-cyan" style={{ fontSize: 10 }}>
+                            疑似本地已有：{dep.suggestedMatch}
+                          </span>
+                        )}
+                      </div>
+                      <div className="missing-model-links">
+                        {links.directUrl && (
+                          <button
+                            type="button"
+                            className="trigger-chip"
+                            onClick={() => void window.workbench.openExternal(links.directUrl!)}
+                            title={links.directLabel}
+                          >
+                            <ExternalLink size={10} /> 推荐直链
+                          </button>
+                        )}
+                        {matches.slice(0, 2).map((m) => (
+                          <button
+                            key={m.repoId}
+                            type="button"
+                            className="trigger-chip"
+                            onClick={() => void window.workbench.openExternal(m.mirrorUrl)}
+                            title={`HF 镜像仓库: ${m.repoId}`}
+                          >
+                            <ExternalLink size={10} /> {m.repoId}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="trigger-chip"
+                          onClick={() => void window.workbench.openExternal(links.hfMirrorSearch)}
+                        >
+                          HF镜像搜
+                        </button>
+                        <button
+                          type="button"
+                          className="trigger-chip"
+                          onClick={() => void window.workbench.openExternal(links.modelScopeSearch)}
+                        >
+                          魔搭搜
+                        </button>
+                        <button
+                          type="button"
+                          className="trigger-chip"
+                          onClick={() => void window.workbench.openExternal(links.civitaiSearch)}
+                        >
+                          Civitai
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Missing Custom Nodes Guard */}
+          {hasMissingNodes && (
+            <div className="alert-banner missing-models-card">
+              <div className="missing-models-head">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                  <AlertTriangle size={14} />
+                  缺少 {missingCustomNodes.length} 个自定义节点，已锁定出图
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void handleRefreshMissingNodes()}
+                >
+                  <RefreshCw size={11} /> 刷新节点状态
+                </button>
+              </div>
+              <div className="missing-models-list">
+                {missingCustomNodes.map((n) => (
+                  <div key={n.nodeType} className="missing-model-row">
+                    <div className="missing-model-meta">
+                      <span className="pill pill-amber">节点</span>
+                      <span className="missing-model-name">{n.nodeType}</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                        ({n.titles.slice(0, 2).join(' / ')})
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {hasMissingK2 && (
+                <div className="k2-install-banner">
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    检测到工作流依赖「Comfyui-K2-Editorial」扩展节点（0 显存占用），可一键安装或通过网盘/ZIP 导入：
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={k2Busy}
+                      onClick={() => void handleInstallK2FromGitHub()}
+                    >
+                      <Download size={11} /> {k2Busy ? '安装中...' : 'GitHub 一键安装 K2-Editorial'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        void window.workbench.openExternal(
+                          k2Status?.quarkFallbackUrl || 'https://pan.quark.cn/s/bfad1553f7b9'
+                        )
+                      }
+                    >
+                      <ExternalLink size={11} /> 夸克网盘备用下载
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={k2Busy}
+                      onClick={() => void handleImportK2Zip()}
+                    >
+                      <Upload size={11} /> 本地 ZIP 一键导入
+                    </button>
+                  </div>
+                  {k2Progress && k2Progress.stage !== 'idle' && (
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      {k2Progress.message} ({k2Progress.percent}%)
+                    </div>
+                  )}
+                  <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
+                    已获作者授权内置并保留署名：插件作者 灵冻不冻 (lingdongbudong) · 母题创作者 辞雪沐春
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* K2-Editorial In-Workbench Visual Picker Card */}
+          {k2NodeControl && (
+            <div className="card" style={{ gap: 8 }}>
+              <div className="card-title">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Sparkles size={14} color="#8b5cf6" />
+                  K2 长文出题 · 工作台内置可视化选图
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setK2TargetPromptNodeId(null);
+                    setK2ModalOpen(true);
+                  }}
+                >
+                  <Sparkles size={12} /> 打开 K2 可视化选图面板（选角色 · 选母题）
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11.5 }}>
+                <span className="pill pill-cyan">
+                  角色: {String(getK2FieldVal('角色', 'miku'))}
+                </span>
+                <span className="pill pill-violet">
+                  母题: {String(getK2FieldVal('母题', '默认'))}
+                </span>
+                <span className="pill pill-slate">
+                  画幅: {String(getK2FieldVal('画幅', '3:4'))}
+                </span>
+                <span className="pill pill-slate">
+                  服装: {String(getK2FieldVal('单品', '')) || String(getK2FieldVal('服装', '自动（跟随母题）'))}
+                </span>
+                {Boolean(getK2FieldVal('画面不显示英文', false)) && (
+                  <span className="pill pill-amber">不显示画面文字</span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Regular Image / Video Uploads */}
+          {(regularImages.length > 0 || videoControls.length > 0) && (
+            <div className={regularImages.length + videoControls.length > 1 ? 'bento-pair' : undefined}>
+              {regularImages.map((ctrl) => {
+                const staged = uploadedImages[ctrl.nodeId];
+                const previewSrc = staged?.previewUrl || joinInputMedia(inputDir, ctrl.filename);
+                const isOver = dragTargetId === ctrl.nodeId;
+                return (
+                  <div
+                    className={`card ${isOver ? 'is-drag-over' : ''}`}
+                    key={ctrl.nodeId}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'copy';
+                      if (dragTargetId !== ctrl.nodeId) setDragTargetId(ctrl.nodeId);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setDragTargetId(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      const file = e.dataTransfer.files?.[0];
+                      if (!file) {
+                        setDragTargetId(null);
+                        return;
+                      }
+                      const p = window.workbench.getPathForFile(file);
+                      if (p && p.toLowerCase().endsWith('.json')) {
+                        setDragTargetId(null);
+                        return;
+                      }
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragTargetId(null);
+                      if (p && /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(p)) {
+                        setUploadedImages((prev) => ({
+                          ...prev,
+                          [ctrl.nodeId]: {
+                            localPath: p,
+                            previewUrl: toMediaUrl(p)
+                          }
+                        }));
+                        onNotify(`已载入参考图: ${p.split(/[\\/]/).pop()}`);
+                      } else {
+                        onNotify('请拖入 PNG / JPG / WebP / GIF / BMP 格式的图片');
+                      }
+                    }}
+                  >
+                    <div className="card-title">
+                      <span>{ctrl.title}</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={async () => {
+                          const picked = await window.workbench.pickImageFile();
+                          if (!picked) return;
+                          setUploadedImages((prev) => ({
+                            ...prev,
+                            [ctrl.nodeId]: {
+                              localPath: picked.filePath,
+                              previewUrl: picked.dataUrl
+                            }
+                          }));
+                        }}
+                      >
+                        <Upload size={11} /> 上传图片
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {previewSrc && (
+                        <img
+                          src={previewSrc}
+                          alt={ctrl.filename}
+                          style={{
+                            width: 64,
+                            height: 64,
+                            objectFit: 'cover',
+                            borderRadius: 10,
+                            border: '1px solid var(--border-glow)'
+                          }}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      )}
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                        <div>
+                          {staged
+                            ? `已选新图: ${staged.localPath.split(/[\\/]/).pop()}`
+                            : `默认文件: ${ctrl.filename || '未指定'}`}
+                        </div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                          支持拖拽图片到卡片或点击上传
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {videoControls.map((ctrl) => {
+                const staged = uploadedVideos[ctrl.nodeId];
+                const isOver = dragTargetId === ctrl.nodeId;
+                return (
+                  <div
+                    className={`card ${isOver ? 'is-drag-over' : ''}`}
+                    key={ctrl.nodeId}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'copy';
+                      if (dragTargetId !== ctrl.nodeId) setDragTargetId(ctrl.nodeId);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setDragTargetId(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      const file = e.dataTransfer.files?.[0];
+                      if (!file) {
+                        setDragTargetId(null);
+                        return;
+                      }
+                      const p = window.workbench.getPathForFile(file);
+                      if (p && p.toLowerCase().endsWith('.json')) {
+                        setDragTargetId(null);
+                        return;
+                      }
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragTargetId(null);
+                      if (p && /\.(mp4|webm|mov|mkv|avi)$/i.test(p)) {
+                        const filename = p.split(/[\\/]/).pop() || p;
+                        setUploadedVideos((prev) => ({
+                          ...prev,
+                          [ctrl.nodeId]: {
+                            localPath: p,
+                            filename
+                          }
+                        }));
+                        onNotify(`已载入源视频: ${filename}`);
+                      } else {
+                        onNotify('请拖入 MP4 / WebM / MOV / MKV / AVI 格式的视频');
+                      }
+                    }}
+                  >
+                    <div className="card-title">
+                      <span>{ctrl.title}</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={async () => {
+                          const picked = await window.workbench.pickVideoFile();
+                          if (!picked) return;
+                          setUploadedVideos((prev) => ({
+                            ...prev,
+                            [ctrl.nodeId]: {
+                              localPath: picked.filePath,
+                              filename: picked.filename
+                            }
+                          }));
+                        }}
+                      >
+                        <Film size={11} /> 选择源视频
+                      </button>
+                    </div>
+                    <div style={{ fontSize: 12, color: staged ? 'var(--text-primary)' : 'var(--text-tertiary)' }}>
+                      {staged ? `已选视频: ${staged.filename}` : `当前默认: ${ctrl.filename || 'example.mp4'}`}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Main Positive Prompts */}
+          {mainPrompts.map((ctrl) => {
+            const fieldKey = ctrl.field || 'text';
+            const val = getNodeValue(ctrl.nodeId, fieldKey, ctrl.text);
+            return (
+              <div className="card" key={ctrl.nodeId}>
+                <div className="card-title">
+                  <span>{ctrl.title}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span className="pill pill-slate tabular">{val.length} 字</span>
+                    {isMossWorkflow && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${mossLayoutOpen || mossLayoutEnabled ? 'btn-primary' : ''}`}
+                        onClick={() => setMossLayoutOpen((v) => !v)}
+                        title="展开或收起 MOSS 坐标构图画板"
+                      >
+                        <LayoutGrid size={11} /> 坐标构图
+                        {mossLayoutEnabled && mossBoxes.length > 0 ? ` (${mossBoxes.length})` : ''}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${promptHistoryOpen ? 'btn-primary' : ''}`}
+                      disabled={promptHistory.length === 0}
+                      onClick={() => setPromptHistoryOpen((v) => !v)}
+                      title="查看最近 20 条出图提示词记录"
+                    >
+                      <History size={11} /> 历史词 ({promptHistory.length})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setPromptAssistTargetNodeId(ctrl.nodeId);
+                        setPromptAssistOpen(true);
+                      }}
+                      title="打开 Prompt Forge 词库 / 角色 / 预设 / 母题模板"
+                    >
+                      <BookMarked size={11} color="#ec4899" /> 词库·预设
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setPromptAssistTargetNodeId(ctrl.nodeId);
+                        const curPos = getNodeValue(ctrl.nodeId, ctrl.field || 'text', ctrl.text);
+                        const negTarget = negPrompts[0];
+                        const curNeg = negTarget
+                          ? getNodeValue(negTarget.nodeId, negTarget.field || 'text', negTarget.text)
+                          : '';
+                        setPromptAssistInitialDraft({
+                          kind: 'template',
+                          tags: curPos,
+                          negative: curNeg
+                        });
+                        setPromptAssistOpen(true);
+                      }}
+                      title="将当前正/负向提示词保存为自定义模板或预设"
+                    >
+                      <Plus size={11} /> 存为提示词
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-violet-soft"
+                      onClick={() => {
+                        setK2TargetPromptNodeId(ctrl.nodeId);
+                        setK2ModalOpen(true);
+                      }}
+                      title="打开 K2 长文出题可视化面板（不限白垩光，任意工作流均可填入或复制）"
+                    >
+                      <Sparkles size={11} /> K2 长文出题
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={onOpenInterrogate}
+                      title="用本机反推节点提取提示词或解析画风"
+                    >
+                      <ScanEye size={11} color="#8b5cf6" /> 反推扒画风
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(val);
+                        onNotify('已复制提示词');
+                      }}
+                    >
+                      <Copy size={11} /> 复制
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  className="textarea"
+                  rows={4}
+                  placeholder="描述你想要生成的画面内容、人物神态、光影或运镜..."
+                  value={val}
+                  onChange={(e) => setNodeOverride(ctrl.nodeId, fieldKey, e.target.value)}
+                />
+                {promptHistoryOpen && promptHistory.length > 0 && (
+                  <div
+                    className="card-soft"
+                    style={{ gap: 6, maxHeight: 165, overflowY: 'auto', padding: 8 }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      最近出图提示词（点击回填）
+                    </div>
+                    {promptHistory.map((item, hIdx) => (
+                      <button
+                        key={hIdx}
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          justifyContent: 'flex-start',
+                          textAlign: 'left',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis'
+                        }}
+                        title={item}
+                        onClick={() => {
+                          setNodeOverride(ctrl.nodeId, fieldKey, item);
+                          setPromptHistoryOpen(false);
+                          onNotify('已回填历史提示词');
+                        }}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {activeLoraTriggers.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                      触发词快插:
+                    </span>
+                    {activeLoraTriggers.map((tw) => (
+                      <button
+                        key={tw}
+                        type="button"
+                        className="trigger-chip"
+                        onClick={() => {
+                          if (!val.includes(tw)) {
+                            setNodeOverride(
+                              ctrl.nodeId,
+                              fieldKey,
+                              val.trim() ? `${val.trim()}, ${tw}` : tw
+                            );
+                          }
+                        }}
+                      >
+                        <Plus size={10} /> {tw}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {isMossWorkflow && mossLayoutOpen && mainPrompts.length > 0 && (
+            <MossLayoutCanvas
+              enabled={mossLayoutEnabled}
+              onToggleEnabled={setMossLayoutEnabled}
+              onClose={() => setMossLayoutOpen(false)}
+              boxes={mossBoxes}
+              onChangeBoxes={setMossBoxes}
+              width={canvasRes.width}
+              height={canvasRes.height}
+              summaryCaption={getNodeValue(
+                mainPrompts[0].nodeId,
+                mainPrompts[0].field || 'text',
+                mainPrompts[0].text
+              )}
+              onNotify={onNotify}
+            />
+          )}
+
+          {/* Dedicated Bone / Depth Pose Control Preview Card */}
+          {hasPoseCard && (
+            <div className="card">
+              <div className="card-title">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <Bone size={15} color="#ec4899" />
+                  骨骼动作控姿与姿态预览
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className={`pill ${poseMasterOn ? 'pill-violet' : 'pill-slate'}`}>
+                    {!poseMasterOn
+                      ? '纯文生图（未开启）'
+                      : poseSourceIs3D
+                        ? '3D 素白人偶'
+                        : '动作参考图'}
+                  </span>
+                  {poseMasterBool && (
+                    <ToggleSwitch
+                      checked={poseMasterOn}
+                      label="骨骼控姿总开关"
+                      onChange={(next) => setNodeOverride(poseMasterBool.nodeId, 'value', next)}
+                    />
+                  )}
+                </div>
+              </div>
+
+              {poseMasterOn && (
+                <>
+                  {poseSourceBool && (
+                    <div className="switch-row">
+                      <span style={{ fontWeight: 600, fontSize: 12 }}>控姿来源模式</span>
+                      <div className="mode-tabs">
+                        <button
+                          type="button"
+                          className={`mode-tab ${!poseSourceIs3D ? 'active' : ''}`}
+                          onClick={() => setNodeOverride(poseSourceBool.nodeId, 'value', false)}
+                        >
+                          动作参考图
+                        </button>
+                        <button
+                          type="button"
+                          className={`mode-tab ${poseSourceIs3D ? 'active' : ''}`}
+                          onClick={() => setNodeOverride(poseSourceBool.nodeId, 'value', true)}
+                        >
+                          3D 素白人偶
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pose-studio-grid">
+                    <div
+                      className={`pose-preview-box ${dragTargetId === 'pose-box' ? 'is-drag-over' : ''}`}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'copy';
+                        if (dragTargetId !== 'pose-box') setDragTargetId('pose-box');
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          setDragTargetId(null);
+                        }
+                      }}
+                      onDrop={async (e) => {
+                        const file = e.dataTransfer.files?.[0];
+                        if (!file) {
+                          setDragTargetId(null);
+                          return;
+                        }
+                        const p = window.workbench.getPathForFile(file);
+                        if (p && p.toLowerCase().endsWith('.json')) {
+                          setDragTargetId(null);
+                          return;
+                        }
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDragTargetId(null);
+                        if (!p || !/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(p)) {
+                          onNotify('请拖入 PNG / JPG / WebP / GIF / BMP 格式的参考图');
+                          return;
+                        }
+                        const filename = p.split(/[\\/]/).pop() || p;
+                        if (!poseSourceIs3D && poseRefImage) {
+                          setUploadedImages((prev) => ({
+                            ...prev,
+                            [poseRefImage.nodeId]: {
+                              localPath: p,
+                              previewUrl: toMediaUrl(p)
+                            }
+                          }));
+                          onNotify(`已载入动作参考图: ${filename}`);
+                        } else if (poseSourceIs3D && poseStudioCtrl) {
+                          setPoseCapturedPreview((prev) => ({
+                            ...prev,
+                            [poseStudioCtrl.nodeId]: toMediaUrl(p)
+                          }));
+                          const uploaded = isComfyConnected
+                            ? await window.workbench.uploadImage(p)
+                            : null;
+                          setNodeOverride(
+                            poseStudioCtrl.nodeId,
+                            'captured_image',
+                            uploaded
+                              ? uploaded.subfolder
+                                ? `${uploaded.subfolder}/${uploaded.name}`
+                                : uploaded.name
+                              : filename
+                          );
+                          onNotify(`已载入人偶截图: ${filename}`);
+                        }
+                      }}
+                    >
+                      {!poseSourceIs3D && poseRefImage ? (
+                        (() => {
+                          const staged = uploadedImages[poseRefImage.nodeId];
+                          const src =
+                            staged?.previewUrl || joinInputMedia(inputDir, poseRefImage.filename);
+                          return src ? (
+                            <img src={src} alt="动作参考图" />
+                          ) : (
+                            <span style={{ fontSize: 11, color: 'var(--text-tertiary)', textAlign: 'center' }}>
+                              暂无参考图预览
+                            </span>
+                          );
+                        })()
+                      ) : poseStudioCtrl ? (
+                        (() => {
+                          const captured =
+                            poseCapturedPreview[poseStudioCtrl.nodeId] ||
+                            joinInputMedia(inputDir, poseStudioCtrl.capturedImage);
+                          return captured ? (
+                            <img src={captured} alt="3D人偶姿势" />
+                          ) : (
+                            <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 11, padding: 8 }}>
+                              <div style={{ fontWeight: 700, marginBottom: 4 }}>3D 人偶待捕捉</div>
+                              <div>{poseStudioCtrl.poseSummary || '点击右侧打开原生画布摆姿势'}</div>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>暂无预览</span>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 9, justifyContent: 'space-between' }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        {!poseSourceIs3D && poseRefImage
+                          ? `当前参考图: ${uploadedImages[poseRefImage.nodeId]?.localPath.split(/[\\/]/).pop() || poseRefImage.filename || '未指定'}（自动提取 Depth 深度图）`
+                          : `3D 素白人偶工作室${poseStudioCtrl?.poseSummary ? ` (${poseStudioCtrl.poseSummary})` : ''} · 需在 ComfyUI 原生画布拖动骨骼并点击 Capture`}
+                      </div>
+
+                      {depthStrengthCtrl && (
+                        <div className="field">
+                          <label>Depth 控姿强度</label>
+                          <PrecisionSlider
+                            value={getNodeValue(
+                              depthStrengthCtrl.nodeId,
+                              depthStrengthCtrl.field,
+                              depthStrengthCtrl.value
+                            )}
+                            min={depthStrengthCtrl.min}
+                            max={depthStrengthCtrl.max}
+                            step={depthStrengthCtrl.step}
+                            onChange={(v) =>
+                              setNodeOverride(depthStrengthCtrl.nodeId, depthStrengthCtrl.field, v)
+                            }
+                          />
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                        {!poseSourceIs3D && poseRefImage && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={async () => {
+                              const picked = await window.workbench.pickImageFile();
+                              if (!picked) return;
+                              setUploadedImages((prev) => ({
+                                ...prev,
+                                [poseRefImage.nodeId]: {
+                                  localPath: picked.filePath,
+                                  previewUrl: picked.dataUrl
+                                }
+                              }));
+                            }}
+                          >
+                            <Upload size={11} /> 更换动作参考图
+                          </button>
+                        )}
+                        {poseSourceIs3D && poseStudioCtrl && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={async () => {
+                                const picked = await window.workbench.pickImageFile();
+                                if (!picked) return;
+                                setPoseCapturedPreview((prev) => ({
+                                  ...prev,
+                                  [poseStudioCtrl.nodeId]: picked.dataUrl
+                                }));
+                                const uploaded = isComfyConnected
+                                  ? await window.workbench.uploadImage(picked.filePath)
+                                  : null;
+                                setNodeOverride(
+                                  poseStudioCtrl.nodeId,
+                                  'captured_image',
+                                  uploaded
+                                    ? uploaded.subfolder
+                                      ? `${uploaded.subfolder}/${uploaded.name}`
+                                      : uploaded.name
+                                    : picked.filename
+                                );
+                              }}
+                            >
+                              <Upload size={11} /> 导入人偶截图
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => void window.workbench.openNativeComfy()}
+                            >
+                              <ExternalLink size={11} /> 原生画布调 3D 骨骼
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Resolution & Regular Switches */}
+          {(resolutionControls.length > 0 || regularBooleans.length > 0) && (
+            <div className={resolutionControls.length > 0 && regularBooleans.length > 0 ? 'bento-pair' : undefined}>
+              {resolutionControls.map((ctrl) => {
+                const ratio = getNodeValue(ctrl.nodeId, 'aspect_ratio', ctrl.aspectRatio);
+                const mp = getNodeValue(ctrl.nodeId, 'megapixels', ctrl.megapixels);
+                const rawAspectList =
+                  ctrl.aspectOptions && ctrl.aspectOptions.length > 0
+                    ? ctrl.aspectOptions
+                    : liveObjectInfo?.resolutionAspectRatios &&
+                        liveObjectInfo.resolutionAspectRatios.length > 0
+                      ? liveObjectInfo.resolutionAspectRatios
+                      : DEFAULT_ASPECT_OPTIONS.map((o) => o.value);
+                const aspectChoices = rawAspectList.map(buildAspectOptionItem);
+                const mpChoices =
+                  ctrl.megapixelOptions && ctrl.megapixelOptions.length > 0
+                    ? ctrl.megapixelOptions
+                    : liveObjectInfo?.resolutionMegapixels &&
+                        liveObjectInfo.resolutionMegapixels.length > 0
+                      ? liveObjectInfo.resolutionMegapixels
+                      : DEFAULT_MEGAPIXELS;
+                const activeRatioPrefix = ratio.split(' ')[0].trim();
+                return (
+                  <div className="card" key={ctrl.nodeId}>
+                    <div className="card-title">
+                      <span>画幅比例与分辨率</span>
+                      <span className="pill pill-cyan tabular">{mp} MP</span>
+                    </div>
+                    <div className="ratio-grid">
+                      {aspectChoices.map((opt) => {
+                        const isSelected =
+                          ratio === opt.value || activeRatioPrefix === opt.label;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            className={`ratio-chip ${isSelected ? 'active' : ''}`}
+                            onClick={() => setNodeOverride(ctrl.nodeId, 'aspect_ratio', opt.value)}
+                          >
+                            <span className="ratio-box" style={{ width: opt.w, height: opt.h }} />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="segmented">
+                      {mpChoices.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={`segmented-btn tabular ${String(mp) === String(m) ? 'active' : ''}`}
+                          onClick={() => setNodeOverride(ctrl.nodeId, 'megapixels', m)}
+                        >
+                          {m} MP
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {regularBooleans.length > 0 && (
+                <div className="card">
+                  <SectionLabel title="功能与画质开关" />
+                  {regularBooleans.map((ctrl) => {
+                    const checked = getNodeValue(ctrl.nodeId, 'value', ctrl.value);
+                    return (
+                      <div className="switch-row" key={ctrl.nodeId}>
+                        <span style={{ fontWeight: 600, fontSize: 12 }}>{ctrl.title}</span>
+                        <ToggleSwitch
+                          checked={checked}
+                          label={ctrl.title}
+                          onChange={(next) => setNodeOverride(ctrl.nodeId, 'value', next)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Regular Numeric Sliders */}
+          {regularNumbers.length > 0 && (
+            <div className={regularNumbers.length > 1 ? 'bento-pair' : undefined}>
+              {regularNumbers.map((ctrl) => {
+                const numVal = getNodeValue(ctrl.nodeId, ctrl.field, ctrl.value);
+                return (
+                  <div className="card" key={ctrl.nodeId}>
+                    <div className="card-title">
+                      <span>{ctrl.title}</span>
+                      <span className="pill pill-cyan tabular">
+                        {ctrl.step >= 1 ? Math.round(numVal) : numVal.toFixed(2)}
+                      </span>
+                    </div>
+                    <PrecisionSlider
+                      value={numVal}
+                      min={ctrl.min}
+                      max={ctrl.max}
+                      step={ctrl.step}
+                      onChange={(next) => setNodeOverride(ctrl.nodeId, ctrl.field, next)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Single LoRA Loader Nodes (LoraLoader / LoraLoaderModelOnly) */}
+          {singleLoraControls.length > 0 && (
+            <div className="card">
+              <div className="card-title">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span>LoRA 切换与强度 ({singleLoraControls.length} 个节点)</span>
+                  <span className="pill pill-violet tabular">
+                    可用 {availableLoraOptions.length} 支
+                  </span>
+                </div>
+                {availableLoraOptions.length > 8 && (
+                  <input
+                    className="input"
+                    style={{ width: 170, padding: '4px 8px', fontSize: 11.5 }}
+                    placeholder="过滤 LoRA 名称..."
+                    value={singleLoraFilter}
+                    onChange={(e) => setSingleLoraFilter(e.target.value)}
+                  />
+                )}
+              </div>
+              <div className="lora-grid">
+                {singleLoraControls.map((ctrl) => {
+                  const loraVal = String(getNodeValue(ctrl.nodeId, 'lora_name', ctrl.loraName));
+                  const strengthModel = Number(
+                    getNodeValue(ctrl.nodeId, 'strength_model', ctrl.strengthModel)
+                  );
+                  const strengthClip =
+                    ctrl.nodeType === 'LoraLoader'
+                      ? Number(getNodeValue(ctrl.nodeId, 'strength_clip', ctrl.strengthClip ?? 1.0))
+                      : undefined;
+                  const q = singleLoraFilter.trim().toLowerCase();
+                  const filteredOpts = q
+                    ? availableLoraOptions.filter((n) => n.toLowerCase().includes(q))
+                    : availableLoraOptions;
+                  const isActive = Boolean(loraVal) && strengthModel > 0;
+
+                  return (
+                    <div key={ctrl.nodeId} className={`lora-card ${isActive ? 'on' : ''}`}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 700,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                            title={loraVal || ctrl.title}
+                          >
+                            {ctrl.title}
+                          </div>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
+                            {ctrl.nodeType}
+                          </span>
+                        </div>
+                        <ToggleSwitch
+                          checked={isActive}
+                          label={ctrl.title}
+                          onChange={(nextOn) =>
+                            setNodeOverride(
+                              ctrl.nodeId,
+                              'strength_model',
+                              nextOn ? (ctrl.strengthModel > 0 ? ctrl.strengthModel : 0.8) : 0
+                            )
+                          }
+                        />
+                      </div>
+
+                      <select
+                        className="select lora-switch-select"
+                        value={loraVal}
+                        onChange={(e) => setNodeOverride(ctrl.nodeId, 'lora_name', e.target.value)}
+                      >
+                        {loraVal && !filteredOpts.includes(loraVal) && (
+                          <option value={loraVal}>{loraVal} (当前)</option>
+                        )}
+                        {filteredOpts.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="field">
+                        <label style={{ fontSize: 10.5 }}>模型权重 ({strengthModel.toFixed(2)})</label>
+                        <PrecisionSlider
+                          value={strengthModel}
+                          min={0}
+                          max={2.0}
+                          step={0.05}
+                          onChange={(next) => setNodeOverride(ctrl.nodeId, 'strength_model', next)}
+                        />
+                      </div>
+
+                      {strengthClip !== undefined && (
+                        <div className="field">
+                          <label style={{ fontSize: 10.5 }}>CLIP 权重 ({strengthClip.toFixed(2)})</label>
+                          <PrecisionSlider
+                            value={strengthClip}
+                            min={0}
+                            max={2.0}
+                            step={0.05}
+                            onChange={(next) => setNodeOverride(ctrl.nodeId, 'strength_clip', next)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* LoRA Power Panel */}
+          {loraControls.map((ctrl) => {
+            const slots = getEffectiveSlots(ctrl);
+            const activeSlots = slots.filter((s) => s.on);
+            const totalWeight = activeSlots.reduce((sum, s) => sum + s.strength, 0);
+            const categories = ['全部', ...Array.from(new Set(Array.from(activeCatalogMap.values()).map((c) => c.category)))];
+
+            const filteredSlots = slots.filter((slot) => {
+              const info = activeCatalogMap.get(slot.lora);
+              if (onlyActiveLoras && !slot.on) return false;
+              if (loraCategory !== '全部' && info?.category !== loraCategory) return false;
+              if (loraSearch.trim()) {
+                const q = loraSearch.trim().toLowerCase();
+                const hitName = slot.lora.toLowerCase().includes(q);
+                const hitNote = info?.styleNote.toLowerCase().includes(q);
+                if (!hitName && !hitNote) return false;
+              }
+              return true;
+            });
+
+            const activeExclusiveGroups = new Set<string>();
+            let hasMoss4Step = false;
+            let hasMoss8Step = false;
+            for (const s of activeSlots) {
+              const g = activeCatalogMap.get(s.lora)?.exclusiveGroup;
+              if (g) activeExclusiveGroups.add(g);
+              if (s.lora.toLowerCase().includes('4step')) hasMoss4Step = true;
+              if (s.lora.toLowerCase().includes('8step')) hasMoss8Step = true;
+            }
+            const hasConflict =
+              (hasMoss4Step && hasMoss8Step) ||
+              (activeExclusiveGroups.has('moss_4step') && activeExclusiveGroups.has('moss_8step'));
+
+            return (
+              <div className="card" key={ctrl.nodeId}>
+                <div className="card-title">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span>LoRA 风格叠加面板</span>
+                    <span className="pill pill-violet tabular">
+                      已开 {activeSlots.length} / {slots.length}
+                    </span>
+                    <span className={`pill tabular ${totalWeight > 2.0 ? 'pill-amber' : 'pill-emerald'}`}>
+                      总权 {totalWeight.toFixed(2)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {availableLoraOptions.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          if (addingLoraNodeId === ctrl.nodeId) {
+                            setAddingLoraNodeId(null);
+                          } else {
+                            setAddingLoraNodeId(ctrl.nodeId);
+                            setNewLoraSelection(availableLoraOptions[0] || '');
+                            setNewLoraStrength(0.8);
+                          }
+                        }}
+                      >
+                        <Plus size={11} /> 添加 LoRA
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setSavingRecipeOpen((v) => !v)}
+                    >
+                      <BookmarkPlus size={11} /> 存为配方
+                    </button>
+                  </div>
+                </div>
+
+                {addingLoraNodeId === ctrl.nodeId && (
+                  <div className="card-soft" style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select
+                      className="select"
+                      style={{ flex: 1, minWidth: 180, padding: '6px 10px' }}
+                      value={newLoraSelection}
+                      onChange={(e) => setNewLoraSelection(e.target.value)}
+                    >
+                      {availableLoraOptions.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      className="input tabular"
+                      style={{ width: 72, padding: '6px 8px' }}
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      value={newLoraStrength}
+                      onChange={(e) => setNewLoraStrength(Number(e.target.value) || 0.8)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        if (!newLoraSelection) return;
+                        const nextIdx =
+                          slots.reduce((max, s) => Math.max(max, s.index), 0) + 1;
+                        const formatted = formatLoraForPanel(newLoraSelection, ctrl.loaderKind);
+                        const nextSlots: PowerLoraSlot[] = [
+                          ...slots,
+                          {
+                            index: nextIdx,
+                            on: true,
+                            lora: formatted,
+                            strength: newLoraStrength,
+                            strengthTwo: ctrl.loaderKind === 'lora_manager' ? newLoraStrength : null
+                          }
+                        ];
+                        setOverrides((prev) => ({
+                          ...prev,
+                          loraPanels: {
+                            ...(prev.loraPanels || {}),
+                            [ctrl.nodeId]: nextSlots
+                          }
+                        }));
+                        setAddingLoraNodeId(null);
+                        onNotify(`已添加 LoRA：${formatted}`);
+                      }}
+                    >
+                      加入面板
+                    </button>
+                  </div>
+                )}
+
+                {savingRecipeOpen && (
+                  <div className="card-soft" style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <input
+                      className="input"
+                      style={{ flex: 1, padding: '6px 10px' }}
+                      placeholder="输入新配方名称（如：通透厚涂日常组合）..."
+                      value={newRecipeName}
+                      onChange={(e) => setNewRecipeName(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={handleConfirmSaveRecipe}
+                    >
+                      确认保存
+                    </button>
+                  </div>
+                )}
+
+                {availableRecipes.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>一键配方:</span>
+                    {availableRecipes.map((rec) => (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        className={`chip-btn ${appliedRecipeId === rec.id ? 'active' : ''}`}
+                        onClick={() => applyRecipe(rec)}
+                        title={rec.description}
+                      >
+                        {rec.name} ({rec.items.length})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {hasConflict && (
+                  <div className="alert-banner alert-danger">
+                    <AlertTriangle size={13} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+                    检测到同时开启了 4步 与 8步 加速 LoRA，建议关闭其中一支以免画面畸变。
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', flex: 1, minWidth: 180 }}>
+                    <Search
+                      size={13}
+                      style={{
+                        position: 'absolute',
+                        left: 10,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--text-tertiary)'
+                      }}
+                    />
+                    <input
+                      className="input"
+                      style={{ paddingLeft: 30, paddingTop: 6, paddingBottom: 6 }}
+                      placeholder="搜索画风、作者或编号..."
+                      value={loraSearch}
+                      onChange={(e) => setLoraSearch(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className={`chip-btn ${onlyActiveLoras ? 'active' : ''}`}
+                    onClick={() => setOnlyActiveLoras((v) => !v)}
+                  >
+                    仅看已开 ({activeSlots.length})
+                  </button>
+                </div>
+
+                {categories.length > 1 && (
+                  <div className="chip-row">
+                    {categories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`chip-btn ${loraCategory === cat ? 'active' : ''}`}
+                        onClick={() => setLoraCategory(cat)}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="lora-grid">
+                  {filteredSlots.map((slot) => {
+                    const info = activeCatalogMap.get(slot.lora);
+                    const shortName = slot.lora.split(/[\\/]/).pop() || slot.lora;
+                    return (
+                      <div key={slot.index} className={`lora-card ${slot.on ? 'on' : ''}`}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 700,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap'
+                              }}
+                              title={slot.lora}
+                            >
+                              <span style={{ color: 'var(--accent-pink)', marginRight: 4 }} className="tabular">
+                                #{slot.index}
+                              </span>
+                              {info?.styleNote || shortName}
+                            </div>
+                            {info?.category && (
+                              <span style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
+                                {info.category}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <ToggleSwitch
+                              checked={slot.on}
+                              label={slot.lora}
+                              onChange={(nextOn) =>
+                                updateLoraSlot(ctrl.nodeId, slots, slot.index, { on: nextOn })
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ padding: '2px 5px' }}
+                              title="从面板移除此 LoRA 槽位"
+                              onClick={() => {
+                                const nextSlots = slots.filter((s) => s.index !== slot.index);
+                                setOverrides((prev) => ({
+                                  ...prev,
+                                  loraPanels: {
+                                    ...(prev.loraPanels || {}),
+                                    [ctrl.nodeId]: nextSlots
+                                  }
+                                }));
+                              }}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {availableLoraOptions.length > 0 && (
+                          <select
+                            className="select lora-switch-select"
+                            value={slot.lora}
+                            onChange={(e) => {
+                              const picked = formatLoraForPanel(e.target.value, ctrl.loaderKind);
+                              updateLoraSlot(ctrl.nodeId, slots, slot.index, {
+                                lora: picked,
+                                on: true
+                              });
+                            }}
+                          >
+                            {!availableLoraOptions.some(
+                              (opt) => formatLoraForPanel(opt, ctrl.loaderKind) === slot.lora
+                            ) && <option value={slot.lora}>{slot.lora} (当前)</option>}
+                            {availableLoraOptions.map((opt) => {
+                              const val = formatLoraForPanel(opt, ctrl.loaderKind);
+                              return (
+                                <option key={opt} value={val}>
+                                  {opt}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        )}
+
+                        <PrecisionSlider
+                          value={slot.strength}
+                          min={0}
+                          max={1.5}
+                          step={0.05}
+                          disabled={!slot.on}
+                          onChange={(nextStrength) =>
+                            updateLoraSlot(ctrl.nodeId, slots, slot.index, {
+                              strength: nextStrength
+                            })
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Collapsible Technical Parameters */}
+          {(negPrompts.length > 0 ||
+            templatePrompts.length > 0 ||
+            modelControls.length > 0 ||
+            samplerControls.length > 0 ||
+            seedControls.length > 0 ||
+            saveControls.length > 0) && (
+            <>
+              <button
+                type="button"
+                className="collapse-btn"
+                onClick={() => setShowAdvanced((v) => !v)}
+              >
+                <span>底模选择、采样器、种子与高级参数</span>
+                {showAdvanced ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+
+              {showAdvanced && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {(modelControls.length > 0 || samplerControls.length > 0 || seedControls.length > 0) && (
+                    <div className="bento-pair">
+                      {modelControls.map((ctrl) => {
+                        const fieldKey = ctrl.nodeType === 'UNETLoader' ? 'unet_name' : 'ckpt_name';
+                        const modelVal = getNodeValue(ctrl.nodeId, fieldKey, ctrl.modelName);
+                        const dtypeVal = getNodeValue(
+                          ctrl.nodeId,
+                          'weight_dtype',
+                          ctrl.weightDtype || 'default'
+                        );
+                        const options =
+                          ctrl.nodeType === 'UNETLoader'
+                            ? localModelOptions.diffusion
+                            : localModelOptions.checkpoints;
+
+                        return (
+                          <div className="card" key={ctrl.nodeId}>
+                            <div className="card-title">
+                              <span>{ctrl.title}</span>
+                            </div>
+                            <div className="field">
+                              <label>主模型选择</label>
+                              {options.length > 0 ? (
+                                <select
+                                  className="select"
+                                  value={options.includes(modelVal) ? modelVal : ''}
+                                  onChange={(e) => {
+                                    if (e.target.value) setNodeOverride(ctrl.nodeId, fieldKey, e.target.value);
+                                  }}
+                                >
+                                  {!options.includes(modelVal) && (
+                                    <option value="">{modelVal} (当前)</option>
+                                  )}
+                                  {options.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  className="input"
+                                  value={modelVal}
+                                  onChange={(e) =>
+                                    setNodeOverride(ctrl.nodeId, fieldKey, e.target.value)
+                                  }
+                                />
+                              )}
+                            </div>
+                            {ctrl.nodeType === 'UNETLoader' && (
+                              <div className="field">
+                                <label>精度 (weight_dtype)</label>
+                                <select
+                                  className="select"
+                                  value={dtypeVal}
+                                  onChange={(e) =>
+                                    setNodeOverride(ctrl.nodeId, 'weight_dtype', e.target.value)
+                                  }
+                                >
+                                  <option value="default">default</option>
+                                  <option value="fp8_e4m3fn">fp8_e4m3fn</option>
+                                  <option value="fp8_e4m3fn_fast">fp8_e4m3fn_fast</option>
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {samplerControls.map((ctrl) => {
+                        const seed = getNodeValue(ctrl.nodeId, 'seed', ctrl.seed);
+                        const steps = getNodeValue(ctrl.nodeId, 'steps', ctrl.steps);
+                        const cfg = getNodeValue(ctrl.nodeId, 'cfg', ctrl.cfg);
+                        const denoise = getNodeValue(ctrl.nodeId, 'denoise', ctrl.denoise);
+                        const isRandom = Boolean(randomSeedNodes[ctrl.nodeId]);
+                        return (
+                          <div className="card" key={ctrl.nodeId}>
+                            <div className="card-title">
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <span>{ctrl.title}</span>
+                                {ctrl.passLabel && (
+                                  <span className="pill pill-violet" style={{ fontSize: 10 }}>
+                                    {ctrl.passLabel}
+                                  </span>
+                                )}
+                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>随机种子</span>
+                                <ToggleSwitch
+                                  checked={isRandom}
+                                  label="每次随机种子"
+                                  onChange={(next) =>
+                                    setRandomSeedNodes((prev) => ({
+                                      ...prev,
+                                      [ctrl.nodeId]: next
+                                    }))
+                                  }
+                                />
+                              </div>
+                            </div>
+                            <div className="field-row-3">
+                              <div className="field">
+                                <label>Seed</label>
+                                <div style={{ display: 'flex', gap: 4 }}>
+                                  <input
+                                    className="input tabular"
+                                    type="number"
+                                    disabled={isRandom}
+                                    value={seed}
+                                    onChange={(e) =>
+                                      setNodeOverride(ctrl.nodeId, 'seed', Number(e.target.value))
+                                    }
+                                  />
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    disabled={isRandom}
+                                    onClick={() =>
+                                      setNodeOverride(
+                                        ctrl.nodeId,
+                                        'seed',
+                                        Math.floor(100000000000000 + Math.random() * 899999999999999)
+                                      )
+                                    }
+                                  >
+                                    <Dices size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="field">
+                                <label>步数 Steps</label>
+                                <input
+                                  className="input tabular"
+                                  type="number"
+                                  value={steps}
+                                  onChange={(e) =>
+                                    setNodeOverride(ctrl.nodeId, 'steps', Number(e.target.value))
+                                  }
+                                />
+                              </div>
+                              <div className="field">
+                                <label>CFG</label>
+                                <input
+                                  className="input tabular"
+                                  type="number"
+                                  step="0.1"
+                                  value={cfg}
+                                  onChange={(e) =>
+                                    setNodeOverride(ctrl.nodeId, 'cfg', Number(e.target.value))
+                                  }
+                                />
+                              </div>
+                            </div>
+                            <div className="field-row-3">
+                              <div className="field">
+                                <label>采样器</label>
+                                {liveObjectInfo?.samplers?.length ? (
+                                  <select
+                                    className="select"
+                                    value={getNodeValue(ctrl.nodeId, 'sampler_name', ctrl.samplerName)}
+                                    onChange={(e) =>
+                                      setNodeOverride(ctrl.nodeId, 'sampler_name', e.target.value)
+                                    }
+                                  >
+                                    {liveObjectInfo.samplers.map((s) => (
+                                      <option key={s} value={s}>
+                                        {s}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    className="input"
+                                    value={getNodeValue(ctrl.nodeId, 'sampler_name', ctrl.samplerName)}
+                                    onChange={(e) =>
+                                      setNodeOverride(ctrl.nodeId, 'sampler_name', e.target.value)
+                                    }
+                                  />
+                                )}
+                              </div>
+                              <div className="field">
+                                <label>调度器</label>
+                                {liveObjectInfo?.schedulers?.length ? (
+                                  <select
+                                    className="select"
+                                    value={getNodeValue(ctrl.nodeId, 'scheduler', ctrl.scheduler)}
+                                    onChange={(e) =>
+                                      setNodeOverride(ctrl.nodeId, 'scheduler', e.target.value)
+                                    }
+                                  >
+                                    {liveObjectInfo.schedulers.map((s) => (
+                                      <option key={s} value={s}>
+                                        {s}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    className="input"
+                                    value={getNodeValue(ctrl.nodeId, 'scheduler', ctrl.scheduler)}
+                                    onChange={(e) =>
+                                      setNodeOverride(ctrl.nodeId, 'scheduler', e.target.value)
+                                    }
+                                  />
+                                )}
+                              </div>
+                              <div className="field">
+                                <label>重绘 Denoise</label>
+                                <input
+                                  className="input tabular"
+                                  type="number"
+                                  step="0.05"
+                                  value={denoise}
+                                  onChange={(e) =>
+                                    setNodeOverride(ctrl.nodeId, 'denoise', Number(e.target.value))
+                                  }
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {seedControls.map((ctrl) => {
+                        const seedVal = getNodeValue(ctrl.nodeId, ctrl.field, ctrl.seed);
+                        const isRandom = Boolean(randomSeedNodes[ctrl.nodeId]);
+                        return (
+                          <div className="card" key={ctrl.nodeId}>
+                            <div className="card-title">
+                              <span>{ctrl.title}</span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>随机</span>
+                                <ToggleSwitch
+                                  checked={isRandom}
+                                  label={ctrl.title}
+                                  onChange={(next) =>
+                                    setRandomSeedNodes((prev) => ({
+                                      ...prev,
+                                      [ctrl.nodeId]: next
+                                    }))
+                                  }
+                                />
+                              </div>
+                            </div>
+                            <input
+                              className="input tabular"
+                              type="number"
+                              disabled={isRandom}
+                              value={seedVal}
+                              onChange={(e) =>
+                                setNodeOverride(ctrl.nodeId, ctrl.field, Number(e.target.value))
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {negPrompts.length > 0 && (
+                    <div className="card">
+                      <div className="card-title">
+                        <span>负向提示词</span>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={(e) => {
+                              const posText = mainPrompts
+                                .map((p) => getNodeValue(p.nodeId, p.field || 'text', p.text))
+                                .join(', ');
+                              const generated = generateSmartNegative(posText, null, e.shiftKey);
+                              const firstNeg = negPrompts[0];
+                              if (firstNeg && generated) {
+                                setNodeOverride(firstNeg.nodeId, firstNeg.field || 'text', generated);
+                                setShowNegative(true);
+                                onNotify('已根据当前正向提示词推导负向词');
+                              }
+                            }}
+                            title="按当前正向词推导负向词（Shift+点击=全量）"
+                          >
+                            ↩ 智能推负向
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => setShowNegative((v) => !v)}
+                          >
+                            {showNegative ? '收起' : '编辑'}
+                          </button>
+                        </div>
+                      </div>
+                      {showNegative &&
+                        negPrompts.map((ctrl) => (
+                          <textarea
+                            key={ctrl.nodeId}
+                            className="textarea"
+                            rows={2}
+                            value={getNodeValue(ctrl.nodeId, ctrl.field || 'text', ctrl.text)}
+                            onChange={(e) =>
+                              setNodeOverride(ctrl.nodeId, ctrl.field || 'text', e.target.value)
+                            }
+                          />
+                        ))}
+                    </div>
+                  )}
+
+                  {templatePrompts.length > 0 && (
+                    <div className="card">
+                      <div className="card-title">
+                        <span>内置结构化模板（一般无需修改）</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => setShowTemplates((v) => !v)}
+                        >
+                          {showTemplates ? '收起' : '展开'}
+                        </button>
+                      </div>
+                      {showTemplates &&
+                        templatePrompts.map((ctrl) => (
+                          <textarea
+                            key={ctrl.nodeId}
+                            className="textarea"
+                            rows={4}
+                            value={getNodeValue(ctrl.nodeId, ctrl.field || 'value', ctrl.text)}
+                            onChange={(e) =>
+                              setNodeOverride(ctrl.nodeId, ctrl.field || 'value', e.target.value)
+                            }
+                          />
+                        ))}
+                    </div>
+                  )}
+
+                  {saveControls.map((ctrl) => (
+                    <div className="card" key={ctrl.nodeId}>
+                      <div className="field">
+                        <label>{ctrl.title} · 输出文件名前缀</label>
+                        <input
+                          className="input"
+                          value={getNodeValue(ctrl.nodeId, 'filename_prefix', ctrl.prefix)}
+                          onChange={(e) =>
+                            setNodeOverride(ctrl.nodeId, 'filename_prefix', e.target.value)
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Pinned Universal Adaptive Nodes */}
+          {dynamicControls
+            .filter((c) => pinnedNodeIds.includes(c.nodeId))
+            .map((ctrl) => (
+              <DynamicNodeCard
+                key={ctrl.nodeId}
+                ctrl={ctrl}
+                overrides={overrides}
+                pinned
+                onTogglePin={togglePinNode}
+                onChangeField={setNodeOverride}
+              />
+            ))}
+
+          {/* Universal Adaptive Extension Node Drawer */}
+          <DynamicNodeModules
+            dynamicControls={dynamicControls}
+            overrides={overrides}
+            pinnedNodeIds={pinnedNodeIds}
+            onTogglePin={togglePinNode}
+            onChangeField={setNodeOverride}
+          />
+        </div>
+      </section>
+
+      {/* Right: Action Center, Dot-Grid Preview Viewport, Config Summary & Recent Gallery */}
+      <section className="pane">
+        <div className="pane-header">
+          <span>实时预览与成果</span>
+          <span className="pill pill-slate tabular">{lastStats || statusText}</span>
+        </div>
+
+        <div className="pane-scroll">
+          {!isGenerating ? (
+            <button
+              className="btn btn-primary btn-lg"
+              disabled={!canStartQueue}
+              onClick={() => void handleQueue()}
+              title={
+                hasMissingModels
+                  ? `缺少 ${missingDeps.length} 个必需模型，请先补齐或刷新模型库`
+                  : hasMissingNodes
+                    ? `缺少 ${missingCustomNodes.length} 个自定义节点，请先安装或刷新节点状态`
+                    : undefined
+              }
+            >
+              <Play size={16} />{' '}
+              {hasMissingModels
+                ? `缺少 ${missingDeps.length} 个模型 · 无法启用出图`
+                : hasMissingNodes
+                  ? `缺少 ${missingCustomNodes.length} 个节点 · 无法启用出图`
+                  : '开始创作 (Ctrl + Enter)'}
+            </button>
+          ) : (
+            <button
+              className="btn btn-danger btn-lg"
+              onClick={async () => {
+                const ok = await window.workbench.interruptComfy().catch(() => false);
+                if (!ok || !isComfyConnected) {
+                  activePromptIdRef.current = null;
+                  setIsGenerating(false);
+                  setProgressInfo(null);
+                  setStatusText('已停止');
+                  setRunHistory((prev) =>
+                    prev.map((item) =>
+                      item.status === 'running' ? { ...item, status: 'error' } : item
+                    )
+                  );
+                  onNotify('已重置任务状态');
+                } else {
+                  onNotify('已发送中断信号，正在结束当前任务...');
+                }
+              }}
+            >
+              <Square size={15} /> 停止当前任务
+            </button>
+          )}
+
+          {(hasMissingModels || hasMissingNodes) && (
+            <div style={{ fontSize: 11.5, color: 'var(--accent-rose)', textAlign: 'center' }}>
+              {hasMissingModels
+                ? '请先下载左侧提示的缺失模型并点击“刷新模型”，模型齐全后即可出图。'
+                : '请先安装左侧提示的缺失自定义节点并重启 ComfyUI 引擎后出图。'}
+            </div>
+          )}
+
+          {!isComfyConnected && (
+            <div className="card-soft" style={{ gap: 8, padding: '10px 12px' }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
+                新手 3 步快速开始
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                1. 点下方「一键启动引擎」（若已打开 ComfyUI 点「探测引擎」）
+                <br />
+                2. 选一个预设或直接把任意 .json 工作流拖进窗口
+                <br />
+                3. 确认左侧无缺失模型提示后，写词点「开始创作」
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-emerald btn-sm"
+                  style={{ flex: 1 }}
+                  disabled={comfyStatus.state === 'starting'}
+                  onClick={onStartComfy}
+                >
+                  <Play size={11} /> {comfyStatus.state === 'starting' ? '启动中...' : '一键启动引擎'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ flex: 1 }}
+                  onClick={onAttachComfy}
+                >
+                  探测已运行引擎
+                </button>
+              </div>
+            </div>
+          )}
+
+          {progressInfo && (
+            <div className="card-soft">
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                <span>{progressInfo.nodeTitle}</span>
+                <span className="tabular">
+                  {progressInfo.value} / {progressInfo.max}
+                </span>
+              </div>
+              <div className="meter-track">
+                <div
+                  className="meter-fill"
+                  style={{
+                    width: `${Math.min(100, Math.round((progressInfo.value / Math.max(1, progressInfo.max)) * 100))}%`,
+                    background: 'var(--signature-grad)'
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {queueError && <div className="alert-banner alert-danger">{queueError}</div>}
+
+          <div className="viewport-stage">
+            {livePreviewUrl ? (
+              <>
+                {livePreviewIsVideo ? (
+                  <video src={livePreviewUrl} controls autoPlay loop muted />
+                ) : (
+                  <img
+                    src={livePreviewUrl}
+                    alt="preview"
+                    style={{ transform: `scale(${zoomScale})` }}
+                  />
+                )}
+                <div className="viewport-hud">
+                  {!livePreviewIsVideo && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setZoomScale((z) => (z === 1 ? 1.35 : 1))}
+                      title="缩放预览"
+                    >
+                      <Maximize2 size={12} /> {zoomScale === 1 ? '1.35x' : '1.0x'}
+                    </button>
+                  )}
+                  {!livePreviewIsVideo && selectedPreset && selectedLocalPreviewPath && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        const updated = await window.workbench.setPresetCover(
+                          selectedPreset.id,
+                          selectedLocalPreviewPath
+                        );
+                        setPresetCovers(updated);
+                        onNotify(`已将此图设为「${selectedPreset.name}」封面`);
+                      }}
+                      title="设为当前工作流预设封面"
+                    >
+                      <Sparkles size={12} color="#ec4899" /> 设为封面
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      void window.workbench.openOutputFolder().then((err) => {
+                        if (err) onNotify(err);
+                      });
+                    }}
+                    title="打开输出目录"
+                  >
+                    <FolderOpen size={12} />
+                  </button>
+                </div>
+
+                <div className={`viewport-hover-bar ${upscaling ? 'visible' : ''}`}>
+                  <div
+                    className="viewport-scale-group"
+                    title="原生支持图片/视频超分（需 ComfyUI ≥ 0.42.3，低版本请更新或在设置导入自定义工作流）"
+                  >
+                    <select
+                      className="viewport-scale-select"
+                      value={[1.25, 1.5, 2, 2.5, 3, 4].includes(upscaleScale) ? String(upscaleScale) : 'custom'}
+                      onChange={(e) => {
+                        if (e.target.value !== 'custom') setUpscaleScale(Number(e.target.value));
+                      }}
+                    >
+                      <option value="1.25">1.25x</option>
+                      <option value="1.5">1.5x</option>
+                      <option value="2">2.0x</option>
+                      <option value="2.5">2.5x</option>
+                      <option value="3">3.0x</option>
+                      <option value="4">4.0x</option>
+                      {![1.25, 1.5, 2, 2.5, 3, 4].includes(upscaleScale) && (
+                        <option value="custom">自定义</option>
+                      )}
+                    </select>
+                    <input
+                      type="number"
+                      className="viewport-scale-input tabular"
+                      min={1}
+                      max={4}
+                      step={0.25}
+                      value={upscaleScale}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) setUpscaleScale(Math.max(1, Math.min(4, v)));
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={upscaling || isGenerating || !isComfyConnected || !selectedLocalPreviewPath}
+                      onClick={() => void handleViewportUpscale()}
+                      title={
+                        !selectedLocalPreviewPath
+                          ? '请先点击下方已保存的成片后再一键超分'
+                          : '一键超分（原生 SeedVR2 需 ComfyUI ≥ 0.42.3，低版本请更新或在设置导入自定义工作流）'
+                      }
+                    >
+                      <Sparkles size={11} /> {upscaling ? '提交中...' : '一键超分'}
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setLightboxZoom(1);
+                        setLightboxOpen(true);
+                      }}
+                      title="全屏放大查看"
+                    >
+                      <Maximize2 size={11} /> 放大
+                    </button>
+                    {!livePreviewIsVideo && selectedLocalPreviewPath && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void handleImportPreviewParams()}
+                        title="从图片元数据导入完整工作流或提示词/种子参数"
+                      >
+                        <FileJson size={11} /> 导入参数
+                      </button>
+                    )}
+                    {onOpenSettings && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={onOpenSettings}
+                        title="在设置中导入自定义图片/视频超分工作流（原生超分需 ComfyUI ≥ 0.42.3）"
+                      >
+                        <Settings size={11} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 8,
+                  color: 'var(--text-tertiary)',
+                  textAlign: 'center',
+                  padding: 20
+                }}
+              >
+                <ImageIcon size={32} color="#8b5cf6" />
+                <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                  实时预览视口
+                </div>
+                <div style={{ fontSize: 11.5 }}>
+                  支持拖拽 .json 工作流至此窗口 · 点击下方成片可在此放大预览
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Current Config Summary Bar */}
+          {selectedPreset && (
+            <div className="summary-strip">
+              <span className="summary-chip">{selectedPreset.badge}</span>
+              {currentRatioLabel && (
+                <span className="summary-chip tabular">
+                  {currentRatioLabel} · {currentMpLabel}MP
+                </span>
+              )}
+              {activeLoraStats && (
+                <span className="summary-chip tabular">
+                  LoRA {activeLoraStats.count} 支 ({activeLoraStats.sum.toFixed(2)})
+                </span>
+              )}
+              {hasPoseCard && (
+                <span className="summary-chip">
+                  {poseMasterOn ? (poseSourceIs3D ? '3D人偶控姿' : '参考图控姿') : '骨骼未开'}
+                </span>
+              )}
+            </div>
+          )}
+
+          {runHistory.length > 0 && (
+            <>
+              <SectionLabel title="本次任务记录" />
+              <div className="run-history-list">
+                {runHistory.slice(0, 3).map((item) => (
+                  <div className="run-history-row" key={item.id}>
+                    <span
+                      style={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        fontWeight: 600
+                      }}
+                    >
+                      {item.presetName}
+                    </span>
+                    <span
+                      className={`pill tabular ${
+                        item.status === 'done'
+                          ? 'pill-emerald'
+                          : item.status === 'error'
+                            ? 'pill-danger'
+                            : 'pill-amber'
+                      }`}
+                    >
+                      {item.status === 'done'
+                        ? `${item.elapsedSec ?? 0}s`
+                        : item.status === 'error'
+                          ? '失败'
+                          : '渲染中'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Populate right pane bottom with live outputs + recent gallery works */}
+          {(outputs.length > 0 || recentGallery.length > 0) && (
+            <>
+              <SectionLabel
+                title={outputs.length > 0 ? `本次与近期成片` : `近期成片 (${recentGallery.length})`}
+                right={
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" className="btn btn-sm" onClick={onOpenGallery}>
+                      画廊
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        void window.workbench.openOutputFolder().then((err) => {
+                          if (err) onNotify(err);
+                        });
+                      }}
+                    >
+                      <FolderOpen size={11} /> 目录
+                    </button>
+                  </div>
+                }
+              />
+              <div className="result-grid">
+                {outputs.map((img, i) => (
+                  <div
+                    key={`live-${img.filename}-${i}`}
+                    className={`result-thumb ${selectedOutputKey === img.url ? 'active' : ''}`}
+                    onClick={() => {
+                      const isVid = /\.(mp4|webm|mov)$/i.test(img.filename || '');
+                      setSelectedOutputKey(img.url);
+                      setLivePreviewIsVideo(isVid);
+                      setLivePreviewUrl(img.url);
+                      setSelectedLocalPreviewPath(img.fullPath || '');
+                    }}
+                    title={img.filename}
+                  >
+                    <img src={img.url} alt={img.filename} />
+                  </div>
+                ))}
+
+                {recentGallery.map((item) => {
+                  const url = toMediaUrl(item.fullPath);
+                  return (
+                    <div
+                      key={item.fullPath}
+                      className={`result-thumb ${selectedOutputKey === url ? 'active' : ''}`}
+                      onClick={() => {
+                        setSelectedOutputKey(url);
+                        setLivePreviewIsVideo(Boolean(item.isVideo));
+                        setLivePreviewUrl(url);
+                        setSelectedLocalPreviewPath(item.fullPath);
+                      }}
+                      title={item.filename}
+                    >
+                      {item.isVideo ? (
+                        <video src={url} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <img src={url} alt={item.filename} loading="lazy" />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      <PromptAssistDrawer
+        open={promptAssistOpen}
+        showNsfw={showNsfwPromptTags}
+        defaultNaturalMode={selectedPreset?.family === 'moss' || selectedPreset?.family === 'h3'}
+        currentPositive={(() => {
+          const target =
+            mainPrompts.find((p) => p.nodeId === promptAssistTargetNodeId) || mainPrompts[0];
+          return target ? getNodeValue(target.nodeId, target.field || 'text', target.text) : '';
+        })()}
+        currentNegative={(() => {
+          const target = negPrompts[0];
+          return target ? getNodeValue(target.nodeId, target.field || 'text', target.text) : '';
+        })()}
+        initialDraft={promptAssistInitialDraft}
+        onClearInitialDraft={() => setPromptAssistInitialDraft(null)}
+        onToggleShowNsfw={onToggleShowNsfw}
+        onNotify={onNotify}
+        onInsertTags={(tagsText) => {
+          const target =
+            mainPrompts.find((p) => p.nodeId === promptAssistTargetNodeId) || mainPrompts[0];
+          if (!target) return;
+          const fk = target.field || 'text';
+          const cur = getNodeValue(target.nodeId, fk, target.text);
+          const merged = mergeTagsIntoPrompt(cur, tagsText);
+          setNodeOverride(target.nodeId, fk, merged.next);
+        }}
+        onReplacePositive={(nextPos, notifyMsg) => {
+          const target =
+            mainPrompts.find((p) => p.nodeId === promptAssistTargetNodeId) || mainPrompts[0];
+          if (!target) return;
+          setNodeOverride(target.nodeId, target.field || 'text', nextPos);
+          if (notifyMsg) onNotify(notifyMsg);
+        }}
+        onApplyNegative={(nextNeg, silent) => {
+          const target = negPrompts[0];
+          if (!target) {
+            if (!silent) onNotify('当前工作流没有可编辑的负向节点');
+            return;
+          }
+          setNodeOverride(target.nodeId, target.field || 'text', nextNeg);
+          setShowNegative(true);
+          if (!silent) onNotify('已自动推导负向提示词');
+        }}
+        onClose={() => setPromptAssistOpen(false)}
+      />
+
+      <K2EditorialModal
+        open={k2ModalOpen}
+        hasK2Node={Boolean(k2NodeControl)}
+        hasPromptTarget={mainPrompts.length > 0}
+        initialValues={k2InitialValues}
+        onApplyToNode={(vals) => {
+          if (!k2NodeControl) return;
+          setOverrides((prev) => ({
+            ...prev,
+            [k2NodeControl.nodeId]: {
+              ...(prev[k2NodeControl.nodeId] || {}),
+              角色: vals.charId,
+              母题: vals.motifId,
+              画幅: vals.aspect,
+              服装: vals.costume,
+              单品: vals.item,
+              画面不显示英文: vals.noText,
+              覆盖提示词: '',
+              每次重随机: false
+            }
+          }));
+          setK2ModalOpen(false);
+          onNotify(`已应用 K2 出题参数：${vals.charId} × ${vals.motifId}`);
+        }}
+        onInjectPrompt={(text, summary) => {
+          if (k2TargetPromptNodeId) {
+            const target =
+              mainPrompts.find((p) => p.nodeId === k2TargetPromptNodeId) || mainPrompts[0];
+            if (target) {
+              setNodeOverride(target.nodeId, target.field || 'text', text);
+            }
+          } else if (k2NodeControl) {
+            setNodeOverride(k2NodeControl.nodeId, '覆盖提示词', text);
+          } else if (mainPrompts[0]) {
+            setNodeOverride(mainPrompts[0].nodeId, mainPrompts[0].field || 'text', text);
+          }
+          setK2ModalOpen(false);
+          onNotify(`已生成 K2 长提示词：${summary}`);
+        }}
+        onClose={() => setK2ModalOpen(false)}
+        onNotify={onNotify}
+      />
+
+      {lightboxOpen && livePreviewUrl && (
+        <div className="lightbox-backdrop" onClick={() => setLightboxOpen(false)}>
+          <div className="lightbox-toolbar" onClick={(e) => e.stopPropagation()}>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>
+              {selectedLocalPreviewPath.split(/[\\/]/).pop() || '成片预览'}
+            </span>
+            {!livePreviewIsVideo && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  setLightboxZoom((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))
+                }
+              >
+                <Maximize2 size={12} /> {lightboxZoom}x
+              </button>
+            )}
+            <button type="button" className="btn btn-sm" onClick={() => setLightboxOpen(false)}>
+              <X size={12} /> 关闭 (Esc)
+            </button>
+          </div>
+          <div className="lightbox-stage" onClick={(e) => e.stopPropagation()}>
+            {livePreviewIsVideo ? (
+              <video src={livePreviewUrl} controls autoPlay loop />
+            ) : (
+              <img
+                src={livePreviewUrl}
+                alt="lightbox-preview"
+                style={{ transform: `scale(${lightboxZoom})` }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

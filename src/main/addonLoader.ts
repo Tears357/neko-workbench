@@ -1,0 +1,90 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  LoraCatalogEntry,
+  LoraRecipe,
+  PrivateAddonState,
+  WorkflowPreset
+} from '../shared/types';
+
+interface AddonManifest {
+  name?: string;
+  version?: string;
+  presetsFile?: string;
+  recipesFile?: string;
+  loraCatalogs?: Record<string, string>;
+}
+
+export function loadPrivateAddon(addonDir: string): PrivateAddonState {
+  const empty: PrivateAddonState = {
+    loaded: false,
+    dir: addonDir || '',
+    name: '',
+    version: '',
+    presets: [],
+    loraCatalogs: {},
+    recipes: []
+  };
+
+  if (!addonDir) return empty;
+  const manifestPath = path.join(addonDir, 'manifest.json');
+  if (!fs.existsSync(manifestPath)) return empty;
+
+  try {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as AddonManifest;
+    const presets: WorkflowPreset[] = [];
+    const loraCatalogs: Record<string, LoraCatalogEntry[]> = {};
+    let recipes: LoraRecipe[] = [];
+
+    if (manifest.presetsFile) {
+      const pPath = path.join(addonDir, manifest.presetsFile);
+      if (fs.existsSync(pPath)) {
+        const rawPresets = JSON.parse(fs.readFileSync(pPath, 'utf8')) as WorkflowPreset[];
+        for (const p of rawPresets) {
+          const resolvedFile = path.isAbsolute(p.filePath)
+            ? p.filePath
+            : path.resolve(addonDir, p.filePath);
+          if (fs.existsSync(resolvedFile)) {
+            presets.push({
+              ...p,
+              filePath: resolvedFile,
+              source: 'private'
+            });
+          }
+        }
+      }
+    }
+
+    if (manifest.loraCatalogs && typeof manifest.loraCatalogs === 'object') {
+      for (const [catalogId, relFile] of Object.entries(manifest.loraCatalogs)) {
+        const cPath = path.join(addonDir, relFile);
+        if (fs.existsSync(cPath)) {
+          const entries = JSON.parse(fs.readFileSync(cPath, 'utf8')) as LoraCatalogEntry[];
+          loraCatalogs[catalogId] = entries.sort((a, b) => a.index - b.index);
+        }
+      }
+    }
+
+    if (manifest.recipesFile) {
+      const rPath = path.join(addonDir, manifest.recipesFile);
+      if (fs.existsSync(rPath)) {
+        recipes = JSON.parse(fs.readFileSync(rPath, 'utf8')) as LoraRecipe[];
+      }
+    }
+
+    return {
+      loaded: true,
+      dir: addonDir,
+      name: manifest.name || 'Private Addon',
+      version: manifest.version || '1.0.0',
+      presets,
+      loraCatalogs,
+      recipes
+    };
+  } catch (err) {
+    return {
+      ...empty,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}

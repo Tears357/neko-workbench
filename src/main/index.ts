@@ -1,0 +1,2196 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  net,
+  protocol,
+  session,
+  shell,
+  Tray
+} from 'electron';
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pathToFileURL } from 'node:url';
+import type WebSocket from 'ws';
+import {
+  buildComfyViewUrl,
+  clearObjectInfoCache,
+  connectWebSocket,
+  getHistory,
+  getObjectInfo,
+  getQueue,
+  getSystemStats,
+  queuePrompt,
+  uploadImage
+} from '../core/comfyClient';
+import {
+  buildInterrogateApiPrompt,
+  detectLocalInterrogators,
+  parseInterrogatorHistoryOutput,
+  runVisionApiInterrogate
+} from '../core/localInterrogator';
+import {
+  buildModelSearchLinks,
+  queryOnlineModelLinks
+} from '../core/modelLookup';
+import {
+  type ApiPrompt,
+  COMPILER_LOWERED_NODE_TYPES,
+  applyOverridesToLiteGraph,
+  compileLiteGraphToApiPrompt,
+  extractComboOptionsFromSpec,
+  extractEditableControls,
+  extractWorkflowModelDeps,
+  extractWorkflowNodeTypes,
+  flattenSubgraphs,
+  matchModelFilename,
+  sanitizeWorkflowForPublic
+} from '../core/workflowCompiler';
+import type {
+  AgentClientId,
+  ComfyConfig,
+  ComfyLiveObjectInfo,
+  CustomRecipe,
+  GenerationEvent,
+  HubModelCard,
+  HubModelFileOption,
+  HubSearchParams,
+  InterrogateMode,
+  InterrogateResult,
+  McpUiCommand,
+  ModelCategory,
+  ModelHubConfig,
+  OutputImageRef,
+  PresetCoverMap,
+  ThemeTone,
+  WorkflowCategory,
+  WorkflowDepCheckItem,
+  WorkflowNodeCheckResult,
+  WorkflowOverrides
+} from '../shared/types';
+import { loadPrivateAddon } from './addonLoader';
+import {
+  checkAppUpdate,
+  downloadAndLaunchAppUpdate,
+  getCurrentAppVersion,
+  normalizeRepoSlug
+} from './appUpdater';
+import { listBuiltinPresets } from './builtinPresetStore';
+import { ComfyManager } from './comfyManager';
+import { detectComfyDesktop, loadConfig, saveConfig } from './configStore';
+import { ModelHubService, resolveModelDestDir } from './modelHubService';
+import {
+  readGalleryMetadata,
+  readImageAsDataUrl,
+  scanGallery
+} from './galleryScanner';
+import {
+  detectAgentClients,
+  installAgentClient,
+  uninstallAgentClient
+} from './mcpClientInstaller';
+import {
+  buildK2Prompt,
+  getK2Catalog,
+  getK2CharOutfits,
+  queryK2Chars,
+  resolveK2ThumbPath
+} from './k2EditorialService';
+import { type ActiveWorkflowSnapshot, WorkbenchMcpServer } from './mcpServer';
+import { scanModels } from './modelScanner';
+import {
+  checkK2GitHubUpdate,
+  getK2PluginStatus,
+  importK2FromZip,
+  installK2FromGitHub
+} from './pluginInstaller';
+import { civitaiCatalogService } from './civitaiCatalogService';
+import { listPresetCovers, resolveSidecarCover, setPresetCover } from './presetCoverStore';
+import { deleteCustomRecipe, listCustomRecipes, saveCustomRecipe } from './recipeStore';
+import { listSplashVideos, resolveSplashVideoPath } from './splashStore';
+import { TelemetryMonitor } from './telemetry';
+import { deleteUserPreset, listUserPresets, saveUserPreset } from './userPresetStore';
+import {
+  deleteUserPrompt,
+  exportUserPromptsJson,
+  importUserPromptsFromFiles,
+  listUserPrompts,
+  saveUserPrompt
+} from './userPromptStore';
+
+// Zero-VRAM shell: disable Chromium GPU compositing so 8GB GPUs keep full VRAM for ComfyUI.
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'neko-media',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+  }
+]);
+
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
+let currentConfig: ComfyConfig = loadConfig();
+
+if (process.env.NEKO_SMOKE_TEST !== '1') {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+    process.exit(0);
+  }
+  app.on('second-instance', () => {
+    showOrCreateMainWindow();
+  });
+}
+
+const telemetry = new TelemetryMonitor();
+let activeWs: WebSocket | null = null;
+let activeWsPort: number | null = null;
+const wsClientId = crypto.randomUUID();
+let activeRunStartMs = 0;
+let activeRunPeakVram = 0;
+let activePromptId: string | null = null;
+let lastCompletedPromptId: string | null = null;
+let activePromptOutputsEmitted = false;
+let reconcileTimer: NodeJS.Timeout | null = null;
+let reconcileInFlight = false;
+let activeNodeTitles: Record<string, string> = {};
+let activeUiSnapshot: ActiveWorkflowSnapshot | null = null;
+const wsEventListeners = new Set<(ev: GenerationEvent) => void>();
+
+function emitGenerationEvent(ev: GenerationEvent): void {
+  for (const listener of wsEventListeners) {
+    try {
+      listener(ev);
+    } catch {
+      // ignore listener error
+    }
+  }
+  sendToRenderer('generation:event', ev);
+}
+
+function stopReconcileTimer(): void {
+  if (reconcileTimer) {
+    clearInterval(reconcileTimer);
+    reconcileTimer = null;
+  }
+}
+
+function completeActivePrompt(pid?: string, elapsedSec?: number, peakVramMiB?: number): void {
+  if (pid && pid === lastCompletedPromptId) {
+    return;
+  }
+  if (pid) {
+    lastCompletedPromptId = pid;
+  }
+  const finalElapsed =
+    elapsedSec ??
+    (activeRunStartMs > 0 ? Number(((Date.now() - activeRunStartMs) / 1000).toFixed(1)) : undefined);
+  const finalPeak =
+    peakVramMiB ?? (activeRunStartMs > 0 ? activeRunPeakVram : undefined);
+  activeRunStartMs = 0;
+  activePromptId = null;
+  activePromptOutputsEmitted = false;
+  stopReconcileTimer();
+  emitGenerationEvent({
+    type: 'completed',
+    promptId: pid,
+    elapsedSec: finalElapsed,
+    peakVramMiB: finalPeak
+  });
+}
+
+function failActivePrompt(pid: string | undefined, errorMsg: string, interrupted = false): void {
+  if (pid) {
+    lastCompletedPromptId = pid;
+  }
+  activeRunStartMs = 0;
+  activePromptId = null;
+  activePromptOutputsEmitted = false;
+  stopReconcileTimer();
+  emitGenerationEvent({
+    type: 'error',
+    promptId: pid,
+    error: errorMsg,
+    interrupted
+  });
+}
+
+function extractOutputsFromHistoryEntry(port: number, entry: any): OutputImageRef[] {
+  const results: OutputImageRef[] = [];
+  const outputsObj = entry?.outputs;
+  if (!outputsObj || typeof outputsObj !== 'object') return results;
+
+  for (const nodeOut of Object.values<any>(outputsObj)) {
+    if (!nodeOut || typeof nodeOut !== 'object') continue;
+    const rawList = [
+      ...(Array.isArray(nodeOut.images) ? nodeOut.images : []),
+      ...(Array.isArray(nodeOut.gifs) ? nodeOut.gifs : []),
+      ...(Array.isArray(nodeOut.videos) ? nodeOut.videos : [])
+    ];
+    for (const img of rawList) {
+      if (!img || !img.filename) continue;
+      const filename = String(img.filename);
+      const subfolder = String(img.subfolder ?? '');
+      const type = String(img.type ?? 'output');
+      let fullPath: string | undefined;
+      if (type === 'output' && currentConfig.outputDir) {
+        const candidatePath = path.join(currentConfig.outputDir, subfolder, filename);
+        if (fs.existsSync(candidatePath)) {
+          fullPath = candidatePath;
+        }
+      }
+      results.push({
+        filename,
+        subfolder,
+        type,
+        url: buildComfyViewUrl(port, filename, subfolder, type),
+        fullPath
+      });
+    }
+  }
+  return results;
+}
+
+async function reconcileActivePrompt(): Promise<void> {
+  const pid = activePromptId;
+  if (!pid || reconcileInFlight) return;
+  reconcileInFlight = true;
+  try {
+    const st = comfyManager.getStatus();
+    if (st.state !== 'running' && st.state !== 'attached') {
+      failActivePrompt(pid, 'ComfyUI 已断开连接，任务状态已重置', true);
+      return;
+    }
+
+    const [qRes, histRes] = await Promise.all([
+      getQueue(st.port).catch(() => null),
+      getHistory(st.port, pid).catch(() => null)
+    ]);
+
+    if (activePromptId !== pid) return;
+
+    const entry = histRes?.[pid];
+    if (entry) {
+      const outputs = extractOutputsFromHistoryEntry(st.port, entry);
+      if (outputs.length > 0 && !activePromptOutputsEmitted) {
+        activePromptOutputsEmitted = true;
+        emitGenerationEvent({
+          type: 'executed',
+          promptId: pid,
+          images: outputs
+        });
+      }
+      if (entry.status?.status_str === 'error') {
+        failActivePrompt(pid, 'ComfyUI 执行报错');
+        return;
+      }
+      if (entry.status?.completed || entry.status?.status_str === 'success' || outputs.length > 0) {
+        completeActivePrompt(pid);
+        return;
+      }
+    }
+
+    if (qRes) {
+      const extractIds = (rows: any[]) =>
+        rows.map((r) => (Array.isArray(r) && typeof r[1] === 'string' ? r[1] : '')).filter(Boolean);
+      const inRunning = extractIds(qRes.queue_running).includes(pid);
+      const inPending = extractIds(qRes.queue_pending).includes(pid);
+      if (!inRunning && !inPending && activeRunStartMs > 0 && Date.now() - activeRunStartMs > 2500) {
+        if (activePromptOutputsEmitted) {
+          completeActivePrompt(pid);
+        } else {
+          failActivePrompt(pid, '当前任务已结束或已从队列移除', true);
+        }
+      }
+    }
+  } finally {
+    reconcileInFlight = false;
+  }
+}
+
+function startReconcileTimer(): void {
+  stopReconcileTimer();
+  reconcileTimer = setInterval(() => {
+    void reconcileActivePrompt();
+  }, 2500);
+}
+
+const modelHubService = new ModelHubService({
+  getConfig: () => currentConfig,
+  onTaskUpdate: (task) => sendToRenderer('models:downloadProgress', task),
+  onDownloadComplete: () => {
+    const port = comfyManager.getStatus().port;
+    if (port) clearObjectInfoCache(port);
+  }
+});
+
+async function runInterrogateTask(payload: {
+  imagePath: string;
+  backendId?: string;
+  mode: InterrogateMode;
+  modelName?: string;
+}): Promise<InterrogateResult> {
+  if (!payload.imagePath || !fs.existsSync(payload.imagePath)) {
+    throw new Error('请选择有效的图片文件');
+  }
+
+  if (payload.backendId === 'vision_api') {
+    const vCfg = currentConfig.visionApi;
+    if (!vCfg || !vCfg.enabled || !vCfg.baseUrl || !vCfg.apiKey) {
+      throw new Error('请先在“设置”中开启并填写 Vision API 配置');
+    }
+    return runVisionApiInterrogate(payload.imagePath, payload.mode, vCfg);
+  }
+
+  const st = comfyManager.getStatus();
+  if (st.state !== 'running' && st.state !== 'attached') {
+    if (currentConfig.visionApi?.enabled && currentConfig.visionApi.baseUrl && currentConfig.visionApi.apiKey) {
+      return runVisionApiInterrogate(payload.imagePath, payload.mode, currentConfig.visionApi);
+    }
+    throw new Error('ComfyUI 未运行，请先启动或探测本机 ComfyUI 引擎');
+  }
+
+  const objectInfo = await getObjectInfo(st.port);
+  const backends = detectLocalInterrogators(objectInfo);
+  const backend = (payload.backendId ? backends.find((b) => b.id === payload.backendId) : undefined) || backends[0];
+  if (!backend) {
+    throw new Error('当前 ComfyUI 未检测到可用的反推节点（如 QwenVL / PixAITaggerPlus / WD14）');
+  }
+
+  const started = Date.now();
+  const uploaded = await uploadImage(st.port, payload.imagePath);
+  const apiPrompt = buildInterrogateApiPrompt(
+    backend,
+    uploaded.name,
+    payload.mode,
+    objectInfo,
+    payload.modelName
+  );
+  const queued = await queuePrompt(st.port, apiPrompt, `neko-interrogate-${Date.now()}`);
+  const promptId = queued.prompt_id;
+
+  const deadline = Date.now() + 180000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 600));
+    try {
+      const hist = await getHistory(st.port, promptId);
+      const entry = hist?.[promptId];
+      if (entry && (entry.status?.completed || (entry.outputs && Object.keys(entry.outputs).length > 0))) {
+        const elapsedSec = Number(((Date.now() - started) / 1000).toFixed(1));
+        return parseInterrogatorHistoryOutput(entry, backend, payload.mode, null, elapsedSec);
+      }
+      if (entry?.status?.status_str === 'error') {
+        throw new Error('本机反推节点执行失败，请在 ComfyUI 日志中查看详细信息');
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('本机反推节点执行失败')) {
+        throw err;
+      }
+    }
+  }
+
+  throw new Error('本机反推超时（180s），请检查模型是否正在首次下载或显存不足');
+}
+
+function getEffectiveMcpPort(cfg: ComfyConfig): number {
+  const envPort = Number(process.env.NEKO_MCP_PORT || '0');
+  if (envPort >= 1024 && envPort <= 65535) return Math.floor(envPort);
+  const cfgPort = Number(cfg.mcpServer?.port || 18188);
+  return cfgPort >= 1024 && cfgPort <= 65535 ? Math.floor(cfgPort) : 18188;
+}
+
+const mcpServer = new WorkbenchMcpServer({
+  getConfig: () => currentConfig,
+  getAddon: () => loadPrivateAddon(currentConfig.privateAddonDir),
+  getComfyManager: () => comfyManager,
+  getTelemetry: () => telemetry.getLatest(),
+  getActiveSnapshot: () => activeUiSnapshot,
+  getClientId: () => wsClientId,
+  ensureWebSocket: (port) => ensureWebSocket(port),
+  onPromptQueued: (promptId: string, nodeTitles: Record<string, string>) => {
+    activeNodeTitles = nodeTitles;
+    activeRunStartMs = Date.now();
+    activeRunPeakVram = telemetry.getLatest().vramUsedMiB;
+    activePromptId = promptId;
+    activePromptOutputsEmitted = false;
+    if (lastCompletedPromptId === promptId) {
+      lastCompletedPromptId = null;
+    }
+    startReconcileTimer();
+  },
+  subscribeGenerationEvents: (listener: (ev: GenerationEvent) => void) => {
+    wsEventListeners.add(listener);
+    return () => {
+      wsEventListeners.delete(listener);
+    };
+  },
+  runInterrogate: runInterrogateTask,
+  sendUiCommand: (cmd: McpUiCommand) => {
+    showOrCreateMainWindow();
+    sendToRenderer('mcp:uiCommand', cmd);
+  },
+  getStdioCommandInfo: (port: number): { command: string; args: string[]; env: Record<string, string> } => {
+    if (app.isPackaged) {
+      return {
+        command: process.execPath,
+        args: [path.join(process.resourcesPath, 'mcp-stdio.cjs')],
+        env: { ELECTRON_RUN_AS_NODE: '1', NEKO_MCP_PORT: String(port) }
+      };
+    }
+    return {
+      command: 'node',
+      args: [path.resolve(__dirname, 'mcp-stdio.cjs')],
+      env: { NEKO_MCP_PORT: String(port) }
+    };
+  }
+});
+
+function sendToRenderer(channel: string, payload: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+const comfyManager = new ComfyManager(
+  (status) => {
+    sendToRenderer('comfy:status', status);
+    if ((status.state === 'running' || status.state === 'attached') && activeWsPort !== status.port) {
+      ensureWebSocket(status.port);
+    }
+    if ((status.state === 'stopped' || status.state === 'error') && activePromptId) {
+      failActivePrompt(activePromptId, 'ComfyUI 引擎已停止', true);
+    }
+  },
+  (log) => {
+    sendToRenderer('comfy:log', log);
+  }
+);
+
+function ensureWebSocket(port: number): void {
+  if (activeWs && activeWsPort === port) return;
+  if (activeWs) {
+    try {
+      activeWs.close();
+    } catch {
+      // ignore
+    }
+    activeWs = null;
+  }
+
+  activeWsPort = port;
+  activeWs = connectWebSocket(
+    port,
+    wsClientId,
+    (event: GenerationEvent) => {
+      const currentVram = telemetry.getLatest().vramUsedMiB;
+      if (activeRunStartMs > 0 && currentVram > activeRunPeakVram) {
+        activeRunPeakVram = currentVram;
+      }
+
+      if (event.nodeId && activeNodeTitles[event.nodeId]) {
+        event.nodeTitle = activeNodeTitles[event.nodeId];
+      }
+
+      if (event.type === 'status') {
+        const rem = Number(event.value ?? 0);
+        comfyManager.setQueueRemaining(rem);
+        if (rem === 0 && activePromptId) {
+          void reconcileActivePrompt();
+        }
+      }
+
+      if (event.type === 'executed' && event.images && event.images.length > 0) {
+        activePromptOutputsEmitted = true;
+        if (currentConfig.outputDir) {
+          for (const img of event.images) {
+            if (!img.fullPath && img.type === 'output' && img.filename) {
+              const candidatePath = path.join(currentConfig.outputDir, img.subfolder || '', img.filename);
+              if (fs.existsSync(candidatePath)) {
+                img.fullPath = candidatePath;
+              }
+            }
+          }
+        }
+      }
+
+      const isCompletion =
+        (event.type === 'executing' && event.nodeId === null) || event.type === 'completed';
+      if (isCompletion) {
+        const pid = event.promptId || activePromptId || undefined;
+        completeActivePrompt(pid);
+        return;
+      }
+
+      if (event.type === 'error') {
+        const pid = event.promptId || activePromptId || undefined;
+        failActivePrompt(pid, event.error || 'ComfyUI 执行报错', event.error === '当前任务已中断');
+        return;
+      }
+
+      emitGenerationEvent(event);
+    },
+    () => {
+      activeWs = null;
+      activeWsPort = null;
+      if (activePromptId) {
+        void reconcileActivePrompt();
+      }
+    }
+  );
+}
+
+function createTrayIcon(): Electron.NativeImage {
+  // Minimal 16x16 RGBA raw buffer (cyan-violet studio badge) converted via nativeImage.createFromBitmap
+  const width = 16;
+  const height = 16;
+  const buf = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const dx = x - 7.5;
+      const dy = y - 7.5;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist <= 6.8) {
+        const t = x / (width - 1);
+        const r = Math.round(16 + t * (168 - 16));
+        const g = Math.round(229 + t * (85 - 229));
+        const b = Math.round(255 + t * (247 - 255));
+        buf[idx] = b;     // B
+        buf[idx + 1] = g; // G
+        buf[idx + 2] = r; // R
+        buf[idx + 3] = 255;
+      } else {
+        buf[idx + 3] = 0;
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width, height });
+}
+
+function createTray(): void {
+  if (tray) return;
+  tray = new Tray(createTrayIcon());
+  tray.setToolTip('猫猫工作台');
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: '显示工作台窗口',
+      click: () => {
+        showOrCreateMainWindow();
+      }
+    },
+    {
+      label: '释放显存 (/free)',
+      click: () => {
+        void comfyManager.freeVram();
+      }
+    },
+    {
+      label: '浏览器打开 ComfyUI 原生画布',
+      click: () => {
+        const st = comfyManager.getStatus();
+        void shell.openExternal(st.baseUrl);
+      }
+    },
+    { type: 'separator' },
+    {
+      label: '退出工作台',
+      click: async () => {
+        isQuitting = true;
+        await comfyManager.stop();
+        app.quit();
+      }
+    }
+  ]);
+
+  tray.setContextMenu(menu);
+  tray.on('double-click', () => {
+    showOrCreateMainWindow();
+  });
+}
+
+function resolveWindowsDesktopWallpaper(): { filePath: string; title: string } | null {
+  const allowed = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.avif']);
+  try {
+    const out = execFileSync(
+      'reg.exe',
+      ['query', 'HKCU\\Control Panel\\Desktop', '/v', 'WallPaper'],
+      { encoding: 'utf8', windowsHide: true, timeout: 2000 }
+    );
+    const match = /WallPaper\s+REG_SZ\s+(.+)/i.exec(out);
+    const candidate = match ? match[1].trim() : '';
+    if (candidate && allowed.has(path.extname(candidate).toLowerCase()) && fs.existsSync(candidate)) {
+      return {
+        filePath: candidate,
+        title: `本机桌面壁纸 (${path.basename(candidate)})`
+      };
+    }
+  } catch {
+    // fallback to TranscodedWallpaper
+  }
+
+  try {
+    const transcoded = path.join(
+      process.env.APPDATA || '',
+      'Microsoft',
+      'Windows',
+      'Themes',
+      'TranscodedWallpaper'
+    );
+    if (transcoded && fs.existsSync(transcoded)) {
+      const destPath = path.join(app.getPath('userData'), 'system-wallpaper.jpg');
+      fs.mkdirSync(path.dirname(destPath), { recursive: true });
+      fs.copyFileSync(transcoded, destPath);
+      return {
+        filePath: destPath,
+        title: '本机桌面壁纸'
+      };
+    }
+  } catch {
+    // ignore fallback errors
+  }
+
+  return null;
+}
+
+function getTitleBarOverlayStyle(tone: ThemeTone): { color: string; symbolColor: string; height: number } {
+  return tone === 'dark'
+    ? { color: '#121121', symbolColor: '#c4b5fd', height: 52 }
+    : { color: '#eae6fc', symbolColor: '#3b3363', height: 52 };
+}
+
+function showOrCreateMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createMainWindow(): void {
+  const tone = currentConfig.appearance?.themeTone === 'dark' ? 'dark' : 'light';
+  const devIconPath = path.resolve(__dirname, '../build/icon.png');
+  mainWindow = new BrowserWindow({
+    width: 1460,
+    height: 920,
+    minWidth: 1120,
+    minHeight: 720,
+    backgroundColor: tone === 'dark' ? '#0f101a' : '#e6e2fa',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: getTitleBarOverlayStyle(tone),
+    show: process.env.NEKO_SMOKE_TEST !== '1',
+    title: '猫猫工作台',
+    icon: !app.isPackaged && fs.existsSync(devIconPath) ? devIconPath : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  mainWindow.setMenuBarVisibility(false);
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    void mainWindow.loadURL(devUrl);
+  } else {
+    void mainWindow.loadFile(path.resolve(__dirname, '../dist-renderer/index.html'));
+  }
+
+  mainWindow.on('close', (e) => {
+    if (currentConfig.minimizeToTrayOnClose && !isQuitting && process.env.NEKO_SMOKE_TEST !== '1') {
+      e.preventDefault();
+      mainWindow?.hide();
+    } else {
+      isQuitting = true;
+    }
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  if (process.env.NEKO_SMOKE_TEST === '1') {
+    mainWindow.webContents.once('did-finish-load', () => {
+      console.log('SMOKE_TEST_OK: did-finish-load');
+      if (process.env.NEKO_SMOKE_KEEPALIVE !== '1') {
+        isQuitting = true;
+        setTimeout(() => {
+          app.quit();
+        }, 250);
+      }
+    });
+  }
+}
+
+function registerIpc(): void {
+  ipcMain.handle('config:get', () => currentConfig);
+
+  ipcMain.handle('config:save', async (_e, next: ComfyConfig) => {
+    const prevEnabled = currentConfig.mcpServer?.enabled !== false;
+    const prevPort = getEffectiveMcpPort(currentConfig);
+    currentConfig = saveConfig(next);
+    void modelHubService.applyProxyConfig(currentConfig.modelHub).catch(() => {});
+    const nextEnabled = currentConfig.mcpServer?.enabled !== false;
+    const nextPort = getEffectiveMcpPort(currentConfig);
+    if (prevEnabled !== nextEnabled || prevPort !== nextPort) {
+      if (nextEnabled) {
+        await mcpServer.start(nextPort);
+      } else {
+        await mcpServer.stop();
+      }
+    }
+    return currentConfig;
+  });
+
+  ipcMain.handle('config:redetect', () => {
+    const detected = detectComfyDesktop();
+    currentConfig = saveConfig({
+      ...currentConfig,
+      ...detected
+    });
+    return currentConfig;
+  });
+
+  ipcMain.handle('addon:get', () => loadPrivateAddon(currentConfig.privateAddonDir));
+
+  ipcMain.handle('addon:pickDir', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择外部预设扩展包目录 (含 manifest.json)',
+      properties: ['openDirectory']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    currentConfig = saveConfig({
+      ...currentConfig,
+      privateAddonDir: res.filePaths[0]
+    });
+    return loadPrivateAddon(currentConfig.privateAddonDir);
+  });
+
+  ipcMain.handle('addon:clear', () => {
+    currentConfig = saveConfig({
+      ...currentConfig,
+      privateAddonDir: ''
+    });
+    return loadPrivateAddon('');
+  });
+
+  ipcMain.handle('shell:openExternal', async (_e, url: string) => {
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+      await shell.openExternal(url);
+      return true;
+    }
+    return false;
+  });
+
+  ipcMain.handle('models:lookupOnline', async (_e, filename: string) => {
+    const matches = await queryOnlineModelLinks(filename);
+    return {
+      links: buildModelSearchLinks(filename),
+      matches
+    };
+  });
+
+  ipcMain.handle('comfy:status', () => comfyManager.getStatus());
+  ipcMain.handle('comfy:logs', () => comfyManager.getLogs());
+  ipcMain.handle('comfy:clearLogs', () => {
+    comfyManager.clearLogs();
+    return true;
+  });
+
+  ipcMain.handle('comfy:start', async () => {
+    const st = await comfyManager.start(currentConfig);
+    if (st.state === 'running' || st.state === 'attached') {
+      ensureWebSocket(st.port);
+    }
+    return st;
+  });
+
+  ipcMain.handle('comfy:stop', () => comfyManager.stop());
+
+  ipcMain.handle('comfy:attach', async () => {
+    const st = await comfyManager.attachIfRunning(currentConfig.preferredPort);
+    if (st.state === 'running' || st.state === 'attached') {
+      ensureWebSocket(st.port);
+    }
+    return st;
+  });
+
+  ipcMain.handle('comfy:free', () => comfyManager.freeVram());
+  ipcMain.handle('comfy:interrupt', async () => {
+    const ok = await comfyManager.interruptCurrent();
+    const st = comfyManager.getStatus();
+    if (!ok || (st.state !== 'running' && st.state !== 'attached')) {
+      failActivePrompt(activePromptId || undefined, '当前任务已停止', true);
+      return ok;
+    }
+    setTimeout(() => {
+      void (async () => {
+        try {
+          const q = await getQueue(st.port);
+          if (q.queue_running.length === 0 && q.queue_pending.length === 0) {
+            failActivePrompt(activePromptId || undefined, '当前任务已停止', true);
+          } else {
+            await reconcileActivePrompt();
+          }
+        } catch {
+          failActivePrompt(activePromptId || undefined, '当前任务已停止', true);
+        }
+      })();
+    }, 350);
+    return ok;
+  });
+
+  ipcMain.handle('comfy:openNative', () => {
+    const st = comfyManager.getStatus();
+    return shell.openExternal(st.baseUrl);
+  });
+
+  ipcMain.handle('telemetry:get', () => telemetry.getLatest());
+
+  ipcMain.handle('workflow:loadFile', async (_e, filePath: string) => {
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const st = comfyManager.getStatus();
+    const objectInfo =
+      st.state === 'running' || st.state === 'attached'
+        ? await getObjectInfo(st.port).catch(() => null)
+        : null;
+    const controls = extractEditableControls(raw, objectInfo);
+    return { filePath, raw, controls };
+  });
+
+  ipcMain.handle('workflow:pickFile', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '导入 ComfyUI 工作流 (.json)',
+      filters: [{ name: 'ComfyUI Workflow JSON', extensions: ['json'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const filePath = res.filePaths[0];
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const st = comfyManager.getStatus();
+    const objectInfo =
+      st.state === 'running' || st.state === 'attached'
+        ? await getObjectInfo(st.port).catch(() => null)
+        : null;
+    const controls = extractEditableControls(raw, objectInfo);
+    return { filePath, raw, controls };
+  });
+
+  ipcMain.handle('workflow:reparseControls', async (_e, rawWorkflow: unknown) => {
+    const st = comfyManager.getStatus();
+    const objectInfo =
+      st.state === 'running' || st.state === 'attached'
+        ? await getObjectInfo(st.port).catch(() => null)
+        : null;
+    return extractEditableControls(rawWorkflow, objectInfo);
+  });
+
+  ipcMain.handle('workflow:pickImage', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择参考图 / 动作底图',
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const filePath = res.filePaths[0];
+    const dataUrl = readImageAsDataUrl(filePath);
+    return { filePath, filename: path.basename(filePath), dataUrl };
+  });
+
+  ipcMain.handle('workflow:uploadImage', async (_e, localFilePath: string) => {
+    const st = comfyManager.getStatus();
+    if (st.state !== 'running' && st.state !== 'attached') {
+      throw new Error('ComfyUI is not running');
+    }
+    return uploadImage(st.port, localFilePath);
+  });
+
+  ipcMain.handle(
+    'workflow:queue',
+    async (_e, payload: { rawWorkflow: unknown; overrides: WorkflowOverrides }) => {
+      const st = comfyManager.getStatus();
+      if (st.state !== 'running' && st.state !== 'attached') {
+        throw new Error('ComfyUI 未运行，请先点击顶部“启动 ComfyUI”或“连接已有实例”。');
+      }
+
+      ensureWebSocket(st.port);
+      const objectInfo = await getObjectInfo(st.port);
+      const apiPrompt = compileLiteGraphToApiPrompt(
+        payload.rawWorkflow,
+        objectInfo,
+        payload.overrides
+      );
+
+      activeNodeTitles = {};
+      for (const [id, node] of Object.entries(apiPrompt)) {
+        activeNodeTitles[id] = node._meta?.title || node.class_type;
+      }
+
+      activeRunStartMs = Date.now();
+      activeRunPeakVram = telemetry.getLatest().vramUsedMiB;
+      activePromptOutputsEmitted = false;
+
+      const queued = await queuePrompt(st.port, apiPrompt, wsClientId);
+      activePromptId = queued.prompt_id;
+      if (lastCompletedPromptId === queued.prompt_id) {
+        lastCompletedPromptId = null;
+      }
+      startReconcileTimer();
+      return queued;
+    }
+  );
+
+  ipcMain.handle('gallery:list', (_e, subfolder = '') => {
+    return scanGallery(currentConfig.outputDir, subfolder, 90);
+  });
+
+  ipcMain.handle('gallery:readMeta', (_e, filePath: string) => {
+    return readGalleryMetadata(filePath);
+  });
+
+  ipcMain.handle('gallery:readImageDataUrl', (_e, filePath: string) => {
+    return readImageAsDataUrl(filePath);
+  });
+
+  ipcMain.handle('gallery:openFolder', async () => {
+    const derived =
+      currentConfig.outputDir ||
+      (currentConfig.comfyUiDir ? path.join(currentConfig.comfyUiDir, 'output') : '');
+    if (!derived) {
+      return '未配置输出目录，请先在「设置」页配置 ComfyUI 目录或输出目录';
+    }
+    if (!fs.existsSync(derived)) {
+      if (currentConfig.comfyUiDir && fs.existsSync(currentConfig.comfyUiDir)) {
+        try {
+          fs.mkdirSync(derived, { recursive: true });
+        } catch (err) {
+          return `无法创建输出目录 (${derived}): ${err instanceof Error ? err.message : String(err)}`;
+        }
+      } else {
+        return `输出目录不存在: ${derived}`;
+      }
+    }
+    return await shell.openPath(derived);
+  });
+
+  ipcMain.handle('gallery:revealFile', (_e, filePath: string) => {
+    if (filePath && fs.existsSync(filePath)) {
+      shell.showItemInFolder(filePath);
+      return true;
+    }
+    return false;
+  });
+
+  ipcMain.handle('window:setTitleBarTheme', (_e, tone: ThemeTone) => {
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setTitleBarOverlay(getTitleBarOverlayStyle(tone === 'dark' ? 'dark' : 'light'));
+      }
+    } catch {
+      // ignore on platforms without titleBarOverlay
+    }
+    return true;
+  });
+
+  ipcMain.handle('workflow:pickVideo', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择源视频 (.mp4 / .webm)',
+      filters: [{ name: 'Videos', extensions: ['mp4', 'webm', 'mov'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const filePath = res.filePaths[0];
+    return { filePath, filename: path.basename(filePath) };
+  });
+
+  ipcMain.handle(
+    'workflow:exportJson',
+    async (
+      _e,
+      payload: { rawWorkflow: unknown; overrides: WorkflowOverrides; suggestedName?: string }
+    ) => {
+      const baked = applyOverridesToLiteGraph(payload.rawWorkflow, payload.overrides);
+      const res = await dialog.showSaveDialog({
+        title: '导出完整工作流 JSON',
+        defaultPath: `${payload.suggestedName || 'workflow_export'}.json`,
+        filters: [{ name: 'ComfyUI Workflow JSON', extensions: ['json'] }]
+      });
+      if (res.canceled || !res.filePath) return { canceled: true };
+      fs.writeFileSync(res.filePath, JSON.stringify(baked, null, 2), 'utf8');
+      return { canceled: false, filePath: res.filePath };
+    }
+  );
+
+  ipcMain.handle(
+    'workflow:exportSanitized',
+    async (
+      _e,
+      payload: { rawWorkflow: unknown; overrides: WorkflowOverrides; suggestedName?: string }
+    ) => {
+      const baked = applyOverridesToLiteGraph(payload.rawWorkflow, payload.overrides);
+      const addon = loadPrivateAddon(currentConfig.privateAddonDir);
+      const privateLoraNames: string[] = [];
+      for (const list of Object.values(addon.loraCatalogs)) {
+        for (const item of list) {
+          if (item.lora) privateLoraNames.push(item.lora);
+        }
+      }
+      const { sanitizedWorkflow, report } = sanitizeWorkflowForPublic(baked, privateLoraNames);
+      const res = await dialog.showSaveDialog({
+        title: '脱敏导出公开版工作流 JSON',
+        defaultPath: `${payload.suggestedName || 'public_workflow'}_public.json`,
+        filters: [{ name: 'ComfyUI Workflow JSON', extensions: ['json'] }]
+      });
+      if (res.canceled || !res.filePath) return { canceled: true, report };
+
+      fs.writeFileSync(res.filePath, JSON.stringify(sanitizedWorkflow, null, 2), 'utf8');
+      const checklistPath = res.filePath.replace(/\.json$/i, '') + '_模型清单.md';
+      fs.writeFileSync(checklistPath, report.modelChecklistMarkdown, 'utf8');
+      return {
+        canceled: false,
+        filePath: res.filePath,
+        checklistPath,
+        report
+      };
+    }
+  );
+
+  ipcMain.handle('workflow:checkDeps', (_e, rawWorkflow: unknown): WorkflowDepCheckItem[] => {
+    const deps = extractWorkflowModelDeps(rawWorkflow);
+    if (deps.length === 0) return [];
+    const scanned = scanModels(currentConfig.comfyUiDir, currentConfig.sharedModelsDir);
+    const candidateMap = new Map<string, string>();
+    const candidates: string[] = [];
+    for (const m of scanned.items) {
+      const normRel = m.relativePath.replace(/\\/g, '/');
+      if (!candidateMap.has(normRel)) {
+        candidateMap.set(normRel, m.fullPath);
+        candidates.push(normRel);
+      }
+      if (!candidateMap.has(m.name)) {
+        candidateMap.set(m.name, m.fullPath);
+        candidates.push(m.name);
+      }
+    }
+    return deps.map((d) => {
+      const hit = matchModelFilename(d.filename, candidates);
+      const matchedPath = hit.matched ? candidateMap.get(hit.matched) : undefined;
+      return {
+        ...d,
+        found: Boolean(matchedPath),
+        matchedPath,
+        suggestedMatch: !matchedPath && hit.suggested ? hit.suggested : undefined
+      };
+    });
+  });
+
+  ipcMain.handle('models:scan', () => {
+    return scanModels(currentConfig.comfyUiDir, currentConfig.sharedModelsDir);
+  });
+
+  ipcMain.handle('models:openFolder', (_e, dirPath: string) => {
+    if (dirPath && fs.existsSync(dirPath)) {
+      return shell.openPath(dirPath);
+    }
+    return '';
+  });
+
+  ipcMain.handle('models:revealFile', (_e, filePath: string) => {
+    if (filePath && fs.existsSync(filePath)) {
+      shell.showItemInFolder(filePath);
+      return true;
+    }
+    return false;
+  });
+
+  ipcMain.handle('models:hubSearch', (_e, params: HubSearchParams) => {
+    return modelHubService.searchHub(params);
+  });
+
+  ipcMain.handle('models:hubResolveFiles', (_e, card: HubModelCard) => {
+    return modelHubService.resolveFiles(card);
+  });
+
+  ipcMain.handle('models:hubTestConnectivity', (_e, overrideCfg?: Partial<ModelHubConfig>) => {
+    return modelHubService.testConnectivity(overrideCfg);
+  });
+
+  ipcMain.handle(
+    'models:hubResolveDest',
+    (
+      _e,
+      payload: {
+        category: ModelCategory;
+        baseModel?: string;
+        customSubfolder?: string;
+        filename?: string;
+      }
+    ) => {
+      const destDir = resolveModelDestDir(
+        currentConfig,
+        payload.category,
+        payload.baseModel,
+        payload.customSubfolder
+      );
+      return {
+        destDir,
+        destPath: payload.filename ? path.join(destDir, path.basename(payload.filename)) : destDir
+      };
+    }
+  );
+
+  ipcMain.handle(
+    'models:hubDownload',
+    (
+      _e,
+      payload: {
+        card: HubModelCard;
+        file: HubModelFileOption;
+        category: ModelCategory;
+        customSubfolder?: string;
+      }
+    ) => {
+      return modelHubService.startDownload(payload);
+    }
+  );
+
+  ipcMain.handle('models:hubCancelDownload', (_e, taskId: string) => {
+    return modelHubService.cancelDownload(taskId);
+  });
+
+  ipcMain.handle('models:hubListDownloads', () => {
+    return modelHubService.listDownloads();
+  });
+
+  ipcMain.handle('catalog:getMeta', () => {
+    return civitaiCatalogService.getMeta();
+  });
+  ipcMain.handle('catalog:query', (_e, params) => {
+    return civitaiCatalogService.queryCatalog(params || {});
+  });
+  ipcMain.handle('catalog:clearOnlineCache', () => {
+    return civitaiCatalogService.clearOnlineCatalogCache();
+  });
+
+  ipcMain.handle('models:enrichLocalByHash', (_e, fullPath: string) => {
+    return modelHubService.enrichLocalModelByHash(fullPath);
+  });
+
+  ipcMain.handle('recipes:listCustom', () => listCustomRecipes());
+  ipcMain.handle('recipes:saveCustom', (_e, recipe: CustomRecipe) => saveCustomRecipe(recipe));
+  ipcMain.handle('recipes:deleteCustom', (_e, id: string) => deleteCustomRecipe(id));
+
+  ipcMain.handle(
+    'recipes:export',
+    async (_e, payload: { name: string; content: string; ext: 'json' | 'md' }) => {
+      const res = await dialog.showSaveDialog({
+        title: '导出配方方案',
+        defaultPath: `${payload.name || 'recipe'}.${payload.ext}`,
+        filters: [{ name: payload.ext.toUpperCase(), extensions: [payload.ext] }]
+      });
+      if (res.canceled || !res.filePath) return { canceled: true };
+      fs.writeFileSync(res.filePath, payload.content, 'utf8');
+      return { canceled: false, filePath: res.filePath };
+    }
+  );
+
+  ipcMain.handle('comfy:objectInfo', async (): Promise<ComfyLiveObjectInfo | null> => {
+    const st = comfyManager.getStatus();
+    if (st.state !== 'running' && st.state !== 'attached') return null;
+    try {
+      const [info, stats] = await Promise.all([
+        getObjectInfo(st.port),
+        getSystemStats(st.port).catch(() => null)
+      ]);
+      const unetNames = extractComboOptionsFromSpec(info?.UNETLoader?.input?.required?.unet_name) || [];
+      const ckptNames =
+        extractComboOptionsFromSpec(info?.CheckpointLoaderSimple?.input?.required?.ckpt_name) || [];
+      const loraNames =
+        extractComboOptionsFromSpec(info?.LoraLoader?.input?.required?.lora_name) ||
+        extractComboOptionsFromSpec(info?.LoraLoaderModelOnly?.input?.required?.lora_name) ||
+        [];
+      const samplers = extractComboOptionsFromSpec(info?.KSampler?.input?.required?.sampler_name) || [];
+      const schedulers = extractComboOptionsFromSpec(info?.KSampler?.input?.required?.scheduler) || [];
+      const resolutionAspectRatios =
+        extractComboOptionsFromSpec(info?.ResolutionSelector?.input?.required?.aspect_ratio) || [];
+      const resolutionMegapixels =
+        extractComboOptionsFromSpec(info?.ResolutionSelector?.input?.required?.megapixels) || [];
+      const hasNativeSeedVR2 = Boolean(
+        info?.SeedVR2Preprocess && info?.SeedVR2Conditioning && info?.SeedVR2PostProcessing
+      );
+      const hasNativeVideoUpscale = Boolean(
+        hasNativeSeedVR2 && info?.LoadVideo && info?.GetVideoComponents && info?.CreateVideo && info?.SaveVideo
+      );
+      const comfyVersion =
+        stats?.system?.comfyui_version != null ? String(stats.system.comfyui_version) : undefined;
+      return {
+        unetNames,
+        ckptNames,
+        loraNames,
+        samplers,
+        schedulers,
+        resolutionAspectRatios,
+        resolutionMegapixels,
+        comfyVersion,
+        hasNativeSeedVR2,
+        hasNativeVideoUpscale
+      };
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('upscale:pickWorkflow', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择自定义超分工作流 (.json)',
+      filters: [{ name: 'ComfyUI Workflow JSON', extensions: ['json'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const filePath = res.filePaths[0];
+    return { filePath, filename: path.basename(filePath) };
+  });
+
+  ipcMain.handle(
+    'upscale:run',
+    async (
+      _e,
+      payload: { mediaPath: string; mediaType: 'image' | 'video'; scale: number }
+    ) => {
+      const st = comfyManager.getStatus();
+      if (st.state !== 'running' && st.state !== 'attached') {
+        throw new Error('ComfyUI 未运行，请先启动或探测引擎。');
+      }
+      if (!payload.mediaPath || !fs.existsSync(payload.mediaPath)) {
+        throw new Error('未找到待超分的本地文件，请确认文件仍在输出目录中。');
+      }
+
+      const scale = Math.round(Math.max(1.0, Math.min(4.0, Number(payload.scale) || 2.0)) * 100) / 100;
+      ensureWebSocket(st.port);
+      const objectInfo = await getObjectInfo(st.port);
+
+      let inputImageRef = '';
+      let inputVideoRef = '';
+      if (payload.mediaType === 'image') {
+        const uploaded = await uploadImage(st.port, payload.mediaPath);
+        inputImageRef = uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name;
+      } else {
+        const ext = path.extname(payload.mediaPath) || '.mp4';
+        const stem = path
+          .basename(payload.mediaPath, ext)
+          .replace(/[^\w.-]+/g, '_')
+          .slice(0, 48);
+        const targetName = `neko_up_${Date.now()}_${stem}${ext}`;
+        if (currentConfig.inputDir && fs.existsSync(currentConfig.inputDir)) {
+          fs.copyFileSync(payload.mediaPath, path.join(currentConfig.inputDir, targetName));
+          inputVideoRef = targetName;
+        } else {
+          const uploaded = await uploadImage(st.port, payload.mediaPath);
+          inputVideoRef = uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name;
+        }
+      }
+
+      const customPath =
+        payload.mediaType === 'video'
+          ? currentConfig.upscale?.videoWorkflowPath
+          : currentConfig.upscale?.imageWorkflowPath;
+
+      let apiPrompt: ApiPrompt;
+
+      if (customPath && fs.existsSync(customPath)) {
+        const raw = JSON.parse(fs.readFileSync(customPath, 'utf8'));
+        const flat = flattenSubgraphs(raw);
+        const nodes = Array.isArray(flat.nodes) ? flat.nodes : [];
+        const autoOverrides: WorkflowOverrides = {};
+
+        for (const node of nodes) {
+          if (!node || node.mode === 2 || node.mode === 4) continue;
+          const nid = String(node.id);
+          if (payload.mediaType === 'image' && node.type === 'LoadImage' && inputImageRef) {
+            autoOverrides[nid] = { ...(autoOverrides[nid] || {}), image: inputImageRef };
+            inputImageRef = '';
+          } else if (payload.mediaType === 'video' && node.type === 'LoadVideo' && inputVideoRef) {
+            autoOverrides[nid] = { ...(autoOverrides[nid] || {}), file: inputVideoRef };
+            inputVideoRef = '';
+          } else if (payload.mediaType === 'video' && node.type === 'VHS_LoadVideo') {
+            autoOverrides[nid] = { ...(autoOverrides[nid] || {}), video: payload.mediaPath };
+          }
+
+          if (node.type === 'ImageScaleBy' || node.type === 'LatentUpscaleBy') {
+            autoOverrides[nid] = { ...(autoOverrides[nid] || {}), scale_by: scale };
+          } else {
+            const widgetNames = (node.inputs || [])
+              .map((inp) => inp.widget?.name)
+              .filter((n): n is string => Boolean(n));
+            for (const key of ['scale_by', 'upscale_by', 'scale_factor']) {
+              if (widgetNames.includes(key)) {
+                autoOverrides[nid] = { ...(autoOverrides[nid] || {}), [key]: scale };
+                break;
+              }
+            }
+          }
+        }
+
+        apiPrompt = compileLiteGraphToApiPrompt(raw, objectInfo, autoOverrides);
+      } else {
+        const hasSeedVR2 = Boolean(
+          objectInfo?.SeedVR2Preprocess &&
+            objectInfo?.SeedVR2Conditioning &&
+            objectInfo?.SeedVR2PostProcessing
+        );
+        if (!hasSeedVR2) {
+          throw new Error(
+            '当前 ComfyUI 版本不支持原生 SeedVR2 超分（需要 ComfyUI ≥ 0.42.3）。请先更新 ComfyUI 至 0.42.3 及以上版本，或在「设置 → 一键超分工作流」中导入自定义超分工作流 JSON。'
+          );
+        }
+        if (
+          payload.mediaType === 'video' &&
+          (!objectInfo?.LoadVideo ||
+            !objectInfo?.GetVideoComponents ||
+            !objectInfo?.CreateVideo ||
+            !objectInfo?.SaveVideo)
+        ) {
+          throw new Error(
+            '当前 ComfyUI 版本缺少原生视频超分节点（需要 ComfyUI ≥ 0.42.3）。请更新 ComfyUI 至 0.42.3+，或在「设置」中导入自定义视频超分工作流。'
+          );
+        }
+
+        const unetOpts =
+          extractComboOptionsFromSpec(objectInfo?.UNETLoader?.input?.required?.unet_name) || [];
+        const vaeOpts =
+          extractComboOptionsFromSpec(objectInfo?.VAELoader?.input?.required?.vae_name) || [];
+        const seedvrUnet =
+          unetOpts.find((n) => /seedvr2_7b_int8_convrot/i.test(n)) ||
+          unetOpts.find((n) => /seedvr2/i.test(n));
+        const seedvrVae =
+          vaeOpts.find((n) => /ema_vae_fp16/i.test(n)) ||
+          vaeOpts.find((n) => /ema_vae|seedvr/i.test(n));
+
+        if (!seedvrUnet) {
+          throw new Error(
+            '未检测到 SeedVR2 主模型（models/diffusion_models/seedvr2_7b_int8_convrot.safetensors），请先在「模型」页下载或改用自定义超分工作流。'
+          );
+        }
+        if (!seedvrVae) {
+          throw new Error(
+            '未检测到 SeedVR2 专用 VAE（models/vae/ema_vae_fp16.safetensors），请先在「模型」页下载或改用自定义超分工作流。'
+          );
+        }
+
+        const randomSeed = Math.floor(100000000000000 + Math.random() * 899999999999999);
+
+        if (payload.mediaType === 'image') {
+          apiPrompt = {
+            '1': {
+              class_type: 'LoadImage',
+              inputs: { image: inputImageRef },
+              _meta: { title: '加载待超分原图' }
+            },
+            '2': {
+              class_type: 'UNETLoader',
+              inputs: { unet_name: seedvrUnet, weight_dtype: 'default' },
+              _meta: { title: '原生 SeedVR2 主模型' }
+            },
+            '3': {
+              class_type: 'VAELoader',
+              inputs: { vae_name: seedvrVae },
+              _meta: { title: 'SeedVR2 专用 VAE' }
+            },
+            '4': {
+              class_type: 'ImageScaleBy',
+              inputs: { image: ['1', 0], upscale_method: 'lanczos', scale_by: scale },
+              _meta: { title: `前置缩放 ×${scale}` }
+            },
+            '5': {
+              class_type: 'SeedVR2Preprocess',
+              inputs: { resized_images: ['4', 0] },
+              _meta: { title: 'SeedVR2 预处理' }
+            },
+            '6': {
+              class_type: 'VAEEncodeTiled',
+              inputs: {
+                pixels: ['5', 0],
+                vae: ['3', 0],
+                tile_size: 512,
+                overlap: 64,
+                temporal_size: 64,
+                temporal_overlap: 8
+              },
+              _meta: { title: '分块 VAE 编码' }
+            },
+            '7': {
+              class_type: 'SeedVR2Conditioning',
+              inputs: { model: ['2', 0], vae_conditioning: ['6', 0] },
+              _meta: { title: 'SeedVR2 条件生成' }
+            },
+            '8': {
+              class_type: 'KSampler',
+              inputs: {
+                model: ['2', 0],
+                positive: ['7', 0],
+                negative: ['7', 1],
+                latent_image: ['6', 0],
+                seed: randomSeed,
+                steps: 1,
+                cfg: 1.0,
+                sampler_name: 'euler',
+                scheduler: 'simple',
+                denoise: 1.0
+              },
+              _meta: { title: 'SeedVR2 单步超分采样' }
+            },
+            '9': {
+              class_type: 'VAEDecodeTiled',
+              inputs: {
+                samples: ['8', 0],
+                vae: ['3', 0],
+                tile_size: 512,
+                overlap: 64,
+                temporal_size: 64,
+                temporal_overlap: 8
+              },
+              _meta: { title: '分块 VAE 解码' }
+            },
+            '10': {
+              class_type: 'SeedVR2PostProcessing',
+              inputs: {
+                images: ['9', 0],
+                original_resized_images: ['4', 0],
+                color_correction_method: 'lab'
+              },
+              _meta: { title: 'CIELAB 色彩校正' }
+            },
+            '11': {
+              class_type: 'SaveImage',
+              inputs: { images: ['10', 0], filename_prefix: 'Upscale/image_seedvr2' },
+              _meta: { title: '保存超分大图' }
+            }
+          };
+        } else {
+          const hasTemporalChunk = Boolean(
+            objectInfo?.SeedVR2TemporalChunk && objectInfo?.SeedVR2TemporalMerge
+          );
+          const formatSpec = objectInfo?.SaveVideo?.input?.required?.format;
+          const isDynamicFormat =
+            Array.isArray(formatSpec) && formatSpec[0] === 'COMFY_DYNAMICCOMBO_V3';
+
+          apiPrompt = {
+            '1': {
+              class_type: 'LoadVideo',
+              inputs: { file: inputVideoRef },
+              _meta: { title: '加载待超分视频' }
+            },
+            '12': {
+              class_type: 'GetVideoComponents',
+              inputs: { video: ['1', 0] },
+              _meta: { title: '拆解视频帧与音频' }
+            },
+            '2': {
+              class_type: 'UNETLoader',
+              inputs: { unet_name: seedvrUnet, weight_dtype: 'default' },
+              _meta: { title: '原生 SeedVR2 主模型' }
+            },
+            '3': {
+              class_type: 'VAELoader',
+              inputs: { vae_name: seedvrVae },
+              _meta: { title: 'SeedVR2 专用 VAE' }
+            },
+            '4': {
+              class_type: 'ImageScaleBy',
+              inputs: { image: ['12', 0], upscale_method: 'lanczos', scale_by: scale },
+              _meta: { title: `视频帧缩放 ×${scale}` }
+            },
+            '5': {
+              class_type: 'SeedVR2Preprocess',
+              inputs: { resized_images: ['4', 0] },
+              _meta: { title: 'SeedVR2 视频预处理' }
+            },
+            '6': {
+              class_type: 'VAEEncodeTiled',
+              inputs: {
+                pixels: ['5', 0],
+                vae: ['3', 0],
+                tile_size: 512,
+                overlap: 64,
+                temporal_size: 64,
+                temporal_overlap: 8
+              },
+              _meta: { title: '分块 VAE 编码' }
+            },
+            ...(hasTemporalChunk
+              ? {
+                  '13': {
+                    class_type: 'SeedVR2TemporalChunk',
+                    inputs: { latent: ['6', 0], temporal_overlap: 2, chunking_mode: 'auto' },
+                    _meta: { title: '时序自动分块（防爆显存）' }
+                  },
+                  '7': {
+                    class_type: 'SeedVR2Conditioning',
+                    inputs: { model: ['2', 0], vae_conditioning: ['13', 0] },
+                    _meta: { title: 'SeedVR2 条件生成' }
+                  },
+                  '8': {
+                    class_type: 'KSampler',
+                    inputs: {
+                      model: ['2', 0],
+                      positive: ['7', 0],
+                      negative: ['7', 1],
+                      latent_image: ['13', 0],
+                      seed: randomSeed,
+                      steps: 1,
+                      cfg: 1.0,
+                      sampler_name: 'euler',
+                      scheduler: 'simple',
+                      denoise: 1.0
+                    },
+                    _meta: { title: 'SeedVR2 视频超分采样' }
+                  },
+                  '14': {
+                    class_type: 'SeedVR2TemporalMerge',
+                    inputs: { latents: ['8', 0], temporal_overlap: ['13', 1] },
+                    _meta: { title: '时序融合还原' }
+                  },
+                  '9': {
+                    class_type: 'VAEDecodeTiled',
+                    inputs: {
+                      samples: ['14', 0],
+                      vae: ['3', 0],
+                      tile_size: 512,
+                      overlap: 64,
+                      temporal_size: 64,
+                      temporal_overlap: 8
+                    },
+                    _meta: { title: '分块 VAE 解码' }
+                  }
+                }
+              : {
+                  '7': {
+                    class_type: 'SeedVR2Conditioning',
+                    inputs: { model: ['2', 0], vae_conditioning: ['6', 0] },
+                    _meta: { title: 'SeedVR2 条件生成' }
+                  },
+                  '8': {
+                    class_type: 'KSampler',
+                    inputs: {
+                      model: ['2', 0],
+                      positive: ['7', 0],
+                      negative: ['7', 1],
+                      latent_image: ['6', 0],
+                      seed: randomSeed,
+                      steps: 1,
+                      cfg: 1.0,
+                      sampler_name: 'euler',
+                      scheduler: 'simple',
+                      denoise: 1.0
+                    },
+                    _meta: { title: 'SeedVR2 视频超分采样' }
+                  },
+                  '9': {
+                    class_type: 'VAEDecodeTiled',
+                    inputs: {
+                      samples: ['8', 0],
+                      vae: ['3', 0],
+                      tile_size: 512,
+                      overlap: 64,
+                      temporal_size: 64,
+                      temporal_overlap: 8
+                    },
+                    _meta: { title: '分块 VAE 解码' }
+                  }
+                }),
+            '10': {
+              class_type: 'SeedVR2PostProcessing',
+              inputs: {
+                images: ['9', 0],
+                original_resized_images: ['4', 0],
+                color_correction_method: 'lab'
+              },
+              _meta: { title: 'CIELAB 色彩校正' }
+            },
+            '15': {
+              class_type: 'CreateVideo',
+              inputs: { images: ['10', 0], fps: ['12', 2], audio: ['12', 1] },
+              _meta: { title: '合成视频与原音频' }
+            },
+            '16': {
+              class_type: 'SaveVideo',
+              inputs: isDynamicFormat
+                ? {
+                    video: ['15', 0],
+                    filename_prefix: 'Upscale/video_seedvr2',
+                    format: 'mp4',
+                    'format.codec': 'auto'
+                  }
+                : {
+                    video: ['15', 0],
+                    filename_prefix: 'Upscale/video_seedvr2',
+                    format: 'mp4',
+                    codec: 'auto'
+                  },
+              _meta: { title: '保存超分视频' }
+            }
+          };
+        }
+      }
+
+      activeNodeTitles = {};
+      for (const [id, node] of Object.entries(apiPrompt)) {
+        activeNodeTitles[id] = node._meta?.title || node.class_type;
+      }
+
+      activeRunStartMs = Date.now();
+      activeRunPeakVram = telemetry.getLatest().vramUsedMiB;
+      activePromptOutputsEmitted = false;
+
+      const queued = await queuePrompt(st.port, apiPrompt, wsClientId);
+      activePromptId = queued.prompt_id;
+      if (lastCompletedPromptId === queued.prompt_id) {
+        lastCompletedPromptId = null;
+      }
+      startReconcileTimer();
+      return {
+        ...queued,
+        mode: customPath && fs.existsSync(customPath) ? 'custom' : 'native_seedvr2'
+      };
+    }
+  );
+
+  ipcMain.handle('interrogate:detectBackends', async () => {
+    const st = comfyManager.getStatus();
+    const connected = st.state === 'running' || st.state === 'attached';
+    const objectInfo = connected ? await getObjectInfo(st.port).catch(() => null) : null;
+    const backends = detectLocalInterrogators(objectInfo);
+    const visionConfigured = Boolean(
+      currentConfig.visionApi?.enabled &&
+        currentConfig.visionApi.baseUrl &&
+        currentConfig.visionApi.apiKey
+    );
+    return { connected, backends, visionConfigured };
+  });
+
+  ipcMain.handle(
+    'interrogate:run',
+    async (
+      _e,
+      payload: {
+        imagePath: string;
+        backendId: string;
+        mode: InterrogateMode;
+        modelName?: string;
+      }
+    ) => {
+      return runInterrogateTask(payload);
+    }
+  );
+
+  ipcMain.handle('presets:listBuiltin', () => listBuiltinPresets());
+
+  ipcMain.handle('workflow:checkMissingNodes', async (_e, rawWorkflow: unknown): Promise<WorkflowNodeCheckResult> => {
+    const usedTypes = extractWorkflowNodeTypes(rawWorkflow).filter(
+      (item) => !COMPILER_LOWERED_NODE_TYPES.has(item.nodeType)
+    );
+    if (usedTypes.length === 0) {
+      return { connected: false, missingNodes: [] };
+    }
+    const st = comfyManager.getStatus();
+    const connected = st.state === 'running' || st.state === 'attached';
+    if (connected) {
+      const objectInfo = await getObjectInfo(st.port).catch(() => null);
+      if (objectInfo && typeof objectInfo === 'object') {
+        const missingNodes = usedTypes
+          .filter((item) => !(item.nodeType in objectInfo))
+          .map((item) => ({
+            ...item,
+            isK2Editorial: item.nodeType === 'K2EditorialBuilder' || item.nodeType.startsWith('K2Editorial')
+          }));
+        return { connected: true, missingNodes };
+      }
+    }
+
+    const k2Status = getK2PluginStatus(currentConfig);
+    const missingNodes = usedTypes
+      .filter((item) => !k2Status.installed && (item.nodeType === 'K2EditorialBuilder' || item.nodeType.startsWith('K2Editorial')))
+      .map((item) => ({
+        ...item,
+        isK2Editorial: true
+      }));
+    return { connected: false, missingNodes };
+  });
+
+  ipcMain.handle('comfy:refreshObjectInfo', async () => {
+    clearObjectInfoCache();
+    const st = comfyManager.getStatus();
+    if (st.state !== 'running' && st.state !== 'attached') return false;
+    const info = await getObjectInfo(st.port, true).catch(() => null);
+    return Boolean(info);
+  });
+
+  ipcMain.handle('plugins:getK2Status', () => getK2PluginStatus(currentConfig));
+  ipcMain.handle('plugins:checkK2Update', () => checkK2GitHubUpdate(currentConfig, modelHubService));
+
+  ipcMain.handle('appUpdate:getVersion', () => getCurrentAppVersion());
+  ipcMain.handle('appUpdate:check', () => checkAppUpdate(currentConfig, modelHubService));
+  ipcMain.handle('appUpdate:download', (_e, assetUrl: string, assetName: string) =>
+    downloadAndLaunchAppUpdate(currentConfig, modelHubService, assetUrl, assetName, (p) =>
+      sendToRenderer('appUpdate:progress', p)
+    )
+  );
+  ipcMain.handle('appUpdate:openReleases', (_e, url?: string) => {
+    const repo = normalizeRepoSlug(currentConfig.appUpdate?.repo);
+    const target =
+      url && /^https:\/\/github\.com\//.test(url) ? url : `https://github.com/${repo}/releases`;
+    return shell.openExternal(target);
+  });
+
+  ipcMain.handle('plugins:installK2FromGitHub', () =>
+    installK2FromGitHub(currentConfig, modelHubService, (p) =>
+      sendToRenderer('plugins:installProgress', p)
+    )
+  );
+
+  ipcMain.handle('plugins:importK2FromZip', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择 Comfyui-K2-Editorial 插件 ZIP 压缩包',
+      filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) {
+      return {
+        ok: false,
+        canceled: true,
+        message: '已取消选择 ZIP 文件',
+        status: getK2PluginStatus(currentConfig),
+        needsRestart: false
+      };
+    }
+    return importK2FromZip(currentConfig, res.filePaths[0], (p) =>
+      sendToRenderer('plugins:installProgress', p)
+    );
+  });
+
+  ipcMain.handle('plugins:openK2Folder', () => {
+    const status = getK2PluginStatus(currentConfig);
+    const target = fs.existsSync(status.installDir)
+      ? status.installDir
+      : path.dirname(status.installDir || '');
+    if (target && fs.existsSync(target)) {
+      return shell.openPath(target);
+    }
+    return '';
+  });
+
+  ipcMain.handle('k2:getCatalog', () => getK2Catalog(currentConfig));
+  ipcMain.handle('k2:queryChars', (_e, params) => queryK2Chars(currentConfig, params || {}));
+  ipcMain.handle('k2:getCharOutfits', (_e, charId: string) => getK2CharOutfits(currentConfig, charId));
+  ipcMain.handle('k2:buildPrompt', (_e, params) => {
+    const st = comfyManager.getStatus();
+    const port = st.state === 'running' || st.state === 'attached' ? st.port : 0;
+    return buildK2Prompt(currentConfig, port, params);
+  });
+
+  ipcMain.handle('presets:listUser', () => listUserPresets());
+  ipcMain.handle('splash:getStartupInfo', () => ({
+    suppress: process.env.NEKO_SMOKE_TEST === '1',
+    videos: listSplashVideos()
+  }));
+  ipcMain.handle(
+    'presets:saveUser',
+    (
+      _e,
+      input: {
+        name: string;
+        category: WorkflowCategory;
+        badge?: string;
+        description?: string;
+        rawWorkflow: unknown;
+      }
+    ) => saveUserPreset(input)
+  );
+  ipcMain.handle('presets:deleteUser', (_e, id: string) => deleteUserPreset(id));
+
+  ipcMain.handle('prompts:listUser', () => listUserPrompts());
+  ipcMain.handle('prompts:saveUser', (_e, input) => saveUserPrompt(input));
+  ipcMain.handle('prompts:deleteUser', (_e, id: string) => deleteUserPrompt(id));
+  ipcMain.handle(
+    'prompts:importFiles',
+    (
+      _e,
+      defaults: { kind: 'preset' | 'template'; cat?: string; author?: string; isNsfw?: boolean }
+    ) =>
+      dialog
+        .showOpenDialog({
+          title: '导入提示词预设 / 模板（支持多选 JSON / TXT / MD）',
+          filters: [{ name: '提示词文件', extensions: ['json', 'txt', 'md'] }],
+          properties: ['openFile', 'multiSelections']
+        })
+        .then((res) => {
+          if (res.canceled || res.filePaths.length === 0) {
+            return {
+              canceled: true,
+              entries: listUserPrompts(),
+              importedCount: 0,
+              skippedDuplicates: 0,
+              errors: []
+            };
+          }
+          return {
+            canceled: false,
+            ...importUserPromptsFromFiles(res.filePaths, defaults)
+          };
+        })
+  );
+  ipcMain.handle('prompts:exportJson', async () => {
+    const entries = listUserPrompts();
+    const res = await dialog.showSaveDialog({
+      title: '导出我的自定义提示词库',
+      defaultPath: '我的自定义提示词库.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (res.canceled || !res.filePath) {
+      return { canceled: true, count: entries.length };
+    }
+    exportUserPromptsJson(res.filePath, entries);
+    return { canceled: false, filePath: res.filePath, count: entries.length };
+  });
+
+  ipcMain.handle('mcp:getInfo', () => mcpServer.getInfo());
+  ipcMain.handle('mcp:detectClients', () => detectAgentClients(mcpServer.getInfo().port));
+  ipcMain.handle('mcp:installClient', (_e, clientId: AgentClientId) =>
+    installAgentClient(clientId, mcpServer.getInfo())
+  );
+  ipcMain.handle('mcp:uninstallClient', (_e, clientId: AgentClientId) =>
+    uninstallAgentClient(clientId, mcpServer.getInfo().port)
+  );
+  ipcMain.handle('mcp:syncActiveWorkflow', (_e, snapshot: ActiveWorkflowSnapshot | null) => {
+    activeUiSnapshot = snapshot;
+    return true;
+  });
+
+  ipcMain.handle('presets:listCovers', () => listPresetCovers());
+  ipcMain.handle('presets:setCover', (_e, presetId: string, imagePath: string): PresetCoverMap =>
+    setPresetCover(presetId, imagePath)
+  );
+  ipcMain.handle('presets:resolveSidecar', (_e, workflowPath: string) =>
+    resolveSidecarCover(workflowPath)
+  );
+
+  ipcMain.handle('appearance:pickMedia', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择自定义静态背景图片',
+      filters: [
+        {
+          name: '背景图片',
+          extensions: ['png', 'jpg', 'jpeg', 'webp']
+        }
+      ],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const filePath = res.filePaths[0];
+    return {
+      filePath,
+      title: path.basename(filePath)
+    };
+  });
+
+  ipcMain.handle('appearance:getSystemTheme', (): ThemeTone => {
+    return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  });
+
+  ipcMain.handle('appearance:getSystemWallpaper', () => {
+    return resolveWindowsDesktopWallpaper();
+  });
+
+  ipcMain.handle('help:openReadme', async () => {
+    const candidates = [
+      path.join(path.dirname(process.execPath), 'README-使用与MCP接入说明.txt'),
+      path.resolve(__dirname, '../build/README-使用与MCP接入说明.txt'),
+      path.resolve(process.cwd(), 'build/README-使用与MCP接入说明.txt')
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        const err = await shell.openPath(p);
+        return !err;
+      }
+    }
+    return false;
+  });
+}
+
+app.whenReady().then(async () => {
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['http://127.0.0.1:*/*', 'http://localhost:*/*'] },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders };
+      for (const key of Object.keys(headers)) {
+        const low = key.toLowerCase();
+        if (low === 'sec-fetch-site') {
+          delete headers[key];
+        } else if (low === 'origin') {
+          const val = String(headers[key] || '');
+          if (!val || val === 'null' || val.startsWith('file://')) {
+            delete headers[key];
+          }
+        }
+      }
+      callback({ requestHeaders: headers });
+    }
+  );
+
+  protocol.handle('neko-media', async (request) => {
+    try {
+      const url = new URL(request.url);
+      if (url.hostname === 'hub-img') {
+        const remoteUrl = url.searchParams.get('url') || '';
+        if (!remoteUrl) return new Response('Missing url', { status: 400 });
+        const fetched = await modelHubService.fetchHubImage(remoteUrl);
+        return new Response(new Uint8Array(fetched.body), {
+          status: fetched.status,
+          headers: {
+            'content-type': fetched.contentType,
+            'cache-control': 'public, max-age=3600'
+          }
+        });
+      }
+
+      if (url.hostname === 'comfy-view') {
+        const portNum = Number(url.searchParams.get('port') || '8188');
+        const filename = url.searchParams.get('filename') || '';
+        const subfolder = url.searchParams.get('subfolder') || '';
+        const typeParam = url.searchParams.get('type') || 'output';
+        const safeType =
+          typeParam === 'input' || typeParam === 'temp' || typeParam === 'output'
+            ? typeParam
+            : 'output';
+        if (!filename || !Number.isInteger(portNum) || portNum < 1024 || portNum > 65535) {
+          return new Response('Bad comfy-view request', { status: 400 });
+        }
+
+        const upstreamPath = `/view?filename=${encodeURIComponent(filename)}&subfolder=${encodeURIComponent(
+          subfolder
+        )}&type=${encodeURIComponent(safeType)}`;
+        const forwardHeaders: Record<string, string> = {};
+        const rangeHeader = request.headers.get('range');
+        if (rangeHeader) {
+          forwardHeaders.Range = rangeHeader;
+        }
+
+        const upstream = await new Promise<{
+          statusCode: number;
+          headers: http.IncomingHttpHeaders;
+          body: Buffer;
+        }>((resolve, reject) => {
+          const req = http.request(
+            {
+              hostname: '127.0.0.1',
+              port: portNum,
+              path: upstreamPath,
+              method: 'GET',
+              headers: forwardHeaders,
+              agent: false
+            },
+            (res) => {
+              const chunks: Buffer[] = [];
+              res.on('data', (chunk: Buffer) => chunks.push(chunk));
+              res.on('end', () => {
+                resolve({
+                  statusCode: res.statusCode ?? 502,
+                  headers: res.headers,
+                  body: Buffer.concat(chunks)
+                });
+              });
+            }
+          );
+          req.setTimeout(20000, () => {
+            req.destroy(new Error('ComfyUI /view proxy timeout'));
+          });
+          req.on('error', reject);
+          req.end();
+        });
+
+        const respHeaders = new Headers();
+        for (const hName of [
+          'content-type',
+          'content-length',
+          'content-range',
+          'accept-ranges',
+          'cache-control'
+        ]) {
+          const val = upstream.headers[hName];
+          if (typeof val === 'string' && val) {
+            respHeaders.set(hName, val);
+          }
+        }
+        return new Response(new Uint8Array(upstream.body), {
+          status: upstream.statusCode,
+          headers: respHeaders
+        });
+      }
+
+      if (url.hostname === 'k2-thumb') {
+        const tail = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+        const filePath = resolveK2ThumbPath(currentConfig, tail);
+        if (!filePath) {
+          return new Response('Thumbnail not found', { status: 404 });
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        const contentType =
+          ext === '.png'
+            ? 'image/png'
+            : ext === '.jpg' || ext === '.jpeg'
+              ? 'image/jpeg'
+              : 'image/webp';
+        return new Response(new Uint8Array(fs.readFileSync(filePath)), {
+          status: 200,
+          headers: {
+            'content-type': contentType,
+            'cache-control': 'public, max-age=86400'
+          }
+        });
+      }
+
+      if (url.hostname === 'splash') {
+        const filename = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+        const filePath = resolveSplashVideoPath(filename);
+        if (!filePath) {
+          return new Response('Splash video not found', { status: 404 });
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        const contentType = ext === '.webm' ? 'video/webm' : 'video/mp4';
+        const stat = fs.statSync(filePath);
+        const fileSize = stat.size;
+        const rangeHeader = request.headers.get('range');
+
+        if (rangeHeader) {
+          const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+          if (!match) {
+            return new Response('Range Not Satisfiable', {
+              status: 416,
+              headers: { 'Content-Range': `bytes */${fileSize}` }
+            });
+          }
+          const start = match[1] ? Number(match[1]) : 0;
+          const end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+          if (
+            !Number.isInteger(start) ||
+            !Number.isInteger(end) ||
+            start < 0 ||
+            end < start ||
+            start >= fileSize
+          ) {
+            return new Response('Range Not Satisfiable', {
+              status: 416,
+              headers: { 'Content-Range': `bytes */${fileSize}` }
+            });
+          }
+          const chunkSize = end - start + 1;
+          const stream = Readable.toWeb(
+            fs.createReadStream(filePath, { start, end })
+          ) as unknown as BodyInit;
+          return new Response(stream, {
+            status: 206,
+            headers: {
+              'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+              'Accept-Ranges': 'bytes',
+              'Content-Length': String(chunkSize),
+              'Content-Type': contentType
+            }
+          });
+        }
+
+        const stream = Readable.toWeb(fs.createReadStream(filePath)) as unknown as BodyInit;
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(fileSize),
+            'Content-Type': contentType
+          }
+        });
+      }
+
+      const targetPath = url.searchParams.get('path') || '';
+      const ext = path.extname(targetPath).toLowerCase();
+      const allowed = new Set([
+        '.png',
+        '.jpg',
+        '.jpeg',
+        '.webp',
+        '.gif',
+        '.bmp',
+        '.avif',
+        '.mp4',
+        '.webm',
+        '.mov',
+        '.mkv',
+        '.avi'
+      ]);
+      if (!targetPath || !allowed.has(ext) || !fs.existsSync(targetPath)) {
+        return new Response('Not found', { status: 404 });
+      }
+      return net.fetch(pathToFileURL(targetPath).href);
+    } catch {
+      return new Response('Bad request', { status: 400 });
+    }
+  });
+
+  registerIpc();
+  void modelHubService.applyProxyConfig(currentConfig.modelHub).catch(() => {});
+  createMainWindow();
+
+  nativeTheme.on('updated', () => {
+    sendToRenderer(
+      'appearance:systemThemeChanged',
+      nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+    );
+  });
+
+  const shouldStartMcp =
+    currentConfig.mcpServer?.enabled !== false &&
+    (process.env.NEKO_SMOKE_TEST !== '1' || Boolean(process.env.NEKO_MCP_PORT));
+  if (shouldStartMcp) {
+    await mcpServer.start(getEffectiveMcpPort(currentConfig));
+  }
+
+  if (process.env.NEKO_SMOKE_TEST !== '1') {
+    createTray();
+    telemetry.start((t) => sendToRenderer('telemetry:update', t));
+    await comfyManager.attachIfRunning(currentConfig.preferredPort);
+  }
+});
+
+app.on('before-quit', async () => {
+  isQuitting = true;
+  telemetry.stop();
+  await mcpServer.stop();
+  if (activeWs) {
+    try {
+      activeWs.close();
+    } catch {
+      // ignore
+    }
+  }
+  await comfyManager.stop();
+});
+
+app.on('window-all-closed', () => {
+  if (!currentConfig.minimizeToTrayOnClose || process.env.NEKO_SMOKE_TEST === '1') {
+    app.quit();
+  }
+});
