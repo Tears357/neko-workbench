@@ -13,6 +13,7 @@ import type {
   K2PluginInstallProgress,
   K2PluginStatus,
   McpServerInfo,
+  ModelScanResult,
   PrivateAddonState,
   SplashConfig,
   UpscaleConfig
@@ -53,12 +54,13 @@ export const SettingsView: React.FC<Props> = ({
   const [k2CheckingUpdate, setK2CheckingUpdate] = useState(false);
   const [k2Progress, setK2Progress] = useState<K2PluginInstallProgress | null>(null);
   const [k2Busy, setK2Busy] = useState(false);
-  const [appVersion, setAppVersion] = useState('1.0.0');
+  const [appVersion, setAppVersion] = useState('1.0.1');
   const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [appCheckingUpdate, setAppCheckingUpdate] = useState(false);
   const [appDownloadingUpdate, setAppDownloadingUpdate] = useState(false);
   const [appUpdateProgress, setAppUpdateProgress] = useState<AppUpdateProgress | null>(null);
   const [liveInfo, setLiveInfo] = useState<ComfyLiveObjectInfo | null>(null);
+  const [modelScanPreview, setModelScanPreview] = useState<ModelScanResult | null>(null);
   const splashSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -79,6 +81,7 @@ export const SettingsView: React.FC<Props> = ({
     void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
     void window.workbench.getAppVersion().then(setAppVersion).catch(() => {});
     void window.workbench.getComfyObjectInfo().then(setLiveInfo).catch(() => {});
+    void window.workbench.scanModels().then(setModelScanPreview).catch(() => {});
     void refreshAgentClients();
     const offK2 = window.workbench.onK2InstallProgress((p) => {
       setK2Progress(p);
@@ -178,6 +181,8 @@ export const SettingsView: React.FC<Props> = ({
     onAddonReloaded(reloaded);
     const nextMcp = await window.workbench.getMcpInfo().catch(() => null);
     if (nextMcp) setMcpInfo(nextMcp);
+    const nextScan = await window.workbench.scanModels().catch(() => null);
+    if (nextScan) setModelScanPreview(nextScan);
     setSavedNotice('配置已保存');
     setTimeout(() => setSavedNotice(''), 2500);
   };
@@ -631,7 +636,7 @@ export const SettingsView: React.FC<Props> = ({
             工作台版本与 GitHub 自动更新
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.0.0'}</span>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.0.1'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
           </div>
         </div>
@@ -1299,12 +1304,112 @@ export const SettingsView: React.FC<Props> = ({
 
         <SectionLabel title="共享资产目录" />
         <div className="field">
-          <label>共享模型目录 (ComfyUI-Shared\models)</label>
-          <input
-            className="input"
-            value={draft.sharedModelsDir}
-            onChange={(e) => setDraft({ ...draft, sharedModelsDir: e.target.value })}
-          />
+          <label>共享模型目录（支持 ComfyUI-Shared\models 或外层共享目录）</label>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              className="input"
+              style={{ flex: 1 }}
+              value={draft.sharedModelsDir}
+              onChange={(e) => setDraft({ ...draft, sharedModelsDir: e.target.value })}
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const dir = await window.workbench.pickDirectory('选择共享模型目录');
+                if (dir) setDraft({ ...draft, sharedModelsDir: dir });
+              }}
+            >
+              <FolderOpen size={12} /> 选择目录
+            </button>
+          </div>
+        </div>
+
+        <div className="field">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <label style={{ margin: 0 }}>
+              外部多盘模型目录 / extra_model_paths.yaml（已自动读取 ComfyUI 同级 YAML）
+            </label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={async () => {
+                  const dir = await window.workbench.pickDirectory('添加额外模型目录 (例如 E:\\ComfyUI_Share)');
+                  if (!dir) return;
+                  const existing = draft.extraModelDirs || [];
+                  if (existing.some((x) => x.toLowerCase() === dir.toLowerCase())) return;
+                  setDraft({ ...draft, extraModelDirs: [...existing, dir] });
+                }}
+              >
+                <FolderOpen size={12} /> 添加模型目录
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={async () => {
+                  const yamlPath = await window.workbench.pickExtraModelYaml();
+                  if (!yamlPath) return;
+                  const existing = draft.extraModelDirs || [];
+                  if (existing.some((x) => x.toLowerCase() === yamlPath.toLowerCase())) return;
+                  setDraft({ ...draft, extraModelDirs: [...existing, yamlPath] });
+                }}
+              >
+                <Upload size={12} /> 导入 YAML
+              </button>
+            </div>
+          </div>
+
+          {(draft.extraModelDirs || []).length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+              {(draft.extraModelDirs || []).map((item, idx) => (
+                <div
+                  key={`${item}-${idx}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    background: 'var(--glass-well)',
+                    border: '1px solid var(--border-glow)',
+                    fontSize: 11.5
+                  }}
+                >
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item}>
+                    {item}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        extraModelDirs: (draft.extraModelDirs || []).filter((_, i) => i !== idx)
+                      })
+                    }
+                  >
+                    <Trash2 size={11} /> 移除
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {modelScanPreview && modelScanPreview.roots.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+              {modelScanPreview.roots.map((r) => (
+                <span
+                  key={`${r.label}-${r.path}`}
+                  className={`pill ${r.exists ? 'pill-emerald' : 'pill-slate'}`}
+                  title={r.path}
+                  style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >
+                  {r.label}: {r.path}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="field-row">

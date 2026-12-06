@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { checkAlive, clearObjectInfoCache, freeMemory, getSystemStats, interrupt } from '../core/comfyClient';
 import type { ComfyConfig, ComfyStatus, LogEntry } from '../shared/types';
+import { resolveEffectiveModelsRoot } from './modelScanner';
 
 function isPortOpen(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -122,29 +123,48 @@ export class ComfyManager {
     return this.getStatus();
   }
 
-  private buildExtraModelPathsYaml(sharedModelsDir: string): string | null {
-    if (!sharedModelsDir || !fs.existsSync(sharedModelsDir)) return null;
+  private buildExtraModelPathsYaml(
+    dirPaths: string[]
+  ): string | null {
+    const validDirs: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of dirPaths) {
+      const resolved = resolveEffectiveModelsRoot(raw);
+      if (!resolved || !fs.existsSync(resolved)) continue;
+      const key = resolved.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      validDirs.push(resolved);
+    }
+    if (validDirs.length === 0) return null;
+
     const yamlPath = path.join(app.getPath('userData'), 'extra_model_paths.yaml');
-    const norm = sharedModelsDir.replace(/\\/g, '/');
-    const lines = [
-      'workbench_shared:',
-      `    base_path: "${norm}"`,
-      '    checkpoints: checkpoints',
-      '    diffusion_models: diffusion_models',
-      '    unet: unet',
-      '    text_encoders: text_encoders',
-      '    clip: clip',
-      '    vae: vae',
-      '    loras: loras',
-      '    upscale_models: upscale_models',
-      '    controlnet: controlnet',
-      '    clip_vision: clip_vision',
-      '    embeddings: embeddings',
-      '    style_models: style_models',
-      '    audio_encoders: audio_encoders',
-      '    model_patches: model_patches',
-      '    latent_upscale_models: latent_upscale_models'
-    ];
+    const lines: string[] = [];
+    validDirs.forEach((dir, idx) => {
+      const sectionName = idx === 0 ? 'workbench_shared' : `workbench_extra_${idx}`;
+      const norm = dir.replace(/\\/g, '/');
+      lines.push(
+        `${sectionName}:`,
+        `    base_path: "${norm}"`,
+        '    checkpoints: checkpoints',
+        '    diffusion_models: diffusion_models',
+        '    unet: unet',
+        '    text_encoders: text_encoders',
+        '    clip: clip',
+        '    vae: vae',
+        '    loras: loras',
+        '    upscale_models: upscale_models',
+        '    seedvr2: seedvr2',
+        '    frame_interpolation: frame_interpolation',
+        '    controlnet: controlnet',
+        '    clip_vision: clip_vision',
+        '    embeddings: embeddings',
+        '    style_models: style_models',
+        '    audio_encoders: audio_encoders',
+        '    model_patches: model_patches',
+        '    latent_upscale_models: latent_upscale_models'
+      );
+    });
     fs.writeFileSync(yamlPath, lines.join('\n'), 'utf8');
     return yamlPath;
   }
@@ -240,13 +260,42 @@ export class ComfyManager {
       args.push('--output-directory', config.outputDir);
     }
 
-    const ownModels = path.join(config.comfyUiDir, 'models').replace(/[\\/]+$/, '');
-    const sharedModels = config.sharedModelsDir.replace(/[\\/]+$/, '');
-    if (sharedModels && sharedModels !== ownModels) {
-      const yamlPath = this.buildExtraModelPathsYaml(sharedModels);
+    const ownModels = path.join(config.comfyUiDir, 'models').replace(/[\\/]+$/, '').toLowerCase();
+    const extraDirCandidates: string[] = [];
+    const customYamlFiles: string[] = [];
+    const pushDirIfDistinct = (raw: string) => {
+      const trimmed = String(raw || '').trim();
+      if (!trimmed) return;
+      if (/\.(ya?ml)$/i.test(trimmed)) {
+        const resolvedYaml = path.resolve(trimmed);
+        const autoYaml = path.resolve(path.join(config.comfyUiDir, 'extra_model_paths.yaml'));
+        if (
+          fs.existsSync(resolvedYaml) &&
+          resolvedYaml.toLowerCase() !== autoYaml.toLowerCase()
+        ) {
+          customYamlFiles.push(resolvedYaml);
+        }
+        return;
+      }
+      const eff = resolveEffectiveModelsRoot(trimmed).replace(/[\\/]+$/, '');
+      if (eff && eff.toLowerCase() !== ownModels) {
+        extraDirCandidates.push(eff);
+      }
+    };
+
+    if (config.sharedModelsDir) pushDirIfDistinct(config.sharedModelsDir);
+    for (const d of config.extraModelDirs || []) {
+      pushDirIfDistinct(d);
+    }
+
+    if (extraDirCandidates.length > 0) {
+      const yamlPath = this.buildExtraModelPathsYaml(extraDirCandidates);
       if (yamlPath) {
         args.push('--extra-model-paths-config', yamlPath);
       }
+    }
+    for (const yf of customYamlFiles) {
+      args.push('--extra-model-paths-config', yf);
     }
 
     const pythonExe = this.resolvePythonExecutable(config);

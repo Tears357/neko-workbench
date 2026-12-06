@@ -1,0 +1,818 @@
+{
+  "id": "3298d703-91ee-43c8-b19a-96241ff8cc21",
+  "revision": 0,
+  "last_node_id": 90,
+  "last_link_id": 17,
+  "nodes": [
+    {
+      "id": 90,
+      "type": "MarkdownNote",
+      "pos": [
+        20,
+        -220
+      ],
+      "size": [
+        1460,
+        175
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "📌 第10期方案02：本地图片导入 · ComfyUI 原生 SeedVR2 7B INT8 极速真4K超分",
+      "color": "#16354d",
+      "bgcolor": "#1b3a54",
+      "widgets_values": [
+        "## 🔍 本地任意图片一键 32 秒纯像素真 4K 超分（零第三方放大插件）\n- **核心功能**：导入本地任意横图、竖图、方图（动漫/摄影/老照片/排版海报均可），基于 ComfyUI `0.42.3+` 原生内置 `SeedVR2` 7B INT8 节点单步重采样并经 `CIELAB` 锁定色彩，**100% 保留原画笔触、脸型与小字排版零重绘**。\n- **建议配置**：NVIDIA **8GB 显存及以上** + **16GB/32GB 内存**，ComfyUI ≥ 0.42.3；仅需 **`ComfyUI-Easy-Use`**。\n- **8GB 显存实测**：`1920×1088` 图 ×2 输出 **`3840×2176` 真 4K** 仅需约 **32 秒**、峰值显存 **`≤ 7.0 GB`**；若输入原图已超过 `2048px`，请将倍率调整为 `1.5` 或 `1.25` 防止超高像素换页。\n- **所需开源模型**：`Comfy-Org/SeedVR2`（Apache 2.0）两件套：`models/diffusion_models/seedvr2_7b_int8_convrot.safetensors`（7.76 GB）+ `models/vae/ema_vae_fp16.safetensors`（0.47 GB）。"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        380,
+        320
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ],
+          "label": "图像"
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "label": "遮罩"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "上传本地原图（横图/竖图/方图全自动）",
+      "color": "#1f3a2e",
+      "bgcolor": "#264d3b",
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 20,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        40,
+        400
+      ],
+      "size": [
+        260,
+        58
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 1,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            2
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use",
+        "ver": "1.0.0"
+      },
+      "title": "清显存（卸载前置模型交棒SeedVR2）",
+      "color": "#332922",
+      "bgcolor": "#4d3d33"
+    },
+    {
+      "id": 21,
+      "type": "UNETLoader",
+      "pos": [
+        500,
+        40
+      ],
+      "size": [
+        360,
+        82
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            6,
+            8
+          ],
+          "label": "模型"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "原生 SeedVR2 7B INT8 (~7.76GB)",
+      "color": "#2a2440",
+      "bgcolor": "#3a3159",
+      "widgets_values": [
+        "seedvr2_7b_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 22,
+      "type": "VAELoader",
+      "pos": [
+        500,
+        155
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            5,
+            14
+          ],
+          "label": "VAE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "SeedVR2 专用 VAE (ema_vae_fp16)",
+      "color": "#2a2440",
+      "bgcolor": "#3a3159",
+      "widgets_values": [
+        "ema_vae_fp16.safetensors"
+      ]
+    },
+    {
+      "id": 23,
+      "type": "ImageScaleBy",
+      "pos": [
+        500,
+        245
+      ],
+      "size": [
+        360,
+        82
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 2,
+          "label": "image"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            3,
+            16
+          ],
+          "label": "IMAGE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScaleBy",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "① 前置缩放倍率（默认 ×2 直出真4K）",
+      "color": "#1e3a5f",
+      "bgcolor": "#234876",
+      "widgets_values": [
+        "lanczos",
+        2.0
+      ]
+    },
+    {
+      "id": 24,
+      "type": "SeedVR2Preprocess",
+      "pos": [
+        500,
+        360
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "resized_images",
+          "type": "IMAGE",
+          "link": 3,
+          "label": "resized_images"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            4
+          ],
+          "label": "images"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2Preprocess",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "② 原生 SeedVR2 预处理 (自动16对齐)",
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 25,
+      "type": "VAEEncodeTiled",
+      "pos": [
+        500,
+        450
+      ],
+      "size": [
+        360,
+        150
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pixels",
+          "type": "IMAGE",
+          "link": 4,
+          "label": "pixels"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 5,
+          "label": "vae"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            7,
+            11
+          ],
+          "label": "LATENT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEEncodeTiled",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "③ 分块编码 (tile=512 / overlap=64)",
+      "color": "#233",
+      "bgcolor": "#355",
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 26,
+      "type": "SeedVR2Conditioning",
+      "pos": [
+        500,
+        635
+      ],
+      "size": [
+        360,
+        78
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 6,
+          "label": "model"
+        },
+        {
+          "name": "vae_conditioning",
+          "type": "LATENT",
+          "link": 7,
+          "label": "vae_conditioning"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            9
+          ],
+          "label": "positive"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "links": [
+            10
+          ],
+          "label": "negative"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2Conditioning",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "④ 原生 SeedVR2 条件生成",
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 27,
+      "type": "KSampler",
+      "pos": [
+        920,
+        40
+      ],
+      "size": [
+        310,
+        270
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 8,
+          "label": "model"
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 9,
+          "label": "positive"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 10,
+          "label": "negative"
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 11,
+          "label": "latent_image"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            12
+          ],
+          "label": "LATENT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⑤ SeedVR2 单步真4K重采样 (1步约32s)",
+      "color": "#2a2440",
+      "bgcolor": "#3a3159",
+      "widgets_values": [
+        20261126,
+        "fixed",
+        1,
+        1.0,
+        "euler",
+        "simple",
+        1.0
+      ]
+    },
+    {
+      "id": 28,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        920,
+        345
+      ],
+      "size": [
+        260,
+        58
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 12,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            13
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use",
+        "ver": "1.0.0"
+      },
+      "title": "清显存（卸载SeedVR2主模型）",
+      "color": "#332922",
+      "bgcolor": "#4d3d33"
+    },
+    {
+      "id": 29,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        920,
+        435
+      ],
+      "size": [
+        310,
+        150
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 13,
+          "label": "samples"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 14,
+          "label": "vae"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            15
+          ],
+          "label": "IMAGE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⑥ 分块解码真4K (tile=512 / overlap=64)",
+      "color": "#233",
+      "bgcolor": "#355",
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 30,
+      "type": "SeedVR2PostProcessing",
+      "pos": [
+        920,
+        620
+      ],
+      "size": [
+        310,
+        92
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 15,
+          "label": "images"
+        },
+        {
+          "name": "original_resized_images",
+          "type": "IMAGE",
+          "link": 16,
+          "label": "original_resized_images"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            17
+          ],
+          "label": "images"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2PostProcessing",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⑦ 原生色彩校正 (CIELAB 防偏色)",
+      "color": "#233",
+      "bgcolor": "#355",
+      "widgets_values": [
+        "lab"
+      ]
+    },
+    {
+      "id": 31,
+      "type": "SaveImage",
+      "pos": [
+        1290,
+        40
+      ],
+      "size": [
+        420,
+        420
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 17,
+          "label": "images"
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⑧ 保存真 4K 终稿 (原生 SeedVR2 INT8)",
+      "color": "#1f3a2e",
+      "bgcolor": "#264d3b",
+      "widgets_values": [
+        "Krea2_Ep10/02_local_native_seedvr2_4k"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      20,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      20,
+      0,
+      23,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      23,
+      0,
+      24,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      24,
+      0,
+      25,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      22,
+      0,
+      25,
+      1,
+      "VAE"
+    ],
+    [
+      6,
+      21,
+      0,
+      26,
+      0,
+      "MODEL"
+    ],
+    [
+      7,
+      25,
+      0,
+      26,
+      1,
+      "LATENT"
+    ],
+    [
+      8,
+      21,
+      0,
+      27,
+      0,
+      "MODEL"
+    ],
+    [
+      9,
+      26,
+      0,
+      27,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      10,
+      26,
+      1,
+      27,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      11,
+      25,
+      0,
+      27,
+      3,
+      "LATENT"
+    ],
+    [
+      12,
+      27,
+      0,
+      28,
+      0,
+      "LATENT"
+    ],
+    [
+      13,
+      28,
+      0,
+      29,
+      0,
+      "LATENT"
+    ],
+    [
+      14,
+      22,
+      0,
+      29,
+      1,
+      "VAE"
+    ],
+    [
+      15,
+      29,
+      0,
+      30,
+      0,
+      "IMAGE"
+    ],
+    [
+      16,
+      23,
+      0,
+      30,
+      1,
+      "IMAGE"
+    ],
+    [
+      17,
+      30,
+      0,
+      31,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "01 / 本地图片输入",
+      "bounding": [
+        20,
+        0,
+        420,
+        490
+      ],
+      "color": "#2f5941",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "02 / ComfyUI 原生 SeedVR2 7B INT8 真4K超分",
+      "bounding": [
+        480,
+        0,
+        1250,
+        740
+      ],
+      "color": "#4b3869",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.65,
+      "offset": [
+        40,
+        260
+      ]
+    }
+  },
+  "version": 0.4
+}

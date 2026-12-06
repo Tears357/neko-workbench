@@ -85,6 +85,7 @@ export interface ComfyConfig {
   comfyUiDir: string;
   pythonPath: string;
   sharedModelsDir: string;
+  extraModelDirs?: string[];
   inputDir: string;
   outputDir: string;
   launchProfile: LaunchProfile;

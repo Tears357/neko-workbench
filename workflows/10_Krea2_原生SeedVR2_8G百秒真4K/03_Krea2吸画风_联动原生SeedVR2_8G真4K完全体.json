@@ -1,0 +1,2004 @@
+{
+  "id": "3c968cfc-4836-4eec-acac-2e92f718ad26",
+  "revision": 0,
+  "last_node_id": 90,
+  "last_link_id": 43,
+  "nodes": [
+    {
+      "id": 90,
+      "type": "MarkdownNote",
+      "pos": [
+        20,
+        -230
+      ],
+      "size": [
+        1650,
+        190
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "📌 第10期方案03：Krea 2 官方万能吸画风 × 原生 SeedVR2 7B INT8 真4K（100%官方开源）",
+      "color": "#16354d",
+      "bgcolor": "#1b3a54",
+      "widgets_values": [
+        "## 🎨 Krea 2 官方万能参考图吸画风 × ComfyUI 原生 SeedVR2 7B INT8 真 4K 完全体\n- **核心功能**：上传 1 张任意风格参考图（水彩/厚涂/废土/赛博/杂志海报均可），使用官方开源 **`krea2_style_reference.safetensors`** 吸取笔触、光影与配色且**零内容泄露、零画师 LoRA 版权风险**，再一键接力原生 `SeedVR2 7B INT8` 32 秒直出真 4K！\n- **建议配置**：NVIDIA **8GB 显存及以上** + **32GB 内存及以上**，ComfyUI ≥ 0.42.3；仅需 **`ComfyUI-Easy-Use`**。\n- **所需开源模型**：Krea 2 三件套 + 官方吸画风 LoRA `models/loras/krea2_style_reference.safetensors`（~436 MB，来源 `Comfy-Org/Krea-2`）+ SeedVR2 两件套（`Comfy-Org/SeedVR2` Apache 2.0）。\n- **实用技巧**：画幅默认 `1.5 MP`（放大 ×2 约 3K+，兼顾吸画风速度与细节），可按需在 `ResolutionSelector` 切换至 `2.0 MP`（真 4K）；参考图 LoRA 权重 `0.75~1.0` 控制吸风强弱。"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        360,
+        82
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ],
+          "label": "模型"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "1. Krea 2 Turbo 主模型 (INT8)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "krea2_turbo_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "ModelAttentionBackend",
+      "pos": [
+        40,
+        150
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1,
+          "label": "model"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            2
+          ],
+          "label": "MODEL"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelAttentionBackend",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "2. 注意力加速 (Comfy Kitchen)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "comfy kitchen attention"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        40,
+        240
+      ],
+      "size": [
+        360,
+        82
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 2,
+          "label": "model"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            3
+          ],
+          "label": "MODEL"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "3. 官方万能吸画风 LoRA (~436MB)",
+      "color": "#2a2440",
+      "bgcolor": "#3a3159",
+      "widgets_values": [
+        "krea2_style_reference.safetensors",
+        0.9
+      ]
+    },
+    {
+      "id": 4,
+      "type": "ModelSamplingFlux",
+      "pos": [
+        40,
+        355
+      ],
+      "size": [
+        360,
+        120
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 3,
+          "label": "model"
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 8,
+          "label": "width",
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 9,
+          "label": "height",
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            14,
+            17
+          ],
+          "label": "MODEL"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelSamplingFlux",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "4. Flux 动态采样偏移",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        1.15,
+        0.5,
+        1664,
+        928
+      ]
+    },
+    {
+      "id": 5,
+      "type": "CLIPLoader",
+      "pos": [
+        40,
+        505
+      ],
+      "size": [
+        360,
+        106
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            4
+          ],
+          "label": "CLIP"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "5. Krea 2 文本编码器 (Qwen3-VL-4B)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "qwen3vl_4b_fp8_scaled.safetensors",
+        "krea2",
+        "default"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "VAELoader",
+      "pos": [
+        40,
+        645
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            5,
+            25
+          ],
+          "label": "VAE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "6. Krea 2 VAE",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "qwen_image_vae.safetensors"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "LoadImage",
+      "pos": [
+        450,
+        40
+      ],
+      "size": [
+        360,
+        290
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            6
+          ],
+          "label": "图像"
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "label": "遮罩"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "上传画风参考图（只吸笔触配色与光影）",
+      "color": "#1f3a2e",
+      "bgcolor": "#264d3b",
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 8,
+      "type": "TextEncodeQwenImageEditPlus",
+      "pos": [
+        450,
+        365
+      ],
+      "size": [
+        420,
+        240
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 4,
+          "label": "clip"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 5,
+          "label": "vae",
+          "shape": 7
+        },
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 6,
+          "label": "image1",
+          "shape": 7
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": null,
+          "label": "image2",
+          "shape": 7
+        },
+        {
+          "name": "image3",
+          "type": "IMAGE",
+          "link": null,
+          "label": "image3",
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            7
+          ],
+          "label": "CONDITIONING"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImageEditPlus",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "新画面描述提示词（支持中英文）",
+      "color": "#1f3a2e",
+      "bgcolor": "#264d3b",
+      "widgets_values": [
+        "Wide cinematic anime editorial cover, slender silver-haired woman with crimson eyes in an ivory high-collared gown with scarlet lace embroidery, crimson velvet hair ribbon, and a ruby brooch, one hand lightly near her collar and the other holding a translucent paper umbrella, standing inside a rain-washed glass conservatory filled with blooming red spider lilies growing through cracked pale stone tiles, blurred red spider lilies framing the lower-left foreground with arched iron greenhouse beams leading the eye, character placed on the right third, ivory white charcoal black vermilion and burgundy palette, cool overcast rain light with a single warm lantern glow and crisp rim light on her hair and petals, large refined high-contrast serif headline \"VELVET ELEGY\" in the upper-left misty glass negative space, small spaced uppercase subtitle \"AUTUMN ARCHIVE · EDITION 09\" along the bottom margin, refined narrative anime magazine composition"
+      ]
+    },
+    {
+      "id": 9,
+      "type": "FluxKontextMultiReferenceLatentMethod",
+      "pos": [
+        450,
+        635
+      ],
+      "size": [
+        420,
+        62
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 7,
+          "label": "conditioning"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            12,
+            13
+          ],
+          "label": "CONDITIONING"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "FluxKontextMultiReferenceLatentMethod",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "吸画风参考潜空间对齐 (index_timestep_zero)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "index_timestep_zero"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "ResolutionSelector",
+      "pos": [
+        920,
+        40
+      ],
+      "size": [
+        300,
+        150
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "links": [
+            8,
+            10
+          ],
+          "label": "宽"
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": [
+            9,
+            11
+          ],
+          "label": "高"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ResolutionSelector",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "画幅设定（1.5MP→3K / 2.0MP→真4K）",
+      "color": "#1e3a5f",
+      "bgcolor": "#234876",
+      "widgets_values": [
+        "16:9 (Widescreen)",
+        1.5,
+        32
+      ]
+    },
+    {
+      "id": 16,
+      "type": "EmptyLatentImage",
+      "pos": [
+        920,
+        220
+      ],
+      "size": [
+        300,
+        106
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 10,
+          "label": "width",
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 11,
+          "label": "height",
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            22
+          ],
+          "label": "LATENT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptyLatentImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "空白 Latent",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        1664,
+        928,
+        1
+      ]
+    },
+    {
+      "id": 32,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        920,
+        355
+      ],
+      "size": [
+        260,
+        46
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 12,
+          "label": "conditioning"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            16
+          ],
+          "label": "CONDITIONING"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "零负向条件",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 11,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        920,
+        430
+      ],
+      "size": [
+        260,
+        58
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 13,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            15
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use",
+        "ver": "1.0.0"
+      },
+      "title": "清显存 1（卸载4B文本编码器）",
+      "color": "#332922",
+      "bgcolor": "#4d3d33"
+    },
+    {
+      "id": 12,
+      "type": "CFGGuider",
+      "pos": [
+        920,
+        520
+      ],
+      "size": [
+        260,
+        92
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 14,
+          "label": "model"
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 15,
+          "label": "positive"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 16,
+          "label": "negative"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            19
+          ],
+          "label": "GUIDER"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CFGGuider",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "引导器 (CFG=1.0)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "KSamplerSelect",
+      "pos": [
+        1260,
+        40
+      ],
+      "size": [
+        260,
+        58
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            20
+          ],
+          "label": "SAMPLER"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSamplerSelect",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "采样器 (euler)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "euler"
+      ]
+    },
+    {
+      "id": 14,
+      "type": "BasicScheduler",
+      "pos": [
+        1260,
+        130
+      ],
+      "size": [
+        260,
+        106
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 17,
+          "label": "model"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            21
+          ],
+          "label": "SIGMAS"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "BasicScheduler",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "调度器 (simple · 8步)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "simple",
+        8,
+        1.0
+      ]
+    },
+    {
+      "id": 15,
+      "type": "RandomNoise",
+      "pos": [
+        1260,
+        265
+      ],
+      "size": [
+        260,
+        82
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            18
+          ],
+          "label": "NOISE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RandomNoise",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "随机种子",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        20261126,
+        "randomize"
+      ]
+    },
+    {
+      "id": 17,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1260,
+        380
+      ],
+      "size": [
+        280,
+        140
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 18,
+          "label": "noise"
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 19,
+          "label": "guider"
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 20,
+          "label": "sampler"
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 21,
+          "label": "sigmas"
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 22,
+          "label": "latent_image"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            23
+          ],
+          "label": "output"
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": [],
+          "label": "denoised_output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "高级采样器 (8步吸画风直出)",
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 18,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1260,
+        550
+      ],
+      "size": [
+        260,
+        58
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 23,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            24
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use",
+        "ver": "1.0.0"
+      },
+      "title": "清显存 2（卸载Krea2主模型）",
+      "color": "#332922",
+      "bgcolor": "#4d3d33"
+    },
+    {
+      "id": 19,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        1580,
+        40
+      ],
+      "size": [
+        300,
+        150
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 24,
+          "label": "samples"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 25,
+          "label": "vae"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            26,
+            27
+          ],
+          "label": "IMAGE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "一采分块解码",
+      "color": "#233",
+      "bgcolor": "#355",
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 33,
+      "type": "SaveImage",
+      "pos": [
+        1580,
+        225
+      ],
+      "size": [
+        340,
+        300
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 26,
+          "label": "images"
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "保存吸画风一采原图",
+      "color": "#1f3a2e",
+      "bgcolor": "#264d3b",
+      "widgets_values": [
+        "Krea2_Ep10/03_style_ref_base"
+      ]
+    },
+    {
+      "id": 20,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1580,
+        560
+      ],
+      "size": [
+        260,
+        58
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 27,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            28
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use",
+        "ver": "1.0.0"
+      },
+      "title": "清显存（卸载前置模型交棒SeedVR2）",
+      "color": "#332922",
+      "bgcolor": "#4d3d33"
+    },
+    {
+      "id": 21,
+      "type": "UNETLoader",
+      "pos": [
+        2020,
+        40
+      ],
+      "size": [
+        360,
+        82
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            32,
+            34
+          ],
+          "label": "模型"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "原生 SeedVR2 7B INT8 (~7.76GB)",
+      "color": "#2a2440",
+      "bgcolor": "#3a3159",
+      "widgets_values": [
+        "seedvr2_7b_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 22,
+      "type": "VAELoader",
+      "pos": [
+        2020,
+        155
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            31,
+            40
+          ],
+          "label": "VAE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "SeedVR2 专用 VAE (ema_vae_fp16)",
+      "color": "#2a2440",
+      "bgcolor": "#3a3159",
+      "widgets_values": [
+        "ema_vae_fp16.safetensors"
+      ]
+    },
+    {
+      "id": 23,
+      "type": "ImageScaleBy",
+      "pos": [
+        2020,
+        245
+      ],
+      "size": [
+        360,
+        82
+      ],
+      "flags": {},
+      "order": 25,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 28,
+          "label": "image"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            29,
+            42
+          ],
+          "label": "IMAGE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScaleBy",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "① 前置缩放倍率（默认 ×2 直出真4K）",
+      "color": "#1e3a5f",
+      "bgcolor": "#234876",
+      "widgets_values": [
+        "lanczos",
+        2.0
+      ]
+    },
+    {
+      "id": 24,
+      "type": "SeedVR2Preprocess",
+      "pos": [
+        2020,
+        360
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 26,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "resized_images",
+          "type": "IMAGE",
+          "link": 29,
+          "label": "resized_images"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            30
+          ],
+          "label": "images"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2Preprocess",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "② 原生 SeedVR2 预处理 (自动16对齐)",
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 25,
+      "type": "VAEEncodeTiled",
+      "pos": [
+        2020,
+        450
+      ],
+      "size": [
+        360,
+        150
+      ],
+      "flags": {},
+      "order": 27,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pixels",
+          "type": "IMAGE",
+          "link": 30,
+          "label": "pixels"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 31,
+          "label": "vae"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            33,
+            37
+          ],
+          "label": "LATENT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEEncodeTiled",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "③ 分块编码 (tile=512 / overlap=64)",
+      "color": "#233",
+      "bgcolor": "#355",
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 26,
+      "type": "SeedVR2Conditioning",
+      "pos": [
+        2020,
+        635
+      ],
+      "size": [
+        360,
+        78
+      ],
+      "flags": {},
+      "order": 28,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 32,
+          "label": "model"
+        },
+        {
+          "name": "vae_conditioning",
+          "type": "LATENT",
+          "link": 33,
+          "label": "vae_conditioning"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            35
+          ],
+          "label": "positive"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "links": [
+            36
+          ],
+          "label": "negative"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2Conditioning",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "④ 原生 SeedVR2 条件生成",
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 27,
+      "type": "KSampler",
+      "pos": [
+        2440,
+        40
+      ],
+      "size": [
+        310,
+        270
+      ],
+      "flags": {},
+      "order": 29,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 34,
+          "label": "model"
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 35,
+          "label": "positive"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 36,
+          "label": "negative"
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 37,
+          "label": "latent_image"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            38
+          ],
+          "label": "LATENT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⑤ SeedVR2 单步真4K重采样 (1步约32s)",
+      "color": "#2a2440",
+      "bgcolor": "#3a3159",
+      "widgets_values": [
+        20261126,
+        "fixed",
+        1,
+        1.0,
+        "euler",
+        "simple",
+        1.0
+      ]
+    },
+    {
+      "id": 28,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        2440,
+        345
+      ],
+      "size": [
+        260,
+        58
+      ],
+      "flags": {},
+      "order": 30,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 38,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            39
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use",
+        "ver": "1.0.0"
+      },
+      "title": "清显存（卸载SeedVR2主模型）",
+      "color": "#332922",
+      "bgcolor": "#4d3d33"
+    },
+    {
+      "id": 29,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        2440,
+        435
+      ],
+      "size": [
+        310,
+        150
+      ],
+      "flags": {},
+      "order": 31,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 39,
+          "label": "samples"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 40,
+          "label": "vae"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            41
+          ],
+          "label": "IMAGE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⑥ 分块解码真4K (tile=512 / overlap=64)",
+      "color": "#233",
+      "bgcolor": "#355",
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 30,
+      "type": "SeedVR2PostProcessing",
+      "pos": [
+        2440,
+        620
+      ],
+      "size": [
+        310,
+        92
+      ],
+      "flags": {},
+      "order": 32,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 41,
+          "label": "images"
+        },
+        {
+          "name": "original_resized_images",
+          "type": "IMAGE",
+          "link": 42,
+          "label": "original_resized_images"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            43
+          ],
+          "label": "images"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2PostProcessing",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⑦ 原生色彩校正 (CIELAB 防偏色)",
+      "color": "#233",
+      "bgcolor": "#355",
+      "widgets_values": [
+        "lab"
+      ]
+    },
+    {
+      "id": 31,
+      "type": "SaveImage",
+      "pos": [
+        2810,
+        40
+      ],
+      "size": [
+        420,
+        420
+      ],
+      "flags": {},
+      "order": 33,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 43,
+          "label": "images"
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⑧ 保存真 4K 终稿 (原生 SeedVR2 INT8)",
+      "color": "#1f3a2e",
+      "bgcolor": "#264d3b",
+      "widgets_values": [
+        "Krea2_Ep10/03_style_ref_seedvr2_4k"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "MODEL"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "MODEL"
+    ],
+    [
+      4,
+      5,
+      0,
+      8,
+      0,
+      "CLIP"
+    ],
+    [
+      5,
+      6,
+      0,
+      8,
+      1,
+      "VAE"
+    ],
+    [
+      6,
+      7,
+      0,
+      8,
+      2,
+      "IMAGE"
+    ],
+    [
+      7,
+      8,
+      0,
+      9,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      10,
+      0,
+      4,
+      1,
+      "INT"
+    ],
+    [
+      9,
+      10,
+      1,
+      4,
+      2,
+      "INT"
+    ],
+    [
+      10,
+      10,
+      0,
+      16,
+      0,
+      "INT"
+    ],
+    [
+      11,
+      10,
+      1,
+      16,
+      1,
+      "INT"
+    ],
+    [
+      12,
+      9,
+      0,
+      32,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      13,
+      9,
+      0,
+      11,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      14,
+      4,
+      0,
+      12,
+      0,
+      "MODEL"
+    ],
+    [
+      15,
+      11,
+      0,
+      12,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      16,
+      32,
+      0,
+      12,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      17,
+      4,
+      0,
+      14,
+      0,
+      "MODEL"
+    ],
+    [
+      18,
+      15,
+      0,
+      17,
+      0,
+      "NOISE"
+    ],
+    [
+      19,
+      12,
+      0,
+      17,
+      1,
+      "GUIDER"
+    ],
+    [
+      20,
+      13,
+      0,
+      17,
+      2,
+      "SAMPLER"
+    ],
+    [
+      21,
+      14,
+      0,
+      17,
+      3,
+      "SIGMAS"
+    ],
+    [
+      22,
+      16,
+      0,
+      17,
+      4,
+      "LATENT"
+    ],
+    [
+      23,
+      17,
+      0,
+      18,
+      0,
+      "LATENT"
+    ],
+    [
+      24,
+      18,
+      0,
+      19,
+      0,
+      "LATENT"
+    ],
+    [
+      25,
+      6,
+      0,
+      19,
+      1,
+      "VAE"
+    ],
+    [
+      26,
+      19,
+      0,
+      33,
+      0,
+      "IMAGE"
+    ],
+    [
+      27,
+      19,
+      0,
+      20,
+      0,
+      "IMAGE"
+    ],
+    [
+      28,
+      20,
+      0,
+      23,
+      0,
+      "IMAGE"
+    ],
+    [
+      29,
+      23,
+      0,
+      24,
+      0,
+      "IMAGE"
+    ],
+    [
+      30,
+      24,
+      0,
+      25,
+      0,
+      "IMAGE"
+    ],
+    [
+      31,
+      22,
+      0,
+      25,
+      1,
+      "VAE"
+    ],
+    [
+      32,
+      21,
+      0,
+      26,
+      0,
+      "MODEL"
+    ],
+    [
+      33,
+      25,
+      0,
+      26,
+      1,
+      "LATENT"
+    ],
+    [
+      34,
+      21,
+      0,
+      27,
+      0,
+      "MODEL"
+    ],
+    [
+      35,
+      26,
+      0,
+      27,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      36,
+      26,
+      1,
+      27,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      37,
+      25,
+      0,
+      27,
+      3,
+      "LATENT"
+    ],
+    [
+      38,
+      27,
+      0,
+      28,
+      0,
+      "LATENT"
+    ],
+    [
+      39,
+      28,
+      0,
+      29,
+      0,
+      "LATENT"
+    ],
+    [
+      40,
+      22,
+      0,
+      29,
+      1,
+      "VAE"
+    ],
+    [
+      41,
+      29,
+      0,
+      30,
+      0,
+      "IMAGE"
+    ],
+    [
+      42,
+      23,
+      0,
+      30,
+      1,
+      "IMAGE"
+    ],
+    [
+      43,
+      30,
+      0,
+      31,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "01 / Krea 2 模型与官方吸画风LoRA",
+      "bounding": [
+        20,
+        0,
+        400,
+        730
+      ],
+      "color": "#2b4d59",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "02 / 参考图与提示词",
+      "bounding": [
+        430,
+        0,
+        460,
+        730
+      ],
+      "color": "#2f5941",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "03 / 吸画风8步采样与一采输出",
+      "bounding": [
+        900,
+        0,
+        1050,
+        730
+      ],
+      "color": "#2e466e",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "04 / ComfyUI 原生 SeedVR2 7B INT8 真4K超分",
+      "bounding": [
+        2000,
+        0,
+        1250,
+        740
+      ],
+      "color": "#4b3869",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.5,
+      "offset": [
+        40,
+        270
+      ]
+    }
+  },
+  "version": 0.4
+}

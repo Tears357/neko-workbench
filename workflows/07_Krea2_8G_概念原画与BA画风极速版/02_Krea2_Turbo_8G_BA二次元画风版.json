@@ -1,0 +1,821 @@
+{
+  "id": "f04b3684-44da-4209-8927-54f60ac3d920",
+  "revision": 0,
+  "last_node_id": 50,
+  "last_link_id": 16,
+  "nodes": [
+    {
+      "id": 50,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        -260
+      ],
+      "size": [
+        1380,
+        210
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "title": "📌 第7期·02｜Krea 2 Turbo + BA 二次元画风 LoRA 专版（纯立绘 0.80 / 废土提亮 0.35）",
+      "color": "#1b4669",
+      "bgcolor": "#1e3a52",
+      "widgets_values": [
+        "## 🌸 功能定位与 LoRA 双档权重玩法\n- **核心功能**：在 Krea 2 Turbo INT8 基础上挂载免费开源二次元画风 LoRA `BArtstyle-KREA2-V2-1024.safetensors`（亦可在节点 5 自由更换其他 Krea 2 底座画风 LoRA）。\n- **双档黄金权重**：① **纯正清透二次元立绘（默认）**：权重 `0.75 ~ 0.85` + 竖版 `768×1344` + 触发词 `azure youth anime style`；② **废土/暗调场景提亮中和**：权重调至 `0.30 ~ 0.45` + 横版 `1344×768`，保留宏大光影并让边缘更干净。\n- **建议配置**：NVIDIA **8GB 显存及以上** + **16GB/32GB 内存**，ComfyUI ≥ 0.42.3，仅需 `ComfyUI-Easy-Use`（单张约 48 秒，峰值 ≤ 7.0 GB）。\n- **所需模型**：Krea 2 三件套 + `ComfyUI/models/loras/BArtstyle-KREA2-V2-1024.safetensors`（~895 MB，遵循《蔚蓝档案》二创规范仅限个人学习与非商用）。"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        60,
+        40
+      ],
+      "size": [
+        350,
+        82
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "title": "1. Krea 2 Turbo 底模 (INT8)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "krea2_turbo_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "ModelAttentionBackend",
+      "pos": [
+        60,
+        150
+      ],
+      "size": [
+        350,
+        62
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            2,
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelAttentionBackend"
+      },
+      "title": "2. 注意力加速 (Comfy Kitchen INT8)",
+      "color": "#1e3a52",
+      "bgcolor": "#2a4b63",
+      "widgets_values": [
+        "comfy kitchen attention"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        60,
+        240
+      ],
+      "size": [
+        350,
+        86
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "title": "3. 二次元画风 LoRA (立绘0.80 / 提亮0.35)",
+      "color": "#1e564a",
+      "bgcolor": "#286e5f",
+      "widgets_values": [
+        "BArtstyle-KREA2-V2-1024.safetensors",
+        0.8
+      ]
+    },
+    {
+      "id": 3,
+      "type": "CLIPLoader",
+      "pos": [
+        60,
+        355
+      ],
+      "size": [
+        350,
+        102
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "title": "4. Qwen3-VL-4B 文本编码器 (krea2)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "qwen3vl_4b_fp8_scaled.safetensors",
+        "krea2",
+        "default"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "VAELoader",
+      "pos": [
+        60,
+        480
+      ],
+      "size": [
+        350,
+        58
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "title": "5. Qwen Image VAE",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "qwen_image_vae.safetensors"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "PrimitiveBoolean",
+      "pos": [
+        480,
+        40
+      ],
+      "size": [
+        430,
+        62
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveBoolean"
+      },
+      "title": "🎨 LoRA 总开关：开=启用画风 | 关=纯底模",
+      "color": "#1e564a",
+      "bgcolor": "#286e5f",
+      "widgets_values": [
+        true
+      ]
+    },
+    {
+      "id": 11,
+      "type": "ComfySwitchNode",
+      "pos": [
+        480,
+        125
+      ],
+      "size": [
+        210,
+        78
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "*",
+          "link": 3
+        },
+        {
+          "name": "on_true",
+          "type": "*",
+          "link": 4
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "link": 5,
+          "widget": {
+            "name": "switch"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      },
+      "title": "路由：模型分支切换",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        false
+      ]
+    },
+    {
+      "id": 12,
+      "type": "CLIPTextEncode",
+      "pos": [
+        480,
+        225
+      ],
+      "size": [
+        430,
+        200
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            7,
+            8
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "title": "✨ 正向提示词（保留触发词 azure youth anime style）",
+      "color": "#1e463a",
+      "bgcolor": "#295c4d",
+      "widgets_values": [
+        "azure youth anime style, vibrant sunlit rooftop of a modern seaside academy, a cheerful silver-white haired anime girl with bright blue halo above her head and sapphire eyes, wearing a crisp white and navy blue sailor uniform with pleated skirt and fluttering ribbon, holding a tablet while smiling brightly toward the viewer, dazzling clear blue sky with towering white cumulus clouds, crisp cel shading, luminous highlights, clean anime lineart, masterpiece, ultra-detailed."
+      ]
+    },
+    {
+      "id": 13,
+      "type": "EmptyLatentImage",
+      "pos": [
+        480,
+        450
+      ],
+      "size": [
+        430,
+        86
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptyLatentImage"
+      },
+      "title": "📐 画幅尺寸（竖版立绘 768×1344 / 横版 1344×768）",
+      "color": "#1e463a",
+      "bgcolor": "#295c4d",
+      "widgets_values": [
+        768,
+        1344,
+        1
+      ]
+    },
+    {
+      "id": 20,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        980,
+        40
+      ],
+      "size": [
+        260,
+        52
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "title": "空负向条件 (Turbo CFG=1.0)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 21,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        980,
+        115
+      ],
+      "size": [
+        260,
+        52
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "title": "🧹 清理1：编码后释放 4.9GB 编码器",
+      "color": "#2d3b2d",
+      "bgcolor": "#3d523d"
+    },
+    {
+      "id": 22,
+      "type": "KSampler",
+      "pos": [
+        980,
+        190
+      ],
+      "size": [
+        430,
+        250
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 9
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 10
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 11
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "title": "🎲 Krea 2 Turbo 采样器 (8步 / CFG 1.0)",
+      "color": "#2d2642",
+      "bgcolor": "#3f365c",
+      "widgets_values": [
+        20261125,
+        "randomize",
+        8,
+        1.0,
+        "euler",
+        "simple",
+        1.0
+      ]
+    },
+    {
+      "id": 23,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        980,
+        465
+      ],
+      "size": [
+        220,
+        52
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "title": "🧹 清理2：采样后释放 12.6GB 底模",
+      "color": "#2d3b2d",
+      "bgcolor": "#3d523d"
+    },
+    {
+      "id": 24,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        1220,
+        465
+      ],
+      "size": [
+        200,
+        110
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 14
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            16
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled"
+      },
+      "title": "🧩 分块 VAE 解码 (Qwen VAE)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 25,
+      "type": "SaveImage",
+      "pos": [
+        1460,
+        -20
+      ],
+      "size": [
+        480,
+        560
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 16
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "title": "🖼️ 二次元立绘成品输出",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "Krea2_Ep07/ba_anime_1k"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      5,
+      0,
+      "MODEL"
+    ],
+    [
+      3,
+      2,
+      0,
+      11,
+      0,
+      "*"
+    ],
+    [
+      4,
+      5,
+      0,
+      11,
+      1,
+      "*"
+    ],
+    [
+      5,
+      10,
+      0,
+      11,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      6,
+      3,
+      0,
+      12,
+      0,
+      "CLIP"
+    ],
+    [
+      7,
+      12,
+      0,
+      20,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      12,
+      0,
+      21,
+      0,
+      "*"
+    ],
+    [
+      9,
+      11,
+      0,
+      22,
+      0,
+      "MODEL"
+    ],
+    [
+      10,
+      21,
+      0,
+      22,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      11,
+      20,
+      0,
+      22,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      12,
+      13,
+      0,
+      22,
+      3,
+      "LATENT"
+    ],
+    [
+      13,
+      22,
+      0,
+      23,
+      0,
+      "*"
+    ],
+    [
+      14,
+      23,
+      0,
+      24,
+      0,
+      "LATENT"
+    ],
+    [
+      15,
+      4,
+      0,
+      24,
+      1,
+      "VAE"
+    ],
+    [
+      16,
+      24,
+      0,
+      25,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "一、模型加载与画风 LoRA 区",
+      "bounding": [
+        40,
+        -20,
+        390,
+        560
+      ],
+      "color": "#263c4d",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "二、亮色输入控制区（日常仅需改这里）",
+      "bounding": [
+        460,
+        -20,
+        470,
+        560
+      ],
+      "color": "#1f4d43",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "三、8步采样与显存护航输出区",
+      "bounding": [
+        960,
+        -20,
+        470,
+        560
+      ],
+      "color": "#3c2e54",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.72,
+      "offset": [
+        100,
+        260
+      ]
+    }
+  },
+  "version": 0.4
+}

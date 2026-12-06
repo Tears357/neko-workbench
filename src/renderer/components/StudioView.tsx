@@ -257,6 +257,7 @@ export const StudioView: React.FC<Props> = ({
   >({});
   const [poseCapturedPreview, setPoseCapturedPreview] = useState<Record<string, string>>({});
   const [depChecks, setDepChecks] = useState<WorkflowDepCheckItem[]>([]);
+  const [bypassModelLock, setBypassModelLock] = useState(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showNegative, setShowNegative] = useState(false);
@@ -502,6 +503,10 @@ export const StudioView: React.FC<Props> = ({
       active = false;
     };
   }, [allPresets.length]);
+
+  useEffect(() => {
+    setBypassModelLock(false);
+  }, [rawWorkflow]);
 
   useEffect(() => {
     const connected = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
@@ -1251,7 +1256,11 @@ export const StudioView: React.FC<Props> = ({
     missingCustomNodes.length > 0 &&
     (Boolean(nodeCheck?.connected) || missingCustomNodes.some((n) => n.isK2Editorial));
   const hasMissingK2 = missingCustomNodes.some((n) => n.isK2Editorial);
-  const canStartQueue = Boolean(rawWorkflow) && isComfyConnected && !hasMissingModels && !hasMissingNodes;
+  const canStartQueue =
+    Boolean(rawWorkflow) &&
+    isComfyConnected &&
+    (!hasMissingModels || bypassModelLock) &&
+    !hasMissingNodes;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1866,7 +1875,9 @@ export const StudioView: React.FC<Props> = ({
               <div className="missing-models-head">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                   <AlertTriangle size={14} />
-                  缺少 {missingDeps.length} 个必需模型，已锁定出图
+                  {bypassModelLock
+                    ? `检测到 ${missingDeps.length} 个未匹配模型（已手动解锁出图）`
+                    : `缺少 ${missingDeps.length} 个必需模型，已锁定出图`}
                 </span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <button
@@ -1887,6 +1898,24 @@ export const StudioView: React.FC<Props> = ({
                   </button>
                   <button type="button" className="btn btn-sm" onClick={onGoToModels}>
                     模型库
+                  </button>
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={onOpenSettings}
+                      title="配置共享模型目录或 extra_model_paths.yaml 外部多盘路径"
+                    >
+                      <FolderOpen size={11} /> 模型目录
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setBypassModelLock((v) => !v)}
+                    title="若模型已通过自定义 YAML / 软链接挂载但未被静态扫描识别，可手动解锁直接提交给 ComfyUI"
+                  >
+                    {bypassModelLock ? '恢复缺模型锁定' : '忽略锁定继续'}
                   </button>
                 </div>
               </div>
@@ -3622,15 +3651,15 @@ export const StudioView: React.FC<Props> = ({
               disabled={!canStartQueue}
               onClick={() => void handleQueue()}
               title={
-                hasMissingModels
-                  ? `缺少 ${missingDeps.length} 个必需模型，请先补齐或刷新模型库`
+                hasMissingModels && !bypassModelLock
+                  ? `缺少 ${missingDeps.length} 个必需模型，请先补齐、配置目录或点击忽略锁定`
                   : hasMissingNodes
                     ? `缺少 ${missingCustomNodes.length} 个自定义节点，请先安装或刷新节点状态`
                     : undefined
               }
             >
               <Play size={16} />{' '}
-              {hasMissingModels
+              {hasMissingModels && !bypassModelLock
                 ? `缺少 ${missingDeps.length} 个模型 · 无法启用出图`
                 : hasMissingNodes
                   ? `缺少 ${missingCustomNodes.length} 个节点 · 无法启用出图`

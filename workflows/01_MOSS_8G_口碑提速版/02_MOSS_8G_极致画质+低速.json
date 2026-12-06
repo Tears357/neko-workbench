@@ -1,0 +1,1186 @@
+{
+  "id": "54331b6f-9968-432f-8728-05cf1d28205f",
+  "revision": 0,
+  "last_node_id": 50,
+  "last_link_id": 17,
+  "nodes": [
+    {
+      "id": 50,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        -240
+      ],
+      "size": [
+        1120,
+        190
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "title": "📌 MOSS-Image 8G 极致画质+低速版（免加速LoRA / 原生细节拉满）",
+      "widgets_values": [
+        "## 🎨 功能定位与适用说明\n- **核心功能**：不挂载任何加速 LoRA，完整保留原生 40 步精细光影与材质肌理，并结合 Spectrum 特征预测将原本约 3 分钟的 2K 高步数耗时压缩至约 1.5 分钟。\n- **建议配置**：NVIDIA **8GB 显存及以上** + **16GB 内存及以上**（推荐 32GB 内存），ComfyUI ≥ 0.42.0。\n- **必备插件**：`ComfyUI-Easy-Use` 与 `ComfyUI-Spectrum-MOSS`（请将网盘 `03_算子与启动加速工具包\\ComfyUI-Spectrum-MOSS` 复制到 `ComfyUI/custom_nodes/` 并重启，否则下方紫色节点会显示红框）。\n- **适合人群**：不介意等待 1~2 分钟、追求无加速 LoRA 损耗极致细节的精修创作者。"
+      ],
+      "color": "#3b2c66",
+      "bgcolor": "#2a1f4a"
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        60,
+        40
+      ],
+      "size": [
+        330,
+        82
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ],
+          "label": "模型"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "1. MOSS DiT 主模型 (INT8 ConvRot ~5.0GB)",
+      "widgets_values": [
+        "moss_image_sft_int8_convrot.safetensors",
+        "default"
+      ],
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 3,
+      "type": "CLIPLoader",
+      "pos": [
+        60,
+        170
+      ],
+      "size": [
+        330,
+        106
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            5,
+            6
+          ],
+          "label": "CLIP"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "2. Qwen3.5-9B 文本编码器 (W4A8 ~6.8GB)",
+      "widgets_values": [
+        "qwen3.5_9b_w4a8_gptq.safetensors",
+        "moss_image",
+        "default"
+      ],
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 4,
+      "type": "VAELoader",
+      "pos": [
+        60,
+        325
+      ],
+      "size": [
+        330,
+        58
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            15
+          ],
+          "label": "VAE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "3. FLUX.2 VAE (~0.3GB)",
+      "widgets_values": [
+        "flux2-vae.safetensors"
+      ],
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 7,
+      "type": "SpectrumMOSSImageAdaptive",
+      "pos": [
+        60,
+        430
+      ],
+      "size": [
+        330,
+        290
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 3,
+          "label": "model"
+        },
+        {
+          "name": "warmup_steps",
+          "type": "INT",
+          "link": null,
+          "label": "warmup_steps",
+          "widget": {
+            "name": "warmup_steps"
+          }
+        },
+        {
+          "name": "detail_guard_steps",
+          "type": "INT",
+          "link": null,
+          "label": "detail_guard_steps",
+          "widget": {
+            "name": "detail_guard_steps"
+          }
+        },
+        {
+          "name": "tail_actual_steps",
+          "type": "INT",
+          "link": null,
+          "label": "tail_actual_steps",
+          "widget": {
+            "name": "tail_actual_steps"
+          }
+        },
+        {
+          "name": "post_guard_horizon_cap",
+          "type": "INT",
+          "link": null,
+          "label": "post_guard_horizon_cap",
+          "widget": {
+            "name": "post_guard_horizon_cap"
+          }
+        },
+        {
+          "name": "window_size",
+          "type": "FLOAT",
+          "link": null,
+          "label": "window_size",
+          "widget": {
+            "name": "window_size"
+          }
+        },
+        {
+          "name": "flex_window",
+          "type": "FLOAT",
+          "link": null,
+          "label": "flex_window",
+          "widget": {
+            "name": "flex_window"
+          }
+        },
+        {
+          "name": "cache_device",
+          "type": "COMBO",
+          "link": null,
+          "label": "cache_device",
+          "widget": {
+            "name": "cache_device"
+          }
+        },
+        {
+          "name": "error_tolerance",
+          "type": "FLOAT",
+          "link": null,
+          "label": "error_tolerance",
+          "widget": {
+            "name": "error_tolerance"
+          }
+        },
+        {
+          "name": "debug",
+          "type": "BOOLEAN",
+          "link": null,
+          "label": "debug",
+          "widget": {
+            "name": "debug"
+          }
+        },
+        {
+          "name": "warn_unverified_sampler",
+          "type": "BOOLEAN",
+          "link": null,
+          "label": "warn_unverified_sampler",
+          "widget": {
+            "name": "warn_unverified_sampler"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": [
+            4
+          ],
+          "label": "model"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SpectrumMOSSImageAdaptive"
+      },
+      "title": "⚡ Spectrum MOSS-Image (Adaptive)",
+      "widgets_values": [
+        8,
+        8,
+        1,
+        6,
+        2.0,
+        0.5,
+        "offload_device",
+        1.0,
+        false,
+        true
+      ],
+      "color": "#4a2c6b",
+      "bgcolor": "#382052"
+    },
+    {
+      "id": 11,
+      "type": "CLIPTextEncode",
+      "pos": [
+        460,
+        40
+      ],
+      "size": [
+        460,
+        310
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 5,
+          "label": "CLIP"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            7
+          ],
+          "label": "正向条件"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "✨ 正向提示词（高画质精细光影模式）",
+      "widgets_values": [
+        "电影级实景光影特写摄影，微雨后的东京涉谷高空观景露台，一位身穿深青色机能风透明雨衣与白色高领针织衫的亚洲年轻女孩侧身站在玻璃护栏旁，发丝被夜风轻拂，手持一杯冒着微弱热气的咖啡，回眸微笑望向镜头。柔和的青蓝色霓虹冷光与远处温暖的琥珀色城市灯火在湿润玻璃与雨衣表面交织出细腻的焦外光斑，肌肤自然通透带有细腻次表面散射质感，85mm f/1.4 浅景深光学镜头，胶片颗粒微质感，构图极具电影叙事感与留白美学，8K超清细节。"
+      ],
+      "color": "#1a402a",
+      "bgcolor": "#235437"
+    },
+    {
+      "id": 12,
+      "type": "CLIPTextEncode",
+      "pos": [
+        460,
+        390
+      ],
+      "size": [
+        460,
+        140
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 6,
+          "label": "CLIP"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            8
+          ],
+          "label": "负向条件"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🚫 负向提示词",
+      "widgets_values": [
+        "blurry, lowres, deformed hands, extra fingers, bad anatomy, watermark, garbled text, overexposed, greasy skin, plastic texture, 模糊，扭曲肢体，多余手指，水印，乱码文字，油腻画面"
+      ],
+      "color": "#6b2b2b",
+      "bgcolor": "#522020"
+    },
+    {
+      "id": 13,
+      "type": "ResolutionSelector",
+      "pos": [
+        460,
+        570
+      ],
+      "size": [
+        460,
+        150
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "aspect_ratio",
+          "type": "COMBO",
+          "link": null,
+          "label": "宽高比",
+          "widget": {
+            "name": "aspect_ratio"
+          }
+        },
+        {
+          "name": "megapixels",
+          "type": "FLOAT",
+          "link": null,
+          "label": "百万像素",
+          "widget": {
+            "name": "megapixels"
+          }
+        },
+        {
+          "name": "multiple",
+          "type": "INT",
+          "link": null,
+          "label": "倍数",
+          "widget": {
+            "name": "multiple"
+          }
+        },
+        {
+          "name": "preview",
+          "type": "RESOLUTION_PREVIEW",
+          "link": null,
+          "label": "预览",
+          "widget": {
+            "name": "preview"
+          },
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "links": [
+            10
+          ],
+          "label": "宽"
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": [
+            11
+          ],
+          "label": "高"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ResolutionSelector",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "📐 画幅与像素设定（2.0 MP ≈ 2K 大图）",
+      "widgets_values": [
+        "9:16 (Portrait Widescreen)",
+        2.0,
+        16
+      ],
+      "color": "#16354d",
+      "bgcolor": "#224f73"
+    },
+    {
+      "id": 2,
+      "type": "ModelAttentionBackend",
+      "pos": [
+        980,
+        60
+      ],
+      "size": [
+        240,
+        58
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1,
+          "label": "model"
+        },
+        {
+          "name": "attention",
+          "type": "COMBO",
+          "link": null,
+          "label": "attention",
+          "widget": {
+            "name": "attention"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": [
+            2
+          ],
+          "label": "model"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelAttentionBackend",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "注意力后端 (Comfy Kitchen)",
+      "widgets_values": [
+        "comfy kitchen attention"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "SkipLayerGuidanceDiTSimple",
+      "pos": [
+        980,
+        125
+      ],
+      "size": [
+        240,
+        130
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 2,
+          "label": "model"
+        },
+        {
+          "name": "double_layers",
+          "type": "STRING",
+          "link": null,
+          "label": "double_layers",
+          "widget": {
+            "name": "double_layers"
+          }
+        },
+        {
+          "name": "single_layers",
+          "type": "STRING",
+          "link": null,
+          "label": "single_layers",
+          "widget": {
+            "name": "single_layers"
+          }
+        },
+        {
+          "name": "start_percent",
+          "type": "FLOAT",
+          "link": null,
+          "label": "start_percent",
+          "widget": {
+            "name": "start_percent"
+          }
+        },
+        {
+          "name": "end_percent",
+          "type": "FLOAT",
+          "link": null,
+          "label": "end_percent",
+          "widget": {
+            "name": "end_percent"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            3
+          ],
+          "label": "MODEL"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SkipLayerGuidanceDiTSimple",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "SLG 跳层引导 (layer 22)",
+      "widgets_values": [
+        "",
+        "22",
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "id": 14,
+      "type": "EmptyFlux2LatentImage",
+      "pos": [
+        980,
+        190
+      ],
+      "size": [
+        240,
+        106
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 10,
+          "label": "width",
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 11,
+          "label": "height",
+          "widget": {
+            "name": "height"
+          }
+        },
+        {
+          "name": "batch_size",
+          "type": "INT",
+          "link": null,
+          "label": "batch_size",
+          "widget": {
+            "name": "batch_size"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            12
+          ],
+          "label": "LATENT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptyFlux2LatentImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "空潜空间",
+      "widgets_values": [
+        1056,
+        1888,
+        1
+      ]
+    },
+    {
+      "id": 30,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        980,
+        260
+      ],
+      "size": [
+        240,
+        30
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 8,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            9
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use"
+      },
+      "title": "🧹 阶段1清理：释放文本编码器",
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 40,
+      "type": "KSampler",
+      "pos": [
+        1270,
+        40
+      ],
+      "size": [
+        290,
+        310
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 4,
+          "label": "模型"
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 7,
+          "label": "正面条件"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 9,
+          "label": "负面条件"
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 12,
+          "label": "Latent"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            13
+          ],
+          "label": "Latent"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🎲 K采样器 (推荐 euler / 40~50步)",
+      "widgets_values": [
+        20261123,
+        "randomize",
+        40,
+        3.0,
+        "euler",
+        "sgm_uniform",
+        1.0
+      ],
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 31,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1270,
+        395
+      ],
+      "size": [
+        290,
+        30
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 13,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            14
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use"
+      },
+      "title": "🧹 阶段2清理：释放主模型",
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 41,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        1270,
+        455
+      ],
+      "size": [
+        290,
+        150
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 14,
+          "label": "Latent"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 15,
+          "label": "VAE"
+        },
+        {
+          "name": "tile_size",
+          "type": "INT",
+          "link": null,
+          "label": "分块尺寸",
+          "widget": {
+            "name": "tile_size"
+          }
+        },
+        {
+          "name": "overlap",
+          "type": "INT",
+          "link": null,
+          "label": "重叠像素",
+          "widget": {
+            "name": "overlap"
+          }
+        },
+        {
+          "name": "temporal_size",
+          "type": "INT",
+          "link": null,
+          "label": "时序尺寸",
+          "widget": {
+            "name": "temporal_size"
+          }
+        },
+        {
+          "name": "temporal_overlap",
+          "type": "INT",
+          "link": null,
+          "label": "时序重叠",
+          "widget": {
+            "name": "temporal_overlap"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            16
+          ],
+          "label": "图像"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🧩 分块 VAE 解码 (tile=512)",
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ],
+      "color": "#322",
+      "bgcolor": "#533"
+    },
+    {
+      "id": 32,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1270,
+        645
+      ],
+      "size": [
+        290,
+        30
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 16,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            17
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use"
+      },
+      "title": "🧹 阶段3清理：出图后清显存",
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 42,
+      "type": "SaveImage",
+      "pos": [
+        1610,
+        40
+      ],
+      "size": [
+        460,
+        700
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 17,
+          "label": "图像"
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🖼️ 成品预览与保存",
+      "widgets_values": [
+        "MOSS_8G_Spectrum/moss_spec"
+      ],
+      "color": "#232",
+      "bgcolor": "#353"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      6,
+      0,
+      "MODEL"
+    ],
+    [
+      3,
+      6,
+      0,
+      7,
+      0,
+      "MODEL"
+    ],
+    [
+      4,
+      7,
+      0,
+      40,
+      0,
+      "MODEL"
+    ],
+    [
+      5,
+      3,
+      0,
+      11,
+      0,
+      "CLIP"
+    ],
+    [
+      6,
+      3,
+      0,
+      12,
+      0,
+      "CLIP"
+    ],
+    [
+      7,
+      11,
+      0,
+      40,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      12,
+      0,
+      30,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      9,
+      30,
+      0,
+      40,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      10,
+      13,
+      0,
+      14,
+      0,
+      "INT"
+    ],
+    [
+      11,
+      13,
+      1,
+      14,
+      1,
+      "INT"
+    ],
+    [
+      12,
+      14,
+      0,
+      40,
+      3,
+      "LATENT"
+    ],
+    [
+      13,
+      40,
+      0,
+      31,
+      0,
+      "LATENT"
+    ],
+    [
+      14,
+      31,
+      0,
+      41,
+      0,
+      "LATENT"
+    ],
+    [
+      15,
+      4,
+      0,
+      41,
+      1,
+      "VAE"
+    ],
+    [
+      16,
+      41,
+      0,
+      32,
+      0,
+      "IMAGE"
+    ],
+    [
+      17,
+      32,
+      0,
+      42,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "📦 模型与 Spectrum 加速区",
+      "bounding": [
+        40,
+        -15,
+        370,
+        760
+      ],
+      "color": "#5a3d7a",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "✨ 亮色输入区",
+      "bounding": [
+        440,
+        -15,
+        500,
+        760
+      ],
+      "color": "#2e7d52",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "⚙️ 折叠显存管理区（无需展开）",
+      "bounding": [
+        960,
+        -15,
+        275,
+        340
+      ],
+      "color": "#5a4a6a",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "🎬 采样 / 分块解码 / 成品输出",
+      "bounding": [
+        1250,
+        -15,
+        840,
+        780
+      ],
+      "color": "#3f789e",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.62,
+      "offset": [
+        40,
+        290
+      ]
+    },
+    "frontendVersion": "1.55.18"
+  },
+  "version": 0.4
+}

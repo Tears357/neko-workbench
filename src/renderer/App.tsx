@@ -141,6 +141,7 @@ export default function App() {
   const updateCheckedRef = useRef(false);
   const [appUpdateBanner, setAppUpdateBanner] = useState<AppUpdateInfo | null>(null);
   const [studioIsGenerating, setStudioIsGenerating] = useState(false);
+  const [mascotPoppedOut, setMascotPoppedOut] = useState(false);
   const [mcpInfo, setMcpInfo] = useState<McpServerInfo | null>(null);
   const [pendingRecipe, setPendingRecipe] = useState<LoraRecipe | null>(null);
   const [pendingPromptPatch, setPendingPromptPatch] = useState<{
@@ -268,6 +269,10 @@ export default function App() {
       }
     });
 
+    const offMascot = window.workbench.onMascotPopoutChanged((poppedOut) => {
+      setMascotPoppedOut(poppedOut);
+    });
+
     return () => {
       offStatus();
       offSysTheme();
@@ -275,6 +280,7 @@ export default function App() {
       offLog();
       offGen();
       offMcpUi();
+      offMascot();
     };
   }, [notify]);
 
@@ -465,7 +471,7 @@ export default function App() {
             {addon?.loaded ? (
               <span className="pill pill-violet">扩展包 · {addon.presets.length} 预设</span>
             ) : (
-              <span className="pill pill-cyan">v1.0 · 全功能</span>
+              <span className="pill pill-cyan">v1.0.1 · 全功能</span>
             )}
             {mcpInfo?.running && (
               <button
@@ -509,6 +515,8 @@ export default function App() {
             </span>
           </div>
 
+          <div className="topbar-divider" aria-hidden="true" />
+
           <div className="telemetry-strip">
             <div className="telemetry-pill">
               <div className="telemetry-pill-text tabular">
@@ -549,6 +557,8 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          <div className="topbar-divider" aria-hidden="true" />
 
           <div className="topbar-controls">
             <button
@@ -891,9 +901,11 @@ export default function App() {
 
       <NekoMascot
         visible={config?.showMascot !== false}
+        poppedOut={mascotPoppedOut}
         comfyStatus={comfyStatus}
         genEvent={genEvent}
         isGenerating={studioIsGenerating}
+        onPopOut={() => void window.workbench.openMascotWindow()}
       />
 
       <Toast message={toastMsg} />

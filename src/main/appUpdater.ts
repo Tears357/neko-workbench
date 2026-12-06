@@ -52,7 +52,7 @@ export function getCurrentAppVersion(): string {
       // ignore parse failures
     }
   }
-  return '1.0.0';
+  return '1.0.1';
 }
 
 function parseSemverTuple(ver: string): [number, number, number] {
@@ -151,8 +151,131 @@ function isAllowedGitHubAssetUrl(rawUrl: string): boolean {
   }
 }
 
+function extractTagFromReleaseUrl(urlStr: string): string {
+  const m = /\/releases\/tag\/([^/?#]+)/i.exec(String(urlStr || ''));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+function parseReleaseAssetsFromExpandedHtml(html: string, repo: string): GitHubReleaseAssetRaw[] {
+  const escapedRepo = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hrefRe = new RegExp(`href=["'](/${escapedRepo}/releases/download/[^"']+)["']`, 'gi');
+  const seen = new Set<string>();
+  const assets: GitHubReleaseAssetRaw[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = hrefRe.exec(html)) !== null) {
+    const relPath = match[1];
+    const fullUrl = `https://github.com${relPath}`;
+    if (seen.has(fullUrl)) continue;
+    seen.add(fullUrl);
+    const rawName = relPath.split('/').pop() || '';
+    const name = decodeURIComponent(rawName).trim();
+    if (!name) continue;
+    assets.push({
+      name,
+      browser_download_url: fullUrl,
+      size: 0
+    });
+  }
+  return assets;
+}
+
+async function checkAppUpdateViaWeb(
+  config: ComfyConfig,
+  modelHubService: ModelHubService,
+  repo: string,
+  currentVersion: string
+): Promise<AppUpdateInfo> {
+  const defaultReleaseUrl = `https://github.com/${repo}/releases`;
+  const latestPageUrl = buildGitHubAssetUrl(config, `${defaultReleaseUrl}/latest`);
+  const webRes = await modelHubService.hubFetch(latestPageUrl, {
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NekoWorkbench/1.0.1'
+    },
+    timeoutMs: 12000
+  });
+
+  if (webRes.status === 404) {
+    return {
+      ok: true,
+      hasUpdate: false,
+      notPublishedYet: true,
+      currentVersion,
+      latestVersion: currentVersion,
+      repo,
+      releaseUrl: defaultReleaseUrl
+    };
+  }
+  if (!webRes.ok) {
+    throw new Error(`GitHub Web 查询失败 (HTTP ${webRes.status})`);
+  }
+
+  let tagRaw = extractTagFromReleaseUrl(webRes.url);
+  if (!tagRaw) {
+    const html = await webRes.text();
+    const canonicalMatch = new RegExp(`/${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/releases/tag/([^"'?#<\\s]+)`, 'i').exec(html);
+    if (canonicalMatch) {
+      tagRaw = decodeURIComponent(canonicalMatch[1]);
+    }
+  }
+
+  if (!tagRaw) {
+    return {
+      ok: true,
+      hasUpdate: false,
+      notPublishedYet: true,
+      currentVersion,
+      latestVersion: currentVersion,
+      repo,
+      releaseUrl: defaultReleaseUrl
+    };
+  }
+
+  const latestVersion = tagRaw.replace(/^[vV]/, '') || currentVersion;
+  const hasUpdate = Boolean(tagRaw && compareSemver(currentVersion, latestVersion) > 0);
+  const tagUrl = `${defaultReleaseUrl}/tag/${encodeURIComponent(tagRaw)}`;
+
+  let setupAsset: AppUpdateAsset | undefined;
+  let zipAsset: AppUpdateAsset | undefined;
+  try {
+    const assetsUrl = buildGitHubAssetUrl(
+      config,
+      `${defaultReleaseUrl}/expanded_assets/${encodeURIComponent(tagRaw)}`
+    );
+    const assetsRes = await modelHubService.hubFetch(assetsUrl, {
+      headers: {
+        Accept: 'text/html',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NekoWorkbench/1.0.1'
+      },
+      timeoutMs: 12000
+    });
+    if (assetsRes.ok) {
+      const assetsHtml = await assetsRes.text();
+      const parsedAssets = parseReleaseAssetsFromExpandedHtml(assetsHtml, repo);
+      const classified = classifyReleaseAssets(parsedAssets);
+      setupAsset = classified.setupAsset;
+      zipAsset = classified.zipAsset;
+    }
+  } catch {
+    // Non-fatal: still return version status and release page URL
+  }
+
+  return {
+    ok: true,
+    hasUpdate,
+    notPublishedYet: false,
+    currentVersion,
+    latestVersion,
+    repo,
+    releaseUrl: tagUrl,
+    releaseName: tagRaw,
+    setupAsset,
+    zipAsset
+  };
+}
+
 /**
- * Query GitHub Releases API (`releases/latest`) for workbench updates.
+ * Query GitHub Releases API (`releases/latest`) for workbench updates, with web-page fallback on API rate-limit (403).
  */
 export async function checkAppUpdate(
   config: ComfyConfig,
@@ -185,7 +308,7 @@ export async function checkAppUpdate(
       };
     }
     if (!res.ok) {
-      throw new Error(`GitHub API 请求失败 (HTTP ${res.status})`);
+      return await checkAppUpdateViaWeb(config, modelHubService, repo, currentVersion);
     }
 
     const json = (await res.json()) as GitHubReleaseRaw;
@@ -208,16 +331,26 @@ export async function checkAppUpdate(
       setupAsset,
       zipAsset
     };
-  } catch (err) {
-    return {
-      ok: false,
-      hasUpdate: false,
-      currentVersion,
-      latestVersion: currentVersion,
-      repo,
-      releaseUrl: defaultReleaseUrl,
-      error: err instanceof Error ? err.message : String(err)
-    };
+  } catch (apiErr) {
+    try {
+      return await checkAppUpdateViaWeb(config, modelHubService, repo, currentVersion);
+    } catch (webErr) {
+      const msg =
+        webErr instanceof Error
+          ? webErr.message
+          : apiErr instanceof Error
+            ? apiErr.message
+            : String(apiErr);
+      return {
+        ok: false,
+        hasUpdate: false,
+        currentVersion,
+        latestVersion: currentVersion,
+        repo,
+        releaseUrl: defaultReleaseUrl,
+        error: msg
+      };
+    }
   }
 }
 

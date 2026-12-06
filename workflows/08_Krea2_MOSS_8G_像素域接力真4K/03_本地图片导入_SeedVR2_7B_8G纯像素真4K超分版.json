@@ -1,0 +1,352 @@
+{
+  "id": "d0b6a706-5855-413d-9b5e-09283276dc0d",
+  "revision": 0,
+  "last_node_id": 50,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 50,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        -270
+      ],
+      "size": [
+        1460,
+        210
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "title": "📌 第8期·03｜SeedVR2 7B 纯像素无重绘真 4K 超分版（100% 忠实原图笔触 · 横竖方图全自动）",
+      "color": "#1b4669",
+      "bgcolor": "#1e3a52",
+      "widgets_values": [
+        "## 💎 功能定位与核心优势（与 01/02 MOSS 精修完美互补）\n- **100% 忠实原图零重绘**：采用开源 Apache 2.0 协议的 `SeedVR2 7B`，**绝不改变原图一笔构图、文字或废土厚涂铁锈笔触**，专门解决“不想把厚涂/写实照片洗成赛璐璐，只想无损拉清到真 4K”的刚需！\n- **横竖方图全自动**：只需设置 `resolution`（最短边分辨率，默认 `2160` 即真 4K，`1440` 为 2.5K 极速档），节点自动按原图比例缩放，横版竖版都不用改任何参数。\n- **8GB 显存护航配置**：已内置 `blocks_to_swap = 32` + `swap_io_components = True` + `VAE Tiled 1024`，8GB 显存稳跑真 4K（峰值约 7.6 GB，4K 单张约 6 ~ 8 分钟；调至 `1440` 约 2 分钟）。\n- **模型放置铁律**：SeedVR2 两个模型必须放在专属目录 `ComfyUI/models/SEEDVR2/` 下（已在同级 `models/SEEDVR2/` 整理好，直接复制即可免重下）。"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        60,
+        40
+      ],
+      "size": [
+        380,
+        470
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "title": "🖼️ 上传原图（原画/厚涂/文字海报/写实图）",
+      "color": "#1e463a",
+      "bgcolor": "#295c4d",
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "SeedVR2LoadDiTModel",
+      "pos": [
+        510,
+        40
+      ],
+      "size": [
+        390,
+        210
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "torch_compile_args",
+          "type": "TORCH_COMPILE_ARGS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SEEDVR2_DIT",
+          "type": "SEEDVR2_DIT",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2LoadDiTModel"
+      },
+      "title": "1. SeedVR2 7B DiT (BlockSwap=32 护航)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
+        "cuda:0",
+        32,
+        true,
+        "cpu",
+        false,
+        "sdpa"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "SeedVR2LoadVAEModel",
+      "pos": [
+        510,
+        275
+      ],
+      "size": [
+        390,
+        245
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "torch_compile_args",
+          "type": "TORCH_COMPILE_ARGS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SEEDVR2_VAE",
+          "type": "SEEDVR2_VAE",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2LoadVAEModel"
+      },
+      "title": "2. SeedVR2 VAE (编解码双分块 1024)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "ema_vae_fp16.safetensors",
+        "cuda:0",
+        true,
+        1024,
+        128,
+        true,
+        1024,
+        128,
+        "false",
+        "cpu",
+        false
+      ]
+    },
+    {
+      "id": 4,
+      "type": "SeedVR2VideoUpscaler",
+      "pos": [
+        970,
+        40
+      ],
+      "size": [
+        510,
+        480
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "dit",
+          "type": "SEEDVR2_DIT",
+          "link": 2
+        },
+        {
+          "name": "vae",
+          "type": "SEEDVR2_VAE",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SeedVR2VideoUpscaler"
+      },
+      "title": "🚀 SeedVR2 纯像素真 4K 超分 (短边 2160 / lab 校色)",
+      "color": "#2d2642",
+      "bgcolor": "#3f365c",
+      "widgets_values": [
+        20261125,
+        "randomize",
+        2160,
+        3840,
+        1,
+        false,
+        "lab",
+        0,
+        0,
+        0.0,
+        0.0,
+        "cpu",
+        false
+      ]
+    },
+    {
+      "id": 5,
+      "type": "SaveImage",
+      "pos": [
+        1530,
+        -20
+      ],
+      "size": [
+        480,
+        560
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 4
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "title": "🏆 SeedVR2 无重绘真 4K 成品",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "SeedVR2_4K/pure_upscale_4k"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      4,
+      1,
+      "SEEDVR2_DIT"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      2,
+      "SEEDVR2_VAE"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "一、亮色输入区：上传任意图片（横竖方图自动适配）",
+      "bounding": [
+        40,
+        -20,
+        420,
+        560
+      ],
+      "color": "#1f4d43",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "二、SeedVR2 7B 8G 显存优化加载区（models/SEEDVR2/）",
+      "bounding": [
+        490,
+        -20,
+        430,
+        560
+      ],
+      "color": "#263c4d",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "三、纯像素无重绘真 4K 超分与输出",
+      "bounding": [
+        950,
+        -20,
+        550,
+        560
+      ],
+      "color": "#3c2e54",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.68,
+      "offset": [
+        100,
+        300
+      ]
+    }
+  },
+  "version": 0.4
+}

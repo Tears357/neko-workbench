@@ -44,8 +44,10 @@
 
 ## 快速使用
 
-- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.0.0.exe` 安装运行（支持覆盖升级并保留用户配置，后续新版可在工作台「设置」内一键检测更新）。
-- **绿色便携版**：解压 `猫猫工作台-1.0.0-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.0.1.exe` 安装运行（支持覆盖升级并保留用户配置，后续新版可在工作台「设置」内一键检测更新）。
+- **绿色便携版**：解压 `猫猫工作台-1.0.1-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **历期公开工作流**：仓库内置 [`workflows/`](workflows/README.md) 目录，收录第 1–13 期共 30 套已脱敏低显存工作流（MOSS / Krea2 / MiniMax-H3 / 原生 SeedVR2 4K / Depth 控姿），拖入工作台即可直接解析参数运行。
+- **多盘模型识别**：支持自动解析 ComfyUI `extra_model_paths.yaml`（含 `ComfyUI_Share/models/...` 外置共享目录）与设置页自定义追加多盘模型路径。
 - **可选外部预设扩展包**：如需加载第三方预设扩展包，可在工作台主程序同级目录放置 `preset-pack` 文件夹（含 `manifest.json`），或在「设置 -> 外部预设扩展包（可选）」中手动挂载。
 
 ## 从源码构建

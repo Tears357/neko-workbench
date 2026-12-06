@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.1
+- **Automatic `extra_model_paths.yaml` & Multi-Drive Model Scanning**: Automatically discovers and parses `extra_model_paths.yaml` / `extra_models_config.yaml` (from `<ComfyUI>/extra_model_paths.yaml`, parent install dir, `%APPDATA%/ComfyUI/extra_models_config.yaml`, and user-added YAML paths), preserves exact category-mapped subfolders (e.g., `models/diffusion_models/Krea-2/...`), automatically unwraps outer `models/` folders when configuring shared directories, and cross-checks live ComfyUI `/object_info` model lists so externally mounted models never trigger false missing-model locks. Added Settings UI directory/YAML pickers plus an optional manual lock override toggle in Studio.
+- **UI, Icon & Desktop Pet Refinements**: Added topbar divider spacing, multi-size embedded `.exe` / NSIS installer / tray icons with proper `VersionInfo`, detachable always-on-top interactive desktop mascot window (`NekoMascot`), and GitHub Releases web-page fallback when REST API returns HTTP 403.
+- **Public Low-VRAM Workflows Archive (`workflows/`)**: Added 30 desensitized public low-VRAM workflows across Episodes 1–13 under `workflows/`, ready to drag-and-drop into the workbench.
+
 ## v1.0.0 (First Official Open-Source Release)
 - **Built-in GitHub Releases Auto-Updater (`Tears357/neko-workbench`)**: Added `src/main/appUpdater.ts`, `appUpdate:*` IPC channels, Settings version/update card, and silent startup update check with topbar notification pill, reusing user-configured proxy and GitHub mirror prefixes to download setup `.exe` or portable `.zip` assets directly.
 - **Zero-VRAM Electron Desktop Shell & Local Appearance Sync**: Hardware acceleration disabled (`app.disableHardwareAcceleration()`), zero CSS blur/video overhead, 5 built-in themes + solid opaque NSFW veils + static wallpaper support, Windows system Light/Dark theme sync, one-click Windows desktop wallpaper sync, and legacy userData config auto-migration.

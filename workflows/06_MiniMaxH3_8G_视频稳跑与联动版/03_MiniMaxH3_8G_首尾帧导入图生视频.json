@@ -1,0 +1,2264 @@
+{
+  "id": "bffd40f1-959e-45f3-84c0-579f936c8ed9",
+  "revision": 0,
+  "last_node_id": 90,
+  "last_link_id": 39,
+  "nodes": [
+    {
+      "id": 90,
+      "type": "MarkdownNote",
+      "pos": [
+        20,
+        -245
+      ],
+      "size": [
+        1340,
+        195
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "title": "📌 MiniMax-H3 8G 首尾帧导入图生视频（独立版 / 不绑 MOSS / 原图比例自动对齐）",
+      "widgets_values": [
+        "## 🎞️ 功能定位与适用说明\n- **核心功能**：无需加载 MOSS 模型，直接导入任意本地图片生成 **3~5 秒原生音画同步视频**；自动读取首帧原图比例并按 32 倍数对齐（横屏/竖屏/方图绝不拉伸），尾部可选 **RIFE 48fps 插帧**。\n- **单首帧 / 首尾帧切换**：默认**单首帧图生视频**（尾帧节点已默认停用，上传首帧后直接点击运行即可，无需碰尾帧）；需要做**首图→尾图过渡**时，选中右侧「可选尾帧图」节点按 **`Ctrl+B`** 启用并上传尾帧图即可。\n- **建议配置**：NVIDIA **8GB 显存及以上** + **32GB 内存及以上**（搭配固态硬盘加载更快），ComfyUI ≥ 0.42.0。\n- **必备插件**：仅需 `ComfyUI-Easy-Use` 与 `ComfyUI-VideoHelperSuite`。"
+      ],
+      "color": "#1a402a",
+      "bgcolor": "#193826"
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        360,
+        82
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ],
+          "label": "模型"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "1. MiniMax-H3 主模型 (INT8 ~19.5GB)",
+      "widgets_values": [
+        "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+        "default"
+      ],
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        40,
+        165
+      ],
+      "size": [
+        360,
+        106
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            8
+          ],
+          "label": "CLIP"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "2. H3 文本编码器 (Qwen3-VL-32B INT8 ~25.3GB)",
+      "widgets_values": [
+        "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "minimax",
+        "default"
+      ],
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        40,
+        315
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            9,
+            25
+          ],
+          "label": "VAE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "3. H3 视频 VAE (~4.9GB)",
+      "widgets_values": [
+        "minimax_h3_video_vae_fp16.safetensors"
+      ],
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 4,
+      "type": "VAELoader",
+      "pos": [
+        40,
+        415
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            27
+          ],
+          "label": "VAE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "4. H3 音频 VAE (~0.6GB 原生音画同步)",
+      "widgets_values": [
+        "minimax_h3_audio_vae_fp32.safetensors"
+      ],
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 5,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        40,
+        515
+      ],
+      "size": [
+        360,
+        82
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 2,
+          "label": "模型"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            3
+          ],
+          "label": "模型"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "5. H3 8步加速 LoRA (~3.6GB)",
+      "widgets_values": [
+        "pika_h3_flex_turbo_8step_hd_ref2va.safetensors",
+        1.0
+      ],
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 6,
+      "type": "FrameInterpolationModelLoader",
+      "pos": [
+        40,
+        640
+      ],
+      "size": [
+        360,
+        58
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model_name",
+          "type": "COMBO",
+          "link": null,
+          "label": "model_name",
+          "widget": {
+            "name": "model_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "INTERP_MODEL",
+          "type": "INTERP_MODEL",
+          "links": [
+            28
+          ],
+          "label": "INTERP_MODEL"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "FrameInterpolationModelLoader",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "6. RIFE 轻量插帧模型 (~20MB，开插帧时加载)",
+      "widgets_values": [
+        "rife_v4.26.safetensors"
+      ],
+      "color": "#323",
+      "bgcolor": "#4b3552"
+    },
+    {
+      "id": 11,
+      "type": "PrimitiveBoolean",
+      "pos": [
+        460,
+        40
+      ],
+      "size": [
+        550,
+        58
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "BOOLEAN",
+          "link": null,
+          "label": "value",
+          "widget": {
+            "name": "value"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            32,
+            35
+          ],
+          "label": "BOOLEAN"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveBoolean",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⚡ RIFE插帧开关：关=24fps原画 | 开=48fps高帧率",
+      "widgets_values": [
+        false
+      ],
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 12,
+      "type": "LoadImage",
+      "pos": [
+        460,
+        145
+      ],
+      "size": [
+        265,
+        350
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "COMBO",
+          "link": null,
+          "label": "图像",
+          "widget": {
+            "name": "image"
+          }
+        },
+        {
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "link": null,
+          "label": "选择文件上传",
+          "widget": {
+            "name": "upload"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            6
+          ],
+          "label": "图像"
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "label": "遮罩"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🖼️ 导入首帧图 (必填，自动对齐比例)",
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "color": "#1a402a",
+      "bgcolor": "#235437"
+    },
+    {
+      "id": 17,
+      "type": "LoadImage",
+      "pos": [
+        745,
+        145
+      ],
+      "size": [
+        265,
+        350
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "COMBO",
+          "link": null,
+          "label": "图像",
+          "widget": {
+            "name": "image"
+          }
+        },
+        {
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "link": null,
+          "label": "选择文件上传",
+          "widget": {
+            "name": "upload"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            15
+          ],
+          "label": "图像"
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": [],
+          "label": "遮罩"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🏁 可选尾帧图 (默认停用；按Ctrl+B启用)",
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "color": "#1a402a",
+      "bgcolor": "#235437"
+    },
+    {
+      "id": 13,
+      "type": "ImageScaleToTotalPixels",
+      "pos": [
+        460,
+        545
+      ],
+      "size": [
+        265,
+        118
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 6,
+          "label": "图像"
+        },
+        {
+          "name": "upscale_method",
+          "type": "COMBO",
+          "link": null,
+          "label": "缩放方法",
+          "widget": {
+            "name": "upscale_method"
+          }
+        },
+        {
+          "name": "megapixels",
+          "type": "FLOAT",
+          "link": null,
+          "label": "百万像素",
+          "widget": {
+            "name": "megapixels"
+          }
+        },
+        {
+          "name": "resolution_steps",
+          "type": "INT",
+          "link": null,
+          "label": "对齐步长",
+          "widget": {
+            "name": "resolution_steps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            7,
+            14
+          ],
+          "label": "图像"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScaleToTotalPixels",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "📐 视频像素上限 (默认0.4MP，自动保比例)",
+      "widgets_values": [
+        "lanczos",
+        0.4,
+        32
+      ],
+      "color": "#16354d",
+      "bgcolor": "#224f73"
+    },
+    {
+      "id": 14,
+      "type": "PrimitiveInt",
+      "pos": [
+        745,
+        545
+      ],
+      "size": [
+        265,
+        85
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "INT",
+          "link": null,
+          "label": "value",
+          "widget": {
+            "name": "value"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            13
+          ],
+          "label": "INT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveInt",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⏱️ 帧数 (73≈3秒 | 124≈5秒)",
+      "widgets_values": [
+        73,
+        "fixed"
+      ],
+      "color": "#16354d",
+      "bgcolor": "#224f73"
+    },
+    {
+      "id": 15,
+      "type": "RandomNoise",
+      "pos": [
+        460,
+        710
+      ],
+      "size": [
+        550,
+        80
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise_seed",
+          "type": "INT",
+          "link": null,
+          "label": "随机种",
+          "widget": {
+            "name": "noise_seed"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            19
+          ],
+          "label": "噪波"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RandomNoise",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🎲 随机种子",
+      "widgets_values": [
+        20261123,
+        "randomize"
+      ],
+      "color": "#16354d",
+      "bgcolor": "#224f73"
+    },
+    {
+      "id": 16,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        460,
+        835
+      ],
+      "size": [
+        550,
+        185
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "STRING",
+          "link": null,
+          "label": "value",
+          "widget": {
+            "name": "value"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            10
+          ],
+          "label": "STRING"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "✨ 动态运镜与同步音效提示词 (默认万能通用模板)",
+      "widgets_values": [
+        "严格保持首帧画面的画风、构图、角色五官、发型、服饰与背景风格完全一致。镜头平稳轻微缓推，画面中的角色自然生动地动起来：她轻轻眨眼并露出俏皮可爱的微笑，身体伴随呼吸微微起伏并轻盈晃动，双手做出自然灵动的小幅度动作，长发、宽大衣摆、配饰与周围装饰元素随微风柔和飘动，全程动作丝滑连贯、边缘干净清晰。同步音效：轻快柔和的背景音乐旋律与细腻轻盈的环境氛围音。"
+      ],
+      "color": "#1a402a",
+      "bgcolor": "#235437"
+    },
+    {
+      "id": 20,
+      "type": "ModelAttentionBackend",
+      "pos": [
+        1070,
+        50
+      ],
+      "size": [
+        230,
+        58
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1,
+          "label": "model"
+        },
+        {
+          "name": "attention",
+          "type": "COMBO",
+          "link": null,
+          "label": "attention",
+          "widget": {
+            "name": "attention"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": [
+            2
+          ],
+          "label": "model"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelAttentionBackend",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "注意力后端 (Comfy Kitchen)",
+      "widgets_values": [
+        "comfy kitchen attention"
+      ]
+    },
+    {
+      "id": 21,
+      "type": "MiniMaxH3SigmaShift",
+      "pos": [
+        1070,
+        100
+      ],
+      "size": [
+        230,
+        82
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 3,
+          "label": "model"
+        },
+        {
+          "name": "shift_video",
+          "type": "FLOAT",
+          "link": null,
+          "label": "视频偏移",
+          "widget": {
+            "name": "shift_video"
+          }
+        },
+        {
+          "name": "shift_audio",
+          "type": "FLOAT",
+          "link": null,
+          "label": "音频偏移",
+          "widget": {
+            "name": "shift_audio"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            4,
+            5
+          ],
+          "label": "模型"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MiniMaxH3SigmaShift",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "H3 防糊动态偏移 (12 / 3)",
+      "widgets_values": [
+        12.0,
+        3.0
+      ]
+    },
+    {
+      "id": 18,
+      "type": "easy imageSize",
+      "pos": [
+        1070,
+        150
+      ],
+      "size": [
+        210,
+        58
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 7,
+          "label": "image"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "width_int",
+          "type": "INT",
+          "links": [
+            11
+          ],
+          "label": "width"
+        },
+        {
+          "name": "height_int",
+          "type": "INT",
+          "links": [
+            12
+          ],
+          "label": "height"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy imageSize",
+        "cnr_id": "comfyui-easy-use"
+      },
+      "title": "自动读取首帧对齐宽高",
+      "widgets_values": [
+        "Width: 0 , Height: 0"
+      ]
+    },
+    {
+      "id": 23,
+      "type": "MiniMaxH3ImageToVideo",
+      "pos": [
+        1070,
+        210
+      ],
+      "size": [
+        250,
+        220
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 8,
+          "label": "clip"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 9,
+          "label": "vae"
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": 10,
+          "label": "提示词",
+          "widget": {
+            "name": "prompt"
+          }
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 11,
+          "label": "宽度",
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 12,
+          "label": "高度",
+          "widget": {
+            "name": "height"
+          }
+        },
+        {
+          "name": "length",
+          "type": "INT",
+          "link": 13,
+          "label": "帧数",
+          "widget": {
+            "name": "length"
+          }
+        },
+        {
+          "name": "first_frame",
+          "type": "IMAGE",
+          "link": 14,
+          "label": "首帧",
+          "shape": 7
+        },
+        {
+          "name": "last_frame",
+          "type": "IMAGE",
+          "link": 15,
+          "label": "尾帧",
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            16
+          ],
+          "label": "正向"
+        },
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            18
+          ],
+          "label": "Latent"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MiniMaxH3ImageToVideo",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "H3 首尾帧图生视频编码",
+      "widgets_values": [
+        "",
+        832,
+        480,
+        73
+      ]
+    },
+    {
+      "id": 24,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1070,
+        315
+      ],
+      "size": [
+        240,
+        30
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 16,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            17
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use"
+      },
+      "title": "🧹 阶段1清理：释放32B文本编码器",
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 25,
+      "type": "BasicScheduler",
+      "pos": [
+        1070,
+        370
+      ],
+      "size": [
+        210,
+        106
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 19,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 4,
+          "label": "模型"
+        },
+        {
+          "name": "scheduler",
+          "type": "COMBO",
+          "link": null,
+          "label": "调度器",
+          "widget": {
+            "name": "scheduler"
+          }
+        },
+        {
+          "name": "steps",
+          "type": "INT",
+          "link": null,
+          "label": "步数",
+          "widget": {
+            "name": "steps"
+          }
+        },
+        {
+          "name": "denoise",
+          "type": "FLOAT",
+          "link": null,
+          "label": "降噪",
+          "widget": {
+            "name": "denoise"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            22
+          ],
+          "label": "Sigmas"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "BasicScheduler",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "防糊步数锁死 (8步)",
+      "widgets_values": [
+        "simple",
+        8,
+        1.0
+      ]
+    },
+    {
+      "id": 26,
+      "type": "KSamplerSelect",
+      "pos": [
+        1070,
+        425
+      ],
+      "size": [
+        210,
+        58
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 20,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "sampler_name",
+          "type": "COMBO",
+          "link": null,
+          "label": "sampler_name",
+          "widget": {
+            "name": "sampler_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            21
+          ],
+          "label": "采样器"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSamplerSelect",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "采样器 (res_multistep)",
+      "widgets_values": [
+        "res_multistep"
+      ]
+    },
+    {
+      "id": 27,
+      "type": "BasicGuider",
+      "pos": [
+        1070,
+        480
+      ],
+      "size": [
+        180,
+        46
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 5,
+          "label": "模型"
+        },
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 17,
+          "label": "条件"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            20
+          ],
+          "label": "引导器"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "BasicGuider",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "引导器"
+    },
+    {
+      "id": 28,
+      "type": "FrameInterpolate",
+      "pos": [
+        1070,
+        540
+      ],
+      "size": [
+        220,
+        82
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 22,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "interp_model",
+          "type": "INTERP_MODEL",
+          "link": 28,
+          "label": "interp_model"
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 29,
+          "label": "images"
+        },
+        {
+          "name": "multiplier",
+          "type": "INT",
+          "link": null,
+          "label": "multiplier",
+          "widget": {
+            "name": "multiplier"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            31
+          ],
+          "label": "IMAGE"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "FrameInterpolate",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "RIFE 2倍插帧 (24→48fps)",
+      "widgets_values": [
+        2
+      ]
+    },
+    {
+      "id": 29,
+      "type": "ComfySwitchNode",
+      "pos": [
+        1070,
+        595
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 23,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "*",
+          "link": 30,
+          "label": "24fps原帧",
+          "shape": 7
+        },
+        {
+          "name": "on_true",
+          "type": "*",
+          "link": 31,
+          "label": "48fps插帧",
+          "shape": 7
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "link": 32,
+          "label": "switch",
+          "widget": {
+            "name": "switch"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            36
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "路由: 插帧图像切换",
+      "widgets_values": [
+        false
+      ]
+    },
+    {
+      "id": 40,
+      "type": "PrimitiveFloat",
+      "pos": [
+        1070,
+        645
+      ],
+      "size": [
+        180,
+        58
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 24,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "FLOAT",
+          "link": null,
+          "label": "value",
+          "widget": {
+            "name": "value"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": [
+            33
+          ],
+          "label": "FLOAT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveFloat",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "24fps",
+      "widgets_values": [
+        24.0
+      ]
+    },
+    {
+      "id": 41,
+      "type": "PrimitiveFloat",
+      "pos": [
+        1070,
+        685
+      ],
+      "size": [
+        180,
+        58
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 25,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "FLOAT",
+          "link": null,
+          "label": "value",
+          "widget": {
+            "name": "value"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": [
+            34
+          ],
+          "label": "FLOAT"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveFloat",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "48fps",
+      "widgets_values": [
+        48.0
+      ]
+    },
+    {
+      "id": 42,
+      "type": "ComfySwitchNode",
+      "pos": [
+        1070,
+        725
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 26,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "*",
+          "link": 33,
+          "label": "24fps",
+          "shape": 7
+        },
+        {
+          "name": "on_true",
+          "type": "*",
+          "link": 34,
+          "label": "48fps",
+          "shape": 7
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "link": 35,
+          "label": "switch",
+          "widget": {
+            "name": "switch"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            39
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "路由: 帧率切换(24/48)",
+      "widgets_values": [
+        false
+      ]
+    },
+    {
+      "id": 30,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1360,
+        40
+      ],
+      "size": [
+        270,
+        230
+      ],
+      "flags": {},
+      "order": 27,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 19,
+          "label": "噪波"
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 20,
+          "label": "引导器"
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 21,
+          "label": "采样器"
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 22,
+          "label": "Sigmas"
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 18,
+          "label": "Latent"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "links": [],
+          "label": "Latent"
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": [
+            23
+          ],
+          "label": "降噪Latent"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "⚡ H3 音视频联合采样器",
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 31,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1360,
+        310
+      ],
+      "size": [
+        270,
+        30
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 28,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 23,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            24,
+            26
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use"
+      },
+      "title": "🧹 阶段2清理：释放H3主模型与LoRA",
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 32,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        1360,
+        365
+      ],
+      "size": [
+        270,
+        155
+      ],
+      "flags": {},
+      "order": 29,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 24,
+          "label": "Latent"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 25,
+          "label": "VAE"
+        },
+        {
+          "name": "tile_size",
+          "type": "INT",
+          "link": null,
+          "label": "分块尺寸",
+          "widget": {
+            "name": "tile_size"
+          }
+        },
+        {
+          "name": "overlap",
+          "type": "INT",
+          "link": null,
+          "label": "重叠像素",
+          "widget": {
+            "name": "overlap"
+          }
+        },
+        {
+          "name": "temporal_size",
+          "type": "INT",
+          "link": null,
+          "label": "时序分块",
+          "widget": {
+            "name": "temporal_size"
+          }
+        },
+        {
+          "name": "temporal_overlap",
+          "type": "INT",
+          "link": null,
+          "label": "时序重叠",
+          "widget": {
+            "name": "temporal_overlap"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            29,
+            30
+          ],
+          "label": "图像"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🧩 时空双分块视频解码 (tile=512, t=32)",
+      "widgets_values": [
+        512,
+        64,
+        32,
+        8
+      ],
+      "color": "#4d1f1f",
+      "bgcolor": "#662b2b"
+    },
+    {
+      "id": 33,
+      "type": "VAEDecodeAudio",
+      "pos": [
+        1360,
+        560
+      ],
+      "size": [
+        270,
+        56
+      ],
+      "flags": {},
+      "order": 30,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 26,
+          "label": "Latent"
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 27,
+          "label": "VAE"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            38
+          ],
+          "label": "音频"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeAudio",
+        "cnr_id": "comfy-core",
+        "ver": "0.42.3"
+      },
+      "title": "🔊 原生同步音轨解码",
+      "color": "#4d1f1f",
+      "bgcolor": "#662b2b"
+    },
+    {
+      "id": 34,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1360,
+        650
+      ],
+      "size": [
+        270,
+        30
+      ],
+      "flags": {
+        "collapsed": true
+      },
+      "order": 31,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 36,
+          "label": "anything"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            37
+          ],
+          "label": "output"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed",
+        "cnr_id": "comfyui-easy-use"
+      },
+      "title": "🧹 阶段3清理：出片前自动清显存",
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 35,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        1690,
+        40
+      ],
+      "size": [
+        420,
+        650
+      ],
+      "flags": {},
+      "order": 32,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 37,
+          "label": "图像"
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 38,
+          "label": "音频",
+          "shape": 7
+        },
+        {
+          "name": "meta_batch",
+          "type": "VHS_BatchManager",
+          "link": null,
+          "label": "批次管理",
+          "shape": 7
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": null,
+          "label": "vae",
+          "shape": 7
+        },
+        {
+          "name": "frame_rate",
+          "type": "FLOAT",
+          "link": 39,
+          "label": "帧率",
+          "widget": {
+            "name": "frame_rate"
+          }
+        },
+        {
+          "name": "loop_count",
+          "type": "INT",
+          "link": null,
+          "label": "循环次数",
+          "widget": {
+            "name": "loop_count"
+          }
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": null,
+          "label": "文件名前缀",
+          "widget": {
+            "name": "filename_prefix"
+          }
+        },
+        {
+          "name": "format",
+          "type": "COMBO",
+          "link": null,
+          "label": "格式",
+          "widget": {
+            "name": "format"
+          }
+        },
+        {
+          "name": "pingpong",
+          "type": "BOOLEAN",
+          "link": null,
+          "label": "Ping-Pong",
+          "widget": {
+            "name": "pingpong"
+          }
+        },
+        {
+          "name": "save_output",
+          "type": "BOOLEAN",
+          "link": null,
+          "label": "保存到输出文件夹",
+          "widget": {
+            "name": "save_output"
+          }
+        },
+        {
+          "name": "pix_fmt",
+          "type": "COMBO",
+          "link": null,
+          "label": "pix_fmt",
+          "widget": {
+            "name": "pix_fmt"
+          }
+        },
+        {
+          "name": "crf",
+          "type": "INT",
+          "link": null,
+          "label": "crf",
+          "widget": {
+            "name": "crf"
+          }
+        },
+        {
+          "name": "save_metadata",
+          "type": "BOOLEAN",
+          "link": null,
+          "label": "保存元数据",
+          "widget": {
+            "name": "save_metadata"
+          }
+        },
+        {
+          "name": "trim_to_audio",
+          "type": "BOOLEAN",
+          "link": null,
+          "label": "修剪音频",
+          "widget": {
+            "name": "trim_to_audio"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": [],
+          "label": "文件名"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VHS_VideoCombine",
+        "cnr_id": "comfyui-videohelpersuite"
+      },
+      "title": "🎬 成品 MP4 输出 (带同步音轨)",
+      "widgets_values": {
+        "frame_rate": 24,
+        "loop_count": 0,
+        "filename_prefix": "H3_FL2V_Import/h3_fl2v",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": true,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": true
+      },
+      "color": "#1a402a",
+      "bgcolor": "#235437"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      20,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      20,
+      0,
+      5,
+      0,
+      "MODEL"
+    ],
+    [
+      3,
+      5,
+      0,
+      21,
+      0,
+      "MODEL"
+    ],
+    [
+      4,
+      21,
+      0,
+      25,
+      0,
+      "MODEL"
+    ],
+    [
+      5,
+      21,
+      0,
+      27,
+      0,
+      "MODEL"
+    ],
+    [
+      6,
+      12,
+      0,
+      13,
+      0,
+      "IMAGE"
+    ],
+    [
+      7,
+      13,
+      0,
+      18,
+      0,
+      "IMAGE"
+    ],
+    [
+      8,
+      2,
+      0,
+      23,
+      0,
+      "CLIP"
+    ],
+    [
+      9,
+      3,
+      0,
+      23,
+      1,
+      "VAE"
+    ],
+    [
+      10,
+      16,
+      0,
+      23,
+      2,
+      "STRING"
+    ],
+    [
+      11,
+      18,
+      0,
+      23,
+      3,
+      "INT"
+    ],
+    [
+      12,
+      18,
+      1,
+      23,
+      4,
+      "INT"
+    ],
+    [
+      13,
+      14,
+      0,
+      23,
+      5,
+      "INT"
+    ],
+    [
+      14,
+      13,
+      0,
+      23,
+      6,
+      "IMAGE"
+    ],
+    [
+      15,
+      17,
+      0,
+      23,
+      7,
+      "IMAGE"
+    ],
+    [
+      16,
+      23,
+      0,
+      24,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      17,
+      24,
+      0,
+      27,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      18,
+      23,
+      1,
+      30,
+      4,
+      "LATENT"
+    ],
+    [
+      19,
+      15,
+      0,
+      30,
+      0,
+      "NOISE"
+    ],
+    [
+      20,
+      27,
+      0,
+      30,
+      1,
+      "GUIDER"
+    ],
+    [
+      21,
+      26,
+      0,
+      30,
+      2,
+      "SAMPLER"
+    ],
+    [
+      22,
+      25,
+      0,
+      30,
+      3,
+      "SIGMAS"
+    ],
+    [
+      23,
+      30,
+      1,
+      31,
+      0,
+      "LATENT"
+    ],
+    [
+      24,
+      31,
+      0,
+      32,
+      0,
+      "LATENT"
+    ],
+    [
+      25,
+      3,
+      0,
+      32,
+      1,
+      "VAE"
+    ],
+    [
+      26,
+      31,
+      0,
+      33,
+      0,
+      "LATENT"
+    ],
+    [
+      27,
+      4,
+      0,
+      33,
+      1,
+      "VAE"
+    ],
+    [
+      28,
+      6,
+      0,
+      28,
+      0,
+      "INTERP_MODEL"
+    ],
+    [
+      29,
+      32,
+      0,
+      28,
+      1,
+      "IMAGE"
+    ],
+    [
+      30,
+      32,
+      0,
+      29,
+      0,
+      "IMAGE"
+    ],
+    [
+      31,
+      28,
+      0,
+      29,
+      1,
+      "IMAGE"
+    ],
+    [
+      32,
+      11,
+      0,
+      29,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      33,
+      40,
+      0,
+      42,
+      0,
+      "FLOAT"
+    ],
+    [
+      34,
+      41,
+      0,
+      42,
+      1,
+      "FLOAT"
+    ],
+    [
+      35,
+      11,
+      0,
+      42,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      36,
+      29,
+      0,
+      34,
+      0,
+      "IMAGE"
+    ],
+    [
+      37,
+      34,
+      0,
+      35,
+      0,
+      "IMAGE"
+    ],
+    [
+      38,
+      33,
+      0,
+      35,
+      1,
+      "AUDIO"
+    ],
+    [
+      39,
+      42,
+      0,
+      35,
+      4,
+      "FLOAT"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "📦 模型加载区（纯 H3，不依赖 MOSS）",
+      "bounding": [
+        20,
+        -15,
+        400,
+        740
+      ],
+      "color": "#4a5a6a",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "✨ 亮色输入区（导入首帧/可选尾帧 + 动态词）",
+      "bounding": [
+        440,
+        -15,
+        590,
+        1055
+      ],
+      "color": "#2e7d52",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "⚙️ 折叠比例对齐、插帧与清理引擎（无需展开）",
+      "bounding": [
+        1050,
+        -15,
+        275,
+        795
+      ],
+      "color": "#5a4a6a",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "🎬 采样 / 时空分块解码 / 音画合成 MP4",
+      "bounding": [
+        1340,
+        -15,
+        790,
+        730
+      ],
+      "color": "#3f789e",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.55,
+      "offset": [
+        50,
+        290
+      ]
+    },
+    "frontendVersion": "1.55.18"
+  },
+  "version": 0.4
+}

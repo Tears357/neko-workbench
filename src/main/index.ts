@@ -8,6 +8,7 @@ import {
   nativeTheme,
   net,
   protocol,
+  screen,
   session,
   shell,
   Tray
@@ -138,11 +139,12 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+let mascotWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let currentConfig: ComfyConfig = loadConfig();
 
-if (process.env.NEKO_SMOKE_TEST !== '1') {
+if (process.env.NEKO_SMOKE_TEST !== '1' && process.env.NEKO_ALLOW_MULTI !== '1') {
   const gotLock = app.requestSingleInstanceLock();
   if (!gotLock) {
     app.quit();
@@ -177,6 +179,7 @@ function emitGenerationEvent(ev: GenerationEvent): void {
     }
   }
   sendToRenderer('generation:event', ev);
+  sendToMascot('generation:event', ev);
 }
 
 function stopReconcileTimer(): void {
@@ -462,9 +465,16 @@ function sendToRenderer(channel: string, payload: unknown): void {
   }
 }
 
+function sendToMascot(channel: string, payload: unknown): void {
+  if (mascotWindow && !mascotWindow.isDestroyed()) {
+    mascotWindow.webContents.send(channel, payload);
+  }
+}
+
 const comfyManager = new ComfyManager(
   (status) => {
     sendToRenderer('comfy:status', status);
+    sendToMascot('comfy:status', status);
     if ((status.state === 'running' || status.state === 'attached') && activeWsPort !== status.port) {
       ensureWebSocket(status.port);
     }
@@ -550,8 +560,26 @@ function ensureWebSocket(port: number): void {
   );
 }
 
+function resolveAppIconPath(filename: 'icon.png' | 'tray-icon.png'): string {
+  const candidates = app.isPackaged
+    ? [path.join(process.resourcesPath, filename), path.resolve(__dirname, '../build', filename)]
+    : [path.resolve(__dirname, '../build', filename), path.resolve(process.cwd(), 'build', filename)];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return '';
+}
+
 function createTrayIcon(): Electron.NativeImage {
-  // Minimal 16x16 RGBA raw buffer (cyan-violet studio badge) converted via nativeImage.createFromBitmap
+  const iconFile = resolveAppIconPath('tray-icon.png') || resolveAppIconPath('icon.png');
+  if (iconFile) {
+    const img = nativeImage.createFromPath(iconFile);
+    if (!img.isEmpty()) {
+      return img.resize({ width: 32, height: 32, quality: 'best' });
+    }
+  }
+
+  // Fallback 16x16 RGBA raw buffer if asset file is unavailable
   const width = 16;
   const height = 16;
   const buf = Buffer.alloc(width * height * 4);
@@ -566,9 +594,9 @@ function createTrayIcon(): Electron.NativeImage {
         const r = Math.round(16 + t * (168 - 16));
         const g = Math.round(229 + t * (85 - 229));
         const b = Math.round(255 + t * (247 - 255));
-        buf[idx] = b;     // B
-        buf[idx + 1] = g; // G
-        buf[idx + 2] = r; // R
+        buf[idx] = b;
+        buf[idx + 1] = g;
+        buf[idx + 2] = r;
         buf[idx + 3] = 255;
       } else {
         buf[idx + 3] = 0;
@@ -588,6 +616,16 @@ function createTray(): void {
       label: '显示工作台窗口',
       click: () => {
         showOrCreateMainWindow();
+      }
+    },
+    {
+      label: '打开 / 切换桌面猫猫挂件',
+      click: () => {
+        if (mascotWindow && !mascotWindow.isDestroyed()) {
+          mascotWindow.close();
+        } else {
+          openOrFocusMascotWindow();
+        }
       }
     },
     {
@@ -682,9 +720,67 @@ function showOrCreateMainWindow(): void {
   mainWindow.focus();
 }
 
+function openOrFocusMascotWindow(): void {
+  if (mascotWindow && !mascotWindow.isDestroyed()) {
+    mascotWindow.show();
+    mascotWindow.focus();
+    sendToRenderer('mascot:popoutChanged', true);
+    return;
+  }
+
+  const tone = currentConfig.appearance?.themeTone === 'dark' ? 'dark' : 'light';
+  const iconPath = resolveAppIconPath('icon.png');
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const winWidth = 316;
+  const winHeight = 220;
+  const x = Math.max(workArea.x, workArea.x + workArea.width - winWidth - 20);
+  const y = Math.max(workArea.y, workArea.y + workArea.height - winHeight - 20);
+
+  mascotWindow = new BrowserWindow({
+    width: winWidth,
+    height: winHeight,
+    x,
+    y,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: false,
+    backgroundColor: tone === 'dark' ? '#161426' : '#f8f2ff',
+    title: '猫猫桌面挂件',
+    icon: iconPath || undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  mascotWindow.setMenuBarVisibility(false);
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    const cleanBase = devUrl.replace(/#.*$/, '');
+    void mascotWindow.loadURL(`${cleanBase}#mascot`);
+  } else {
+    void mascotWindow.loadFile(path.resolve(__dirname, '../dist-renderer/index.html'), {
+      hash: 'mascot'
+    });
+  }
+
+  mascotWindow.once('ready-to-show', () => {
+    sendToRenderer('mascot:popoutChanged', true);
+  });
+
+  mascotWindow.on('closed', () => {
+    mascotWindow = null;
+    sendToRenderer('mascot:popoutChanged', false);
+  });
+}
+
 function createMainWindow(): void {
   const tone = currentConfig.appearance?.themeTone === 'dark' ? 'dark' : 'light';
-  const devIconPath = path.resolve(__dirname, '../build/icon.png');
+  const iconPath = resolveAppIconPath('icon.png');
   mainWindow = new BrowserWindow({
     width: 1460,
     height: 920,
@@ -695,7 +791,7 @@ function createMainWindow(): void {
     titleBarOverlay: getTitleBarOverlayStyle(tone),
     show: process.env.NEKO_SMOKE_TEST !== '1',
     title: '猫猫工作台',
-    icon: !app.isPackaged && fs.existsSync(devIconPath) ? devIconPath : undefined,
+    icon: iconPath || undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -765,6 +861,25 @@ function registerIpc(): void {
       ...detected
     });
     return currentConfig;
+  });
+
+  ipcMain.handle('dialog:pickDir', async (_e, title?: string) => {
+    const res = await dialog.showOpenDialog({
+      title: title || '选择模型根目录',
+      properties: ['openDirectory']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
+
+  ipcMain.handle('dialog:pickExtraModelYaml', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择 extra_model_paths.yaml / extra_models_config.yaml',
+      filters: [{ name: 'ComfyUI YAML Config', extensions: ['yaml', 'yml'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
   });
 
   ipcMain.handle('addon:get', () => loadPrivateAddon(currentConfig.privateAddonDir));
@@ -998,14 +1113,43 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('window:setTitleBarTheme', (_e, tone: ThemeTone) => {
+    const cleanTone: ThemeTone = tone === 'dark' ? 'dark' : 'light';
     try {
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.setTitleBarOverlay(getTitleBarOverlayStyle(tone === 'dark' ? 'dark' : 'light'));
+        mainWindow.setTitleBarOverlay(getTitleBarOverlayStyle(cleanTone));
       }
     } catch {
       // ignore on platforms without titleBarOverlay
     }
+    sendToMascot('mascot:themeChanged', cleanTone);
     return true;
+  });
+
+  ipcMain.handle('mascot:open', () => {
+    openOrFocusMascotWindow();
+    return true;
+  });
+
+  ipcMain.handle('mascot:close', () => {
+    if (mascotWindow && !mascotWindow.isDestroyed()) {
+      mascotWindow.close();
+    }
+    return true;
+  });
+
+  ipcMain.handle('mascot:focusMain', () => {
+    showOrCreateMainWindow();
+    return true;
+  });
+
+  ipcMain.handle('mascot:getState', () => {
+    const tone: ThemeTone = currentConfig.appearance?.themeTone === 'dark' ? 'dark' : 'light';
+    return {
+      comfyStatus: comfyManager.getStatus(),
+      isGenerating: Boolean(activePromptId),
+      telemetry: telemetry.getLatest(),
+      themeTone: tone
+    };
   });
 
   ipcMain.handle('workflow:pickVideo', async () => {
@@ -1071,23 +1215,58 @@ function registerIpc(): void {
     }
   );
 
-  ipcMain.handle('workflow:checkDeps', (_e, rawWorkflow: unknown): WorkflowDepCheckItem[] => {
+  ipcMain.handle('workflow:checkDeps', async (_e, rawWorkflow: unknown): Promise<WorkflowDepCheckItem[]> => {
     const deps = extractWorkflowModelDeps(rawWorkflow);
     if (deps.length === 0) return [];
-    const scanned = scanModels(currentConfig.comfyUiDir, currentConfig.sharedModelsDir);
+    const scanned = scanModels(
+      currentConfig.comfyUiDir,
+      currentConfig.sharedModelsDir,
+      currentConfig.extraModelDirs || []
+    );
     const candidateMap = new Map<string, string>();
     const candidates: string[] = [];
+    const pushCandidate = (key: string, val: string) => {
+      if (!key || candidateMap.has(key)) return;
+      candidateMap.set(key, val);
+      candidates.push(key);
+    };
     for (const m of scanned.items) {
       const normRel = m.relativePath.replace(/\\/g, '/');
-      if (!candidateMap.has(normRel)) {
-        candidateMap.set(normRel, m.fullPath);
-        candidates.push(normRel);
-      }
-      if (!candidateMap.has(m.name)) {
-        candidateMap.set(m.name, m.fullPath);
-        candidates.push(m.name);
+      pushCandidate(normRel, m.fullPath);
+      pushCandidate(m.name, m.fullPath);
+    }
+
+    const st = comfyManager.getStatus();
+    if (st.state === 'running' || st.state === 'attached') {
+      const objectInfo = await getObjectInfo(st.port).catch(() => null);
+      if (objectInfo && typeof objectInfo === 'object') {
+        const MODEL_RE = /\.(safetensors|ckpt|pt|pth|bin|gguf|onnx)$/i;
+        for (const nodeDef of Object.values<any>(objectInfo)) {
+          const required = nodeDef?.input?.required;
+          const optional = nodeDef?.input?.optional;
+          for (const bucket of [required, optional]) {
+            if (!bucket || typeof bucket !== 'object') continue;
+            for (const spec of Object.values<any>(bucket)) {
+              if (!Array.isArray(spec)) continue;
+              const list = Array.isArray(spec[0])
+                ? spec[0]
+                : spec[0] === 'COMBO' && Array.isArray(spec[1]?.options)
+                  ? spec[1].options
+                  : null;
+              if (!list) continue;
+              for (const rawOpt of list) {
+                if (typeof rawOpt !== 'string' || !MODEL_RE.test(rawOpt)) continue;
+                const normOpt = rawOpt.replace(/\\/g, '/');
+                const baseOpt = path.posix.basename(normOpt);
+                pushCandidate(normOpt, 'ComfyUI 已加载 (实时 object_info)');
+                pushCandidate(baseOpt, 'ComfyUI 已加载 (实时 object_info)');
+              }
+            }
+          }
+        }
       }
     }
+
     return deps.map((d) => {
       const hit = matchModelFilename(d.filename, candidates);
       const matchedPath = hit.matched ? candidateMap.get(hit.matched) : undefined;
@@ -1101,7 +1280,11 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('models:scan', () => {
-    return scanModels(currentConfig.comfyUiDir, currentConfig.sharedModelsDir);
+    return scanModels(
+      currentConfig.comfyUiDir,
+      currentConfig.sharedModelsDir,
+      currentConfig.extraModelDirs || []
+    );
   });
 
   ipcMain.handle('models:openFolder', (_e, dirPath: string) => {
@@ -2170,13 +2353,19 @@ app.whenReady().then(async () => {
 
   if (process.env.NEKO_SMOKE_TEST !== '1') {
     createTray();
-    telemetry.start((t) => sendToRenderer('telemetry:update', t));
+    telemetry.start((t) => {
+      sendToRenderer('telemetry:update', t);
+      sendToMascot('telemetry:update', t);
+    });
     await comfyManager.attachIfRunning(currentConfig.preferredPort);
   }
 });
 
 app.on('before-quit', async () => {
   isQuitting = true;
+  if (mascotWindow && !mascotWindow.isDestroyed()) {
+    mascotWindow.close();
+  }
   telemetry.stop();
   await mcpServer.stop();
   if (activeWs) {

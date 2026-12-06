@@ -77,6 +77,10 @@ const workbenchApi = {
   getConfig: (): Promise<ComfyConfig> => ipcRenderer.invoke('config:get'),
   saveConfig: (next: ComfyConfig): Promise<ComfyConfig> => ipcRenderer.invoke('config:save', next),
   redetectConfig: (): Promise<ComfyConfig> => ipcRenderer.invoke('config:redetect'),
+  pickDirectory: (title?: string): Promise<string | null> =>
+    ipcRenderer.invoke('dialog:pickDir', title),
+  pickExtraModelYaml: (): Promise<string | null> =>
+    ipcRenderer.invoke('dialog:pickExtraModelYaml'),
 
   getAddon: (): Promise<PrivateAddonState> => ipcRenderer.invoke('addon:get'),
   pickAddonDir: (): Promise<PrivateAddonState | null> => ipcRenderer.invoke('addon:pickDir'),
@@ -328,6 +332,25 @@ const workbenchApi = {
   getSystemWallpaper: (): Promise<{ filePath: string; title: string } | null> =>
     ipcRenderer.invoke('appearance:getSystemWallpaper'),
   openReadmeFile: (): Promise<boolean> => ipcRenderer.invoke('help:openReadme'),
+  openMascotWindow: (): Promise<boolean> => ipcRenderer.invoke('mascot:open'),
+  closeMascotWindow: (): Promise<boolean> => ipcRenderer.invoke('mascot:close'),
+  focusMainWindow: (): Promise<boolean> => ipcRenderer.invoke('mascot:focusMain'),
+  getMascotState: (): Promise<{
+    comfyStatus: ComfyStatus;
+    isGenerating: boolean;
+    telemetry: GpuTelemetry;
+    themeTone: ThemeTone;
+  }> => ipcRenderer.invoke('mascot:getState'),
+  onMascotPopoutChanged: (cb: (poppedOut: boolean) => void) => {
+    const handler = (_e: unknown, poppedOut: boolean) => cb(Boolean(poppedOut));
+    ipcRenderer.on('mascot:popoutChanged', handler);
+    return () => ipcRenderer.removeListener('mascot:popoutChanged', handler);
+  },
+  onMascotThemeChanged: (cb: (tone: ThemeTone) => void) => {
+    const handler = (_e: unknown, tone: ThemeTone) => cb(tone);
+    ipcRenderer.on('mascot:themeChanged', handler);
+    return () => ipcRenderer.removeListener('mascot:themeChanged', handler);
+  },
   onSystemThemeChanged: (cb: (tone: ThemeTone) => void) => {
     const handler = (_e: unknown, tone: ThemeTone) => cb(tone);
     ipcRenderer.on('appearance:systemThemeChanged', handler);

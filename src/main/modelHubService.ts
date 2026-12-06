@@ -16,6 +16,7 @@ import type {
 } from '../shared/types';
 import { DEFAULT_MODEL_HUB } from './configStore';
 import { civitaiCatalogService } from './civitaiCatalogService';
+import { resolveEffectiveModelsRoot } from './modelScanner';
 
 const MODEL_WEIGHT_EXT_RE = /\.(safetensors|ckpt|pt|pth|bin|gguf|onnx)$/i;
 const DOMESTIC_BYPASS_HOSTS = new Set(['modelscope.cn', 'hf-mirror.com']);
@@ -159,7 +160,7 @@ export function resolveModelDestDir(
   customSubfolder?: string
 ): string {
   const modelsRoot = config.sharedModelsDir
-    ? path.resolve(config.sharedModelsDir)
+    ? resolveEffectiveModelsRoot(config.sharedModelsDir)
     : config.comfyUiDir
       ? path.resolve(path.join(config.comfyUiDir, 'models'))
       : '';
@@ -313,7 +314,7 @@ export class ModelHubService {
     try {
       const headers = new Headers(rest.headers || {});
       if (!headers.has('User-Agent')) {
-        headers.set('User-Agent', 'NekoWorkbench/1.0.0');
+        headers.set('User-Agent', 'NekoWorkbench/1.0.1');
       }
       return await sess.fetch(rawUrl, {
         ...rest,

@@ -663,7 +663,7 @@ export class WorkbenchMcpServer {
       sendJson(res, 200, {
         ok: true,
         app: '猫猫工作台',
-        version: '1.0.0',
+        version: '1.0.1',
         mcpUrl: `http://127.0.0.1:${this.currentPort}/mcp`,
         comfyStatus,
         presetCount: this.getAllPresets().length
@@ -742,7 +742,7 @@ export class WorkbenchMcpServer {
               },
               serverInfo: {
                 name: 'neko-workbench',
-                version: '1.0.0'
+                version: '1.0.1'
               },
               instructions: WORKBENCH_MCP_INSTRUCTIONS
             }
@@ -971,7 +971,7 @@ export class WorkbenchMcpServer {
         }
         return {
           app: '猫猫工作台',
-          version: '1.0.0',
+          version: '1.0.1',
           mcpUrl: `http://127.0.0.1:${this.currentPort}/mcp`,
           addonLoaded: addon.loaded,
           addonName: addon.name || null,
@@ -1045,7 +1045,7 @@ export class WorkbenchMcpServer {
         const objectInfo = connected ? await getObjectInfo(st.port).catch(() => null) : null;
         const controls = extractEditableControls(rawWorkflow, objectInfo);
         const deps = extractWorkflowModelDeps(rawWorkflow);
-        const scanned = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir);
+        const scanned = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir, cfg.extraModelDirs || []);
         const candidates = scanned.items.flatMap((m) => [
           m.relativePath.replace(/\\/g, '/'),
           m.name
@@ -1143,7 +1143,11 @@ export class WorkbenchMcpServer {
         const collectedTriggerWords: string[] = [];
 
         if (loraRequests.length > 0) {
-          const scannedModels = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir);
+          const scannedModels = scanModels(
+            cfg.comfyUiDir,
+            cfg.sharedModelsDir,
+            cfg.extraModelDirs || []
+          );
           const localLoraFiles = scannedModels.items
             .filter((m) => m.category === 'loras')
             .map((m) => m.relativePath);
@@ -1627,7 +1631,7 @@ export class WorkbenchMcpServer {
       }
 
       case 'list_models': {
-        const res = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir);
+        const res = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir, cfg.extraModelDirs || []);
         const cat = args.category ? String(args.category).toLowerCase() : '';
         const q = args.query ? String(args.query).toLowerCase() : '';
         const limit = Math.min(300, Math.max(1, Number(args.limit) || 60));
@@ -1675,7 +1679,11 @@ export class WorkbenchMcpServer {
           );
         } else if (Array.isArray(args.loras) && args.loras.length > 0) {
           const catalogEntries = this.getFlattenedLoraCatalog();
-          const scannedModels = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir);
+          const scannedModels = scanModels(
+            cfg.comfyUiDir,
+            cfg.sharedModelsDir,
+            cfg.extraModelDirs || []
+          );
           const localLoraFiles = scannedModels.items
             .filter((m) => m.category === 'loras')
             .map((m) => m.relativePath);
@@ -1740,7 +1748,7 @@ export class WorkbenchMcpServer {
 
         let localLoraFiles: string[] | undefined;
         if (args.includeLocalFiles) {
-          const scanned = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir);
+          const scanned = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir, cfg.extraModelDirs || []);
           localLoraFiles = scanned.items
             .filter((m) => m.category === 'loras')
             .filter((m) => !q || `${m.name} ${m.relativePath}`.toLowerCase().includes(q))

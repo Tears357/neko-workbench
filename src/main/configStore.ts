@@ -405,6 +405,21 @@ function applyDerivedComfyPaths(cfg: ComfyConfig): ComfyConfig {
   };
 }
 
+function normalizeExtraModelDirs(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const trimmed = String(item || '').trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 export function loadConfig(): ComfyConfig {
   migrateLegacyUserDataIfNeeded();
   const detected = detectComfyDesktop();
@@ -413,6 +428,7 @@ export function loadConfig(): ComfyConfig {
     comfyUiDir: detected.comfyUiDir || '',
     pythonPath: detected.pythonPath || '',
     sharedModelsDir: detected.sharedModelsDir || '',
+    extraModelDirs: [],
     inputDir: detected.inputDir || '',
     outputDir: detected.outputDir || '',
     launchProfile: '8g_main',
@@ -457,6 +473,7 @@ export function loadConfig(): ComfyConfig {
     comfyUiDir: (savedComfyValid ? saved.comfyUiDir : '') || defaults.comfyUiDir,
     pythonPath: (savedComfyValid ? saved.pythonPath : '') || defaults.pythonPath,
     sharedModelsDir: (savedComfyValid ? saved.sharedModelsDir : '') || defaults.sharedModelsDir,
+    extraModelDirs: normalizeExtraModelDirs(saved.extraModelDirs),
     inputDir: (savedComfyValid ? saved.inputDir : '') || defaults.inputDir,
     outputDir: (savedComfyValid ? saved.outputDir : '') || defaults.outputDir,
     launchProfile: saved.launchProfile === '6g_ultra' ? '6g_ultra' : '8g_main',
@@ -490,6 +507,7 @@ export function saveConfig(next: ComfyConfig): ComfyConfig {
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   const normalized: ComfyConfig = applyDerivedComfyPaths({
     ...next,
+    extraModelDirs: normalizeExtraModelDirs(next.extraModelDirs),
     privateAddonDir: resolvePrivateAddonDir(next.privateAddonDir),
     showNsfwPromptTags: Boolean(next.showNsfwPromptTags),
     showMascot: next.showMascot !== undefined ? Boolean(next.showMascot) : true,

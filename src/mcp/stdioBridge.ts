@@ -98,7 +98,7 @@ async function handleLine(line: string): Promise<void> {
         result: {
           protocolVersion: '2025-03-26',
           capabilities: { tools: {} },
-          serverInfo: { name: 'neko-workbench-offline', version: '1.0.0' }
+          serverInfo: { name: 'neko-workbench-offline', version: '1.0.1' }
         }
       });
       return;

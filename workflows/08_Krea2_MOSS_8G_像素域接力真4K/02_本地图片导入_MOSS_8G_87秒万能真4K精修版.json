@@ -1,0 +1,1384 @@
+{
+  "id": "a5af60bc-1352-4698-bf75-163f9ac36de4",
+  "revision": 0,
+  "last_node_id": 72,
+  "last_link_id": 31,
+  "nodes": [
+    {
+      "id": 50,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        -290
+      ],
+      "size": [
+        1560,
+        220
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "title": "📌 第8期·02｜本地图片导入 · MOSS Harem 1.1 万能真 4K 精修版（横竖一键切换 · ~87 秒）",
+      "color": "#1b4669",
+      "bgcolor": "#1e3a52",
+      "widgets_values": [
+        "## 🚀 功能定位与适用场景\n- **纯单图导入（不绑定 Krea 2）**：适合把第 7 期已抽好的满意 1K 原画、BA 立绘、或者老旧低清二次元/SDXL 图拖进来，**约 87 ~ 100 秒** 用 `MOSS Harem 1.1`（FLUX.2 VAE）洗净噪点与糊边，直出刀锋级真 4K！\n- **横竖版一键切换**：拨动顶部 **「📐 画幅开关」**（`关 = 横版 3840×2160` | `开 = 竖版 2160×3840`），自动同步 4K 缩放尺寸与精准 8 分块（`960×1088` ⇄ `1088×960`）；精修二次元人物立绘时建议把 `denoise` 调至 `0.30` 百分百锁五官。\n- **建议配置与插件**：NVIDIA **8GB 显存及以上** + **16GB/32GB 内存**，ComfyUI ≥ 0.42.3，需 `ComfyUI-Easy-Use` 与 `ComfyUI_UltimateSDUpscale`。"
+      ]
+    },
+    {
+      "id": 60,
+      "type": "PrimitiveBoolean",
+      "pos": [
+        60,
+        35
+      ],
+      "size": [
+        430,
+        62
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            3,
+            6,
+            9,
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveBoolean"
+      },
+      "title": "📐 画幅开关：关=横版(3840×2160) | 开=竖版(2160×3840)",
+      "color": "#1e564a",
+      "bgcolor": "#286e5f",
+      "widgets_values": [
+        false
+      ]
+    },
+    {
+      "id": 65,
+      "type": "PrimitiveInt",
+      "pos": [
+        520,
+        20
+      ],
+      "size": [
+        130,
+        54
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            1,
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "title": "4K长边 3840",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        3840,
+        "fixed"
+      ]
+    },
+    {
+      "id": 66,
+      "type": "PrimitiveInt",
+      "pos": [
+        520,
+        86
+      ],
+      "size": [
+        130,
+        54
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            2,
+            4
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "title": "4K短边 2160",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        2160,
+        "fixed"
+      ]
+    },
+    {
+      "id": 67,
+      "type": "ComfySwitchNode",
+      "pos": [
+        670,
+        20
+      ],
+      "size": [
+        105,
+        58
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "*",
+          "link": 1
+        },
+        {
+          "name": "on_true",
+          "type": "*",
+          "link": 2
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "link": 3,
+          "widget": {
+            "name": "switch"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      },
+      "title": "4K宽",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        false
+      ]
+    },
+    {
+      "id": 68,
+      "type": "ComfySwitchNode",
+      "pos": [
+        670,
+        86
+      ],
+      "size": [
+        105,
+        58
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "*",
+          "link": 4
+        },
+        {
+          "name": "on_true",
+          "type": "*",
+          "link": 5
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "link": 6,
+          "widget": {
+            "name": "switch"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      },
+      "title": "4K高",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        false
+      ]
+    },
+    {
+      "id": 69,
+      "type": "PrimitiveInt",
+      "pos": [
+        800,
+        20
+      ],
+      "size": [
+        110,
+        54
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            7,
+            11
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "title": "分块960",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        960,
+        "fixed"
+      ]
+    },
+    {
+      "id": 70,
+      "type": "PrimitiveInt",
+      "pos": [
+        800,
+        86
+      ],
+      "size": [
+        110,
+        54
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            8,
+            10
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "title": "分块1088",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        1088,
+        "fixed"
+      ]
+    },
+    {
+      "id": 71,
+      "type": "ComfySwitchNode",
+      "pos": [
+        930,
+        20
+      ],
+      "size": [
+        105,
+        58
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "*",
+          "link": 7
+        },
+        {
+          "name": "on_true",
+          "type": "*",
+          "link": 8
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "link": 9,
+          "widget": {
+            "name": "switch"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      },
+      "title": "分块宽",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        false
+      ]
+    },
+    {
+      "id": 72,
+      "type": "ComfySwitchNode",
+      "pos": [
+        930,
+        86
+      ],
+      "size": [
+        105,
+        58
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "*",
+          "link": 10
+        },
+        {
+          "name": "on_true",
+          "type": "*",
+          "link": 11
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "link": 12,
+          "widget": {
+            "name": "switch"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            16
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      },
+      "title": "分块高",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        false
+      ]
+    },
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        60,
+        240
+      ],
+      "size": [
+        380,
+        310
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            18
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "title": "🖼️ 上传本地图片（任意 1K/2K 原画/立绘/老图）",
+      "color": "#1e463a",
+      "bgcolor": "#295c4d",
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "UpscaleModelLoader",
+      "pos": [
+        60,
+        575
+      ],
+      "size": [
+        380,
+        58
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "UPSCALE_MODEL",
+          "type": "UPSCALE_MODEL",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UpscaleModelLoader"
+      },
+      "title": "1. 动漫超分模型 (RealESRGAN 4x)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "RealESRGAN_x4plus_anime_6B.pth"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "ImageUpscaleWithModel",
+      "pos": [
+        60,
+        650
+      ],
+      "size": [
+        380,
+        52
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "upscale_model",
+          "type": "UPSCALE_MODEL",
+          "link": 17
+        },
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            19
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageUpscaleWithModel"
+      },
+      "title": "🔍 RealESRGAN 像素级放大",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 4,
+      "type": "ImageScale",
+      "pos": [
+        60,
+        720
+      ],
+      "size": [
+        380,
+        86
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 19
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 13,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 14,
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            20
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "title": "📐 自动锁真 4K（由顶部开关控制）",
+      "color": "#1e463a",
+      "bgcolor": "#295c4d",
+      "widgets_values": [
+        "lanczos",
+        3840,
+        2160,
+        "disabled"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        60,
+        820
+      ],
+      "size": [
+        380,
+        48
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            26
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "title": "🧹 清理1：释放超分显存",
+      "color": "#2d3b2d",
+      "bgcolor": "#3d523d"
+    },
+    {
+      "id": 10,
+      "type": "UNETLoader",
+      "pos": [
+        510,
+        240
+      ],
+      "size": [
+        350,
+        82
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            21
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "title": "2. MiaoMiao Harem 1.1 (MOSS INT8)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "MiaoMiao Harem _MOSS_1.1_INT8.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 11,
+      "type": "ModelAttentionBackend",
+      "pos": [
+        510,
+        345
+      ],
+      "size": [
+        350,
+        58
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 21
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            22
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelAttentionBackend"
+      },
+      "title": "3. 注意力加速 (Comfy Kitchen INT8)",
+      "color": "#1e3a52",
+      "bgcolor": "#2a4b63",
+      "widgets_values": [
+        "comfy kitchen attention"
+      ]
+    },
+    {
+      "id": 12,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        510,
+        425
+      ],
+      "size": [
+        350,
+        82
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 22
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            27
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "title": "4. MOSS 4步加速 LoRA (必开提速5倍)",
+      "color": "#2d2642",
+      "bgcolor": "#3f365c",
+      "widgets_values": [
+        "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+        1.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "CLIPLoader",
+      "pos": [
+        510,
+        530
+      ],
+      "size": [
+        350,
+        102
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            23
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "title": "5. Qwen3.5-9B 文本编码器 (moss_image)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "qwen3.5_9b_w4a8_gptq.safetensors",
+        "moss_image",
+        "default"
+      ]
+    },
+    {
+      "id": 14,
+      "type": "VAELoader",
+      "pos": [
+        510,
+        655
+      ],
+      "size": [
+        350,
+        58
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            30
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "title": "6. FLUX.2 VAE（洗净噪点与网格纹）",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "flux2-vae.safetensors"
+      ]
+    },
+    {
+      "id": 15,
+      "type": "CLIPTextEncode",
+      "pos": [
+        510,
+        735
+      ],
+      "size": [
+        350,
+        115
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 23
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            24,
+            25
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "title": "✨ 4K 通用材质精修词（不含人物，防角落幻觉）",
+      "color": "#1e463a",
+      "bgcolor": "#295c4d",
+      "widgets_values": [
+        "Masterpiece anime concept art illustration, ultra-detailed 4K resolution, razor-sharp cel-shaded edges, crisp painterly brushstrokes, intricate weathered steel and concrete textures, clean lighting gradients, luminous volumetric light rays, zero noise, zero compression artifacts."
+      ]
+    },
+    {
+      "id": 16,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        930,
+        240
+      ],
+      "size": [
+        260,
+        48
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 24
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            29
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "title": "空负向条件 (4步 CFG=1.0)",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159"
+    },
+    {
+      "id": 17,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1210,
+        240
+      ],
+      "size": [
+        260,
+        48
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 25
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "*",
+          "links": [
+            28
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "title": "🧹 清理2：卸载 9B 编码器保显存",
+      "color": "#2d3b2d",
+      "bgcolor": "#3d523d"
+    },
+    {
+      "id": 20,
+      "type": "UltimateSDUpscaleNoUpscale",
+      "pos": [
+        930,
+        315
+      ],
+      "size": [
+        650,
+        520
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "upscaled_image",
+          "type": "IMAGE",
+          "link": 26
+        },
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 27
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 28
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 29
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 30
+        },
+        {
+          "name": "tile_width",
+          "type": "INT",
+          "link": 15,
+          "widget": {
+            "name": "tile_width"
+          }
+        },
+        {
+          "name": "tile_height",
+          "type": "INT",
+          "link": 16,
+          "widget": {
+            "name": "tile_height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            31
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UltimateSDUpscaleNoUpscale"
+      },
+      "title": "🚀 MOSS 万能真 4K 自动精准8分块 (4步)",
+      "color": "#2d2642",
+      "bgcolor": "#3f365c",
+      "widgets_values": [
+        20261125,
+        "randomize",
+        4,
+        1.0,
+        "euler",
+        "sgm_uniform",
+        0.32,
+        "Linear",
+        960,
+        1088,
+        16,
+        32,
+        "None",
+        0.35,
+        64,
+        8,
+        16,
+        true,
+        false,
+        1
+      ]
+    },
+    {
+      "id": 21,
+      "type": "SaveImage",
+      "pos": [
+        1630,
+        180
+      ],
+      "size": [
+        500,
+        680
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 31
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "title": "🏆 万能真 4K 精修成品输出",
+      "color": "#2a363b",
+      "bgcolor": "#3f5159",
+      "widgets_values": [
+        "MOSS_4K_Refine/imported_4k_refined"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      65,
+      0,
+      67,
+      0,
+      "*"
+    ],
+    [
+      2,
+      66,
+      0,
+      67,
+      1,
+      "*"
+    ],
+    [
+      3,
+      60,
+      0,
+      67,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      4,
+      66,
+      0,
+      68,
+      0,
+      "*"
+    ],
+    [
+      5,
+      65,
+      0,
+      68,
+      1,
+      "*"
+    ],
+    [
+      6,
+      60,
+      0,
+      68,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      7,
+      69,
+      0,
+      71,
+      0,
+      "*"
+    ],
+    [
+      8,
+      70,
+      0,
+      71,
+      1,
+      "*"
+    ],
+    [
+      9,
+      60,
+      0,
+      71,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      10,
+      70,
+      0,
+      72,
+      0,
+      "*"
+    ],
+    [
+      11,
+      69,
+      0,
+      72,
+      1,
+      "*"
+    ],
+    [
+      12,
+      60,
+      0,
+      72,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      13,
+      67,
+      0,
+      4,
+      1,
+      "INT"
+    ],
+    [
+      14,
+      68,
+      0,
+      4,
+      2,
+      "INT"
+    ],
+    [
+      15,
+      71,
+      0,
+      20,
+      5,
+      "INT"
+    ],
+    [
+      16,
+      72,
+      0,
+      20,
+      6,
+      "INT"
+    ],
+    [
+      17,
+      2,
+      0,
+      3,
+      0,
+      "UPSCALE_MODEL"
+    ],
+    [
+      18,
+      1,
+      0,
+      3,
+      1,
+      "IMAGE"
+    ],
+    [
+      19,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      20,
+      4,
+      0,
+      5,
+      0,
+      "*"
+    ],
+    [
+      21,
+      10,
+      0,
+      11,
+      0,
+      "MODEL"
+    ],
+    [
+      22,
+      11,
+      0,
+      12,
+      0,
+      "MODEL"
+    ],
+    [
+      23,
+      13,
+      0,
+      15,
+      0,
+      "CLIP"
+    ],
+    [
+      24,
+      15,
+      0,
+      16,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      25,
+      15,
+      0,
+      17,
+      0,
+      "*"
+    ],
+    [
+      26,
+      5,
+      0,
+      20,
+      0,
+      "IMAGE"
+    ],
+    [
+      27,
+      12,
+      0,
+      20,
+      1,
+      "MODEL"
+    ],
+    [
+      28,
+      17,
+      0,
+      20,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      29,
+      16,
+      0,
+      20,
+      3,
+      "CONDITIONING"
+    ],
+    [
+      30,
+      14,
+      0,
+      20,
+      4,
+      "VAE"
+    ],
+    [
+      31,
+      20,
+      0,
+      21,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "⚡ 亮色总控台：横竖版真 4K 一键切换",
+      "bounding": [
+        40,
+        -30,
+        1080,
+        180
+      ],
+      "color": "#1f4d43",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "一、上传待精修图片 & 像素域锁 4K",
+      "bounding": [
+        40,
+        180,
+        420,
+        680
+      ],
+      "color": "#1f4d43",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "二、MOSS Harem 1.1 精修引擎 (FLUX.2 VAE)",
+      "bounding": [
+        490,
+        180,
+        390,
+        680
+      ],
+      "color": "#263c4d",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "三、精准 8 分块 4 步精修与真 4K 输出",
+      "bounding": [
+        910,
+        180,
+        690,
+        680
+      ],
+      "color": "#3c2e54",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.68,
+      "offset": [
+        100,
+        300
+      ]
+    }
+  },
+  "version": 0.4
+}
