@@ -5,6 +5,8 @@ import {
   BookMarked,
   BookmarkPlus,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   Dices,
@@ -13,10 +15,12 @@ import {
   FileJson,
   Film,
   FolderOpen,
+  GripVertical,
   History,
   Image as ImageIcon,
   LayoutGrid,
   Maximize2,
+  Pin,
   Play,
   Plus,
   RefreshCw,
@@ -26,6 +30,7 @@ import {
   Settings,
   Sparkles,
   Square,
+  Star,
   Trash2,
   Upload,
   X
@@ -43,15 +48,30 @@ import {
   saveWorkflowDraft,
   type RecentImportedWorkflow
 } from '../../core/draftStore';
-import { buildModelSearchLinks, type OnlineModelMatch } from '../../core/modelLookup';
+import {
+  buildModelSearchLinks,
+  K2_CHALK_LORA_QUARK_URL,
+  type OnlineModelMatch
+} from '../../core/modelLookup';
+import {
+  BUILTIN_BASE_MODEL_LABELS,
+  classifyBaseModelName,
+  getTaskCategoryShortLabel
+} from '../../core/baseModelClassifier';
 import {
   buildMossLayoutPromptJson,
   inferCanvasResolution,
   type MossLayoutBox
 } from '../../core/mossLayout';
 import { generateSmartNegative } from '../../core/promptForgeEngine';
-import { extractEditableControls } from '../../core/workflowCompiler';
+import {
+  detectWorkflowBaseModel,
+  extractEditableControls,
+  inferWorkflowTaskCategory,
+  matchModelFilename
+} from '../../core/workflowCompiler';
 import type {
+  BaseModelRule,
   ComfyLiveObjectInfo,
   ComfyStatus,
   CustomRecipe,
@@ -76,7 +96,7 @@ import type {
   WorkflowPreset
 } from '../../shared/types';
 import { DynamicNodeCard, DynamicNodeModules } from './DynamicNodeModules';
-import { K2EditorialModal } from './K2EditorialModal';
+import { K2EditorialModal, NO_CHAR_ID } from './K2EditorialModal';
 import { MossLayoutCanvas } from './MossLayoutCanvas';
 import { PromptAssistDrawer } from './PromptAssistDrawer';
 import { mergeTagsIntoPrompt } from '../../core/promptForgeEngine';
@@ -97,7 +117,11 @@ interface Props {
   onToggleShowNsfw?: (next: boolean) => void;
   upscaleConfig?: UpscaleConfig;
   modelScan: ModelScanResult | null;
+  baseModelRules?: BaseModelRule[];
   customRecipes: CustomRecipe[];
+  recipeGroups: string[];
+  favoriteLoras: string[];
+  onToggleFavoriteLora: (loraName: string) => void;
   externalWorkflow: { filePath: string; raw: unknown } | null;
   pendingRecipe: LoraRecipe | null;
   pendingPromptPatch: {
@@ -121,10 +145,12 @@ interface Props {
     category: WorkflowCategory;
     badge?: string;
     description?: string;
+    baseModel?: string;
     rawWorkflow: unknown;
   }) => void;
   onDeleteUserPreset: (id: string) => void;
-  onSaveCustomRecipe: (recipe: CustomRecipe) => void;
+  onSaveCustomRecipe: (recipe: CustomRecipe) => Promise<void> | void;
+  onRecipesUpdated: (recipes: CustomRecipe[], groups?: string[]) => void;
   onRefreshModels: () => Promise<void> | void;
   onStartComfy: () => void;
   onAttachComfy: () => void;
@@ -193,6 +219,14 @@ function inferCategory(p: WorkflowPreset): WorkflowCategory {
   return 'txt2img';
 }
 
+function normalizeLegacySeriesFilter(raw?: string): string {
+  const s = String(raw || '').trim();
+  if (!s || s === 'all') return 'all';
+  if (s === 'krea2') return 'Krea2 / Kroma';
+  if (s === 'moss') return 'MOSS';
+  return s;
+}
+
 function joinInputMedia(inputDir: string, filename: string): string {
   if (!filename) return '';
   if (filename.startsWith('data:')) return filename;
@@ -200,6 +234,13 @@ function joinInputMedia(inputDir: string, filename: string): string {
   if (!inputDir) return '';
   const sep = inputDir.endsWith('\\') || inputDir.endsWith('/') ? '' : '\\';
   return toMediaUrl(`${inputDir}${sep}${filename}`);
+}
+
+function normalizeLoraFavKey(raw: string): string {
+  return String(raw || '')
+    .replace(/\\/g, '/')
+    .trim()
+    .toLowerCase();
 }
 
 export const StudioView: React.FC<Props> = ({
@@ -215,7 +256,11 @@ export const StudioView: React.FC<Props> = ({
   onToggleShowNsfw,
   upscaleConfig,
   modelScan,
+  baseModelRules = [],
   customRecipes,
+  recipeGroups,
+  favoriteLoras,
+  onToggleFavoriteLora,
   externalWorkflow,
   pendingRecipe,
   pendingPromptPatch,
@@ -228,6 +273,7 @@ export const StudioView: React.FC<Props> = ({
   onSaveUserPreset,
   onDeleteUserPreset,
   onSaveCustomRecipe,
+  onRecipesUpdated,
   onRefreshModels,
   onStartComfy,
   onAttachComfy,
@@ -240,8 +286,8 @@ export const StudioView: React.FC<Props> = ({
   const [createSubmode, setCreateSubmode] = useState<WorkflowCategory>(
     initialSession.createSubmode || 'txt2img'
   );
-  const [txtSeriesFilter, setTxtSeriesFilter] = useState<'all' | 'krea2' | 'moss'>(
-    initialSession.txtSeriesFilter || 'all'
+  const [txtSeriesFilter, setTxtSeriesFilter] = useState<string>(
+    normalizeLegacySeriesFilter(initialSession.txtSeriesFilter)
   );
   const bootRestoredRef = useRef(false);
   const [selectedPreset, setSelectedPreset] = useState<WorkflowPreset | null>(null);
@@ -258,7 +304,9 @@ export const StudioView: React.FC<Props> = ({
   const [poseCapturedPreview, setPoseCapturedPreview] = useState<Record<string, string>>({});
   const [depChecks, setDepChecks] = useState<WorkflowDepCheckItem[]>([]);
   const [bypassModelLock, setBypassModelLock] = useState(false);
+  const [bypassNodeLock, setBypassNodeLock] = useState(false);
 
+  const [showModelSwitcher, setShowModelSwitcher] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showNegative, setShowNegative] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
@@ -266,10 +314,22 @@ export const StudioView: React.FC<Props> = ({
   const [loraSearch, setLoraSearch] = useState('');
   const [loraCategory, setLoraCategory] = useState('全部');
   const [onlyActiveLoras, setOnlyActiveLoras] = useState(false);
+  const [onlyFavLoras, setOnlyFavLoras] = useState(false);
+  const [favFirstView, setFavFirstView] = useState(false);
+  const [draggingLoraPos, setDraggingLoraPos] = useState<{ nodeId: string; pos: number } | null>(
+    null
+  );
+  const [dragOverLoraPos, setDragOverLoraPos] = useState<{ nodeId: string; pos: number } | null>(
+    null
+  );
+  const [recipeGroupFilter, setRecipeGroupFilter] = useState<string>('ALL');
   const [appliedRecipeId, setAppliedRecipeId] = useState<string | null>(null);
   const [savingRecipeOpen, setSavingRecipeOpen] = useState(false);
   const [newRecipeName, setNewRecipeName] = useState('');
+  const [newRecipeGroup, setNewRecipeGroup] = useState('');
+  const [attachPreviewOnSave, setAttachPreviewOnSave] = useState(true);
   const [addingLoraNodeId, setAddingLoraNodeId] = useState<string | null>(null);
+  const [addLoraSearch, setAddLoraSearch] = useState('');
   const [newLoraSelection, setNewLoraSelection] = useState('');
   const [newLoraStrength, setNewLoraStrength] = useState(0.8);
   const [singleLoraFilter, setSingleLoraFilter] = useState('');
@@ -346,6 +406,7 @@ export const StudioView: React.FC<Props> = ({
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
   const [newPresetCat, setNewPresetCat] = useState<WorkflowCategory>('txt2img');
+  const [newPresetBaseModel, setNewPresetBaseModel] = useState('');
   const [onlineModelMatches, setOnlineModelMatches] = useState<Record<string, OnlineModelMatch[]>>({});
   const [lookingUpModels, setLookingUpModels] = useState(false);
   const [mossLayoutOpen, setMossLayoutOpen] = useState(false);
@@ -361,12 +422,17 @@ export const StudioView: React.FC<Props> = ({
       return true;
     });
   }, [userPresets, builtinPresets, addon?.presets]);
-  const hasKreaOrMossPresets = useMemo(
-    () => allPresets.some((p) => p.family === 'krea2' || p.family === 'moss'),
-    [allPresets]
-  );
 
-  const visiblePresets = useMemo(() => {
+  const resolvePresetBaseModel = (p: WorkflowPreset): string => {
+    if (p.baseModel && p.baseModel !== '未分类') return p.baseModel;
+    if (p.family === 'krea2') return 'Krea2 / Kroma';
+    if (p.family === 'moss') return 'MOSS';
+    if (p.family === 'h3') return 'MiniMax H3';
+    const guessed = classifyBaseModelName(`${p.name} ${p.badge}`, baseModelRules).baseModel;
+    return guessed !== '未分类' ? guessed : '';
+  };
+
+  const modeBasePresets = useMemo(() => {
     const base = allPresets.filter((p) => !hiddenPresetIds.includes(p.id));
     if (workspaceMode === 'video') {
       return base.filter((p) => {
@@ -375,20 +441,66 @@ export const StudioView: React.FC<Props> = ({
       });
     }
     if (createSubmode === 'txt2img') {
-      const list = base.filter((p) => {
+      return base.filter((p) => {
         const cat = inferCategory(p);
         return cat === 'txt2img' || cat === 'moss';
       });
-      if (txtSeriesFilter === 'krea2') {
-        return list.filter((p) => p.family === 'krea2' || p.id.startsWith('user-'));
-      }
-      if (txtSeriesFilter === 'moss') {
-        return list.filter((p) => p.family === 'moss' || p.id.startsWith('user-'));
-      }
-      return list;
     }
     return base.filter((p) => inferCategory(p) === createSubmode);
-  }, [allPresets, hiddenPresetIds, workspaceMode, createSubmode, txtSeriesFilter]);
+  }, [allPresets, hiddenPresetIds, workspaceMode, createSubmode]);
+
+  const availableSeriesPartitions = useMemo(() => {
+    const countMap = new Map<string, number>();
+    for (const p of modeBasePresets) {
+      const bm = resolvePresetBaseModel(p);
+      if (!bm) continue;
+      countMap.set(bm, (countMap.get(bm) || 0) + 1);
+    }
+    if (selectedPreset?.source === 'imported') {
+      const impCat = inferCategory(selectedPreset);
+      const matchesMode =
+        workspaceMode === 'video'
+          ? impCat === 'video' || impCat === 'replace'
+          : createSubmode === 'txt2img'
+            ? impCat === 'txt2img' || impCat === 'moss'
+            : impCat === createSubmode;
+      if (matchesMode) {
+        const impBm = resolvePresetBaseModel(selectedPreset);
+        if (impBm && !countMap.has(impBm)) {
+          countMap.set(impBm, 1);
+        }
+      }
+    }
+    return Array.from(countMap.entries())
+      .map(([baseModel, count]) => ({ baseModel, count }))
+      .sort((a, b) => {
+        const ai = BUILTIN_BASE_MODEL_LABELS.indexOf(a.baseModel);
+        const bi = BUILTIN_BASE_MODEL_LABELS.indexOf(b.baseModel);
+        if (ai >= 0 && bi >= 0) return ai - bi;
+        if (ai >= 0) return -1;
+        if (bi >= 0) return 1;
+        return b.count - a.count;
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modeBasePresets, selectedPreset, workspaceMode, createSubmode, baseModelRules]);
+
+  const visiblePresets = useMemo(() => {
+    if (txtSeriesFilter === 'all') return modeBasePresets;
+    const validFilter = availableSeriesPartitions.some((p) => p.baseModel === txtSeriesFilter);
+    if (!validFilter) return modeBasePresets;
+    return modeBasePresets.filter((p) => resolvePresetBaseModel(p) === txtSeriesFilter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modeBasePresets, txtSeriesFilter, availableSeriesPartitions, baseModelRules]);
+
+  useEffect(() => {
+    if (
+      txtSeriesFilter !== 'all' &&
+      availableSeriesPartitions.length > 0 &&
+      !availableSeriesPartitions.some((p) => p.baseModel === txtSeriesFilter)
+    ) {
+      setTxtSeriesFilter('all');
+    }
+  }, [txtSeriesFilter, availableSeriesPartitions]);
 
   const handleRemovePreset = (p: WorkflowPreset) => {
     const isActive = selectedPreset?.id === p.id;
@@ -423,8 +535,25 @@ export const StudioView: React.FC<Props> = ({
     const checkpoints = (modelScan?.items || [])
       .filter((m) => m.category === 'checkpoints')
       .map((m) => m.relativePath);
-    return { diffusion, checkpoints };
+    const text_encoders = (modelScan?.items || [])
+      .filter((m) => m.category === 'text_encoders')
+      .map((m) => m.relativePath);
+    const vae = (modelScan?.items || [])
+      .filter((m) => m.category === 'vae')
+      .map((m) => m.relativePath);
+    return { diffusion, checkpoints, text_encoders, vae };
   }, [modelScan]);
+
+  const favoriteLoraSet = useMemo(
+    () => new Set(favoriteLoras.map((f) => normalizeLoraFavKey(f)).filter(Boolean)),
+    [favoriteLoras]
+  );
+
+  const isLoraFavorited = (loraName: string): boolean => {
+    const full = normalizeLoraFavKey(loraName);
+    const stem = full.split('/').pop() || full;
+    return favoriteLoraSet.has(full) || favoriteLoraSet.has(stem);
+  };
 
   const availableLoraOptions = useMemo(() => {
     const merged: string[] = [];
@@ -432,7 +561,7 @@ export const StudioView: React.FC<Props> = ({
     const pushName = (name: string) => {
       const clean = name.trim();
       if (!clean) return;
-      const key = clean.toLowerCase();
+      const key = clean.replace(/\\/g, '/').toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
       merged.push(clean);
@@ -441,8 +570,36 @@ export const StudioView: React.FC<Props> = ({
     for (const m of modelScan?.items || []) {
       if (m.category === 'loras') pushName(m.relativePath);
     }
-    return merged;
-  }, [liveObjectInfo?.loraNames, modelScan]);
+    return merged.sort((a, b) => {
+      const aFav = isLoraFavorited(a) ? 0 : 1;
+      const bFav = isLoraFavorited(b) ? 0 : 1;
+      return aFav - bFav;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveObjectInfo?.loraNames, modelScan, favoriteLoraSet]);
+
+  const filteredAddLoraOptions = useMemo(() => {
+    const tokens = addLoraSearch
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (tokens.length === 0) return availableLoraOptions;
+    return availableLoraOptions.filter((opt) => {
+      const hay = opt.replace(/\\/g, '/').toLowerCase();
+      return tokens.every((tok) => hay.includes(tok));
+    });
+  }, [availableLoraOptions, addLoraSearch]);
+
+  useEffect(() => {
+    if (!addingLoraNodeId) return;
+    if (
+      filteredAddLoraOptions.length > 0 &&
+      !filteredAddLoraOptions.includes(newLoraSelection)
+    ) {
+      setNewLoraSelection(filteredAddLoraOptions[0]);
+    }
+  }, [addingLoraNodeId, filteredAddLoraOptions, newLoraSelection]);
 
   useEffect(() => {
     if (upscaleConfig?.defaultScale != null) {
@@ -506,7 +663,8 @@ export const StudioView: React.FC<Props> = ({
 
   useEffect(() => {
     setBypassModelLock(false);
-  }, [rawWorkflow]);
+    setBypassNodeLock(false);
+  }, [selectedPreset?.id, selectedPreset?.filePath]);
 
   useEffect(() => {
     const connected = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
@@ -533,10 +691,11 @@ export const StudioView: React.FC<Props> = ({
     const draftKey = getWorkflowDraftKey(preset);
     const cached = !options?.ignoreDraft ? loadWorkflowDraft(draftKey) : null;
 
+    const initialOverrides = cached?.overrides || {};
     setSelectedPreset(preset);
     setRawWorkflow(raw);
     setControls(parsedControls);
-    setOverrides(cached?.overrides || {});
+    setOverrides(initialOverrides);
 
     const restoredImages: Record<string, { localPath: string; previewUrl: string }> = {};
     if (cached?.uploadedImages) {
@@ -569,13 +728,18 @@ export const StudioView: React.FC<Props> = ({
 
     if (preset.source === 'imported' && preset.filePath) {
       patchSessionDraft({ lastImportedPath: preset.filePath, lastPresetId: null });
-      setRecentImported(pushRecentImported(preset.filePath));
+      setRecentImported(
+        pushRecentImported(preset.filePath, {
+          baseModel: preset.baseModel,
+          category: preset.category
+        })
+      );
     } else {
       patchSessionDraft({ lastPresetId: preset.id, lastImportedPath: null });
     }
 
     try {
-      const checks = await window.workbench.checkWorkflowDeps(raw);
+      const checks = await window.workbench.checkWorkflowDeps(raw, initialOverrides);
       setDepChecks(checks);
     } catch {
       setDepChecks([]);
@@ -649,22 +813,36 @@ export const StudioView: React.FC<Props> = ({
     });
   }, [selectedPreset, rawWorkflow, overrides, depChecks, onWorkflowSnapshotChange]);
 
+  const buildImportedPresetMeta = (filePath: string, raw: unknown): WorkflowPreset => {
+    const fileName = filePath.split(/[\\/]/).pop() || '导入工作流';
+    const detected = detectWorkflowBaseModel(raw, fileName, baseModelRules);
+    const inferredCat = inferWorkflowTaskCategory(raw, fileName);
+    const resolvedBase = detected.baseModel !== '未分类' ? detected.baseModel : '';
+    return {
+      id: 'imported-' + Date.now(),
+      name: fileName,
+      family: detected.family || 'generic',
+      baseModel: resolvedBase || undefined,
+      defaultModelFile: detected.defaultModelFile || undefined,
+      category: inferredCat,
+      badge: resolvedBase || 'JSON',
+      description: filePath,
+      filePath,
+      source: 'imported'
+    };
+  };
+
   useEffect(() => {
     if (externalWorkflow) {
       const parsedControls = extractEditableControls(externalWorkflow.raw);
-      void loadWorkflowIntoForm(
-        {
-          id: 'imported-' + Date.now(),
-          name: externalWorkflow.filePath.split(/[\\/]/).pop() || '导入工作流',
-          family: 'generic',
-          badge: '导入',
-          description: externalWorkflow.filePath,
-          filePath: externalWorkflow.filePath,
-          source: 'imported'
-        },
-        externalWorkflow.raw,
-        parsedControls
-      );
+      const importedMeta = buildImportedPresetMeta(externalWorkflow.filePath, externalWorkflow.raw);
+      if (importedMeta.category && importedMeta.category !== 'video') {
+        setCreateSubmode(importedMeta.category);
+      }
+      if (importedMeta.baseModel) {
+        setTxtSeriesFilter(importedMeta.baseModel);
+      }
+      void loadWorkflowIntoForm(importedMeta, externalWorkflow.raw, parsedControls);
       onClearExternalWorkflow();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -680,15 +858,7 @@ export const StudioView: React.FC<Props> = ({
             .loadWorkflowFile(initialSession.lastImportedPath)
             .then((loaded) =>
               loadWorkflowIntoForm(
-                {
-                  id: `imported-${Date.now()}`,
-                  name: loaded.filePath.split(/[\\/]/).pop() || '导入工作流',
-                  family: 'generic',
-                  badge: 'JSON',
-                  description: loaded.filePath,
-                  filePath: loaded.filePath,
-                  source: 'imported'
-                },
+                buildImportedPresetMeta(loaded.filePath, loaded.raw),
                 loaded.raw,
                 loaded.controls
               )
@@ -869,19 +1039,17 @@ export const StudioView: React.FC<Props> = ({
   const handleImportJson = async () => {
     const res = await window.workbench.pickWorkflowFile();
     if (!res) return;
-    await loadWorkflowIntoForm(
-      {
-        id: 'imported-' + Date.now(),
-        name: res.filePath.split(/[\\/]/).pop() || '导入工作流',
-        family: 'generic',
-        badge: 'JSON',
-        description: res.filePath,
-        filePath: res.filePath,
-        source: 'imported'
-      },
-      res.raw,
-      res.controls
-    );
+    const importedMeta = buildImportedPresetMeta(res.filePath, res.raw);
+    if (importedMeta.category && importedMeta.category !== 'video') {
+      setCreateSubmode(importedMeta.category);
+    }
+    if (importedMeta.baseModel) {
+      setTxtSeriesFilter(importedMeta.baseModel);
+    }
+    await loadWorkflowIntoForm(importedMeta, res.raw, res.controls);
+    if (importedMeta.baseModel) {
+      onNotify(`已自动识别底模「${importedMeta.baseModel}」并创建对应分区`);
+    }
   };
 
   const setNodeOverride = (nodeId: string, field: string, value: unknown) => {
@@ -917,8 +1085,23 @@ export const StudioView: React.FC<Props> = ({
     const custom = customRecipes.filter(
       (r) => !fam || fam === 'generic' || r.targetFamily === fam
     );
-    return [...custom, ...builtin];
+    const pinnedCustom = custom.filter((r) => r.pinned);
+    const unpinnedCustom = custom.filter((r) => !r.pinned);
+    return [...pinnedCustom, ...unpinnedCustom, ...builtin];
   }, [addon, customRecipes, selectedPreset]);
+
+  const recipeQuickGroups = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of availableRecipes) {
+      if (r.group && r.group.trim()) set.add(r.group.trim());
+    }
+    return Array.from(set);
+  }, [availableRecipes]);
+
+  const filteredQuickRecipes = useMemo(() => {
+    if (recipeGroupFilter === 'ALL') return availableRecipes;
+    return availableRecipes.filter((r) => (r.group || '').trim() === recipeGroupFilter);
+  }, [availableRecipes, recipeGroupFilter]);
 
   const getEffectiveSlots = (
     ctrl: Extract<EditableControl, { kind: 'lora_panel' }>
@@ -943,6 +1126,34 @@ export const StudioView: React.FC<Props> = ({
     }));
   };
 
+  const reorderLoraSlots = (
+    nodeId: string,
+    baseSlots: PowerLoraSlot[],
+    fromPos: number,
+    toPos: number
+  ) => {
+    const current = [...(overrides.loraPanels?.[nodeId] ?? baseSlots)];
+    if (
+      fromPos < 0 ||
+      toPos < 0 ||
+      fromPos >= current.length ||
+      toPos >= current.length ||
+      fromPos === toPos
+    ) {
+      return;
+    }
+    const [moved] = current.splice(fromPos, 1);
+    current.splice(toPos, 0, moved);
+    const reindexed = current.map((s, idx) => ({ ...s, index: idx + 1 }));
+    setOverrides((prev) => ({
+      ...prev,
+      loraPanels: {
+        ...(prev.loraPanels || {}),
+        [nodeId]: reindexed
+      }
+    }));
+  };
+
   const applyRecipe = (recipe: LoraRecipe) => {
     const loraCtrl = controls.find(
       (c): c is Extract<EditableControl, { kind: 'lora_panel' }> => c.kind === 'lora_panel'
@@ -950,14 +1161,41 @@ export const StudioView: React.FC<Props> = ({
     if (!loraCtrl) return;
 
     const current = getEffectiveSlots(loraCtrl);
-    const byName = new Map(recipe.items.map((it) => [it.lora, it.strength]));
+    const slotByKey = new Map<string, PowerLoraSlot>();
+    for (const s of current) {
+      slotByKey.set(normalizeLoraFavKey(s.lora), s);
+      const stem = normalizeLoraFavKey(s.lora).split('/').pop() || '';
+      if (stem && !slotByKey.has(stem)) slotByKey.set(stem, s);
+    }
 
-    const nextSlots = current.map((slot) => {
-      if (byName.has(slot.lora)) {
-        return { ...slot, on: true, strength: byName.get(slot.lora)! };
+    const usedIds = new Set<number>();
+    const orderedMatched: PowerLoraSlot[] = [];
+    for (const it of recipe.items) {
+      const key = normalizeLoraFavKey(it.lora);
+      const stem = key.split('/').pop() || '';
+      const matched = slotByKey.get(key) || (stem ? slotByKey.get(stem) : undefined);
+      if (matched && !usedIds.has(matched.index)) {
+        usedIds.add(matched.index);
+        orderedMatched.push({ ...matched, on: true, strength: it.strength });
+      } else {
+        orderedMatched.push({
+          index: 0,
+          on: true,
+          lora: formatLoraForPanel(it.lora, loraCtrl.loaderKind),
+          strength: it.strength,
+          strengthTwo: loraCtrl.loaderKind === 'lora_manager' ? it.strength : null
+        });
       }
-      return { ...slot, on: false };
-    });
+    }
+
+    const remainingDisabled = current
+      .filter((s) => !usedIds.has(s.index))
+      .map((s) => ({ ...s, on: false }));
+
+    const nextSlots = [...orderedMatched, ...remainingDisabled].map((s, idx) => ({
+      ...s,
+      index: idx + 1
+    }));
 
     setOverrides((prev) => ({
       ...prev,
@@ -978,17 +1216,17 @@ export const StudioView: React.FC<Props> = ({
 
     setAppliedRecipeId(recipe.id);
     setTimeout(() => setAppliedRecipeId(null), 1600);
-    onNotify(`已套用方案: ${recipe.name}`);
+    onNotify(`已按串联顺序套用方案: ${recipe.name}`);
   };
 
-  const handleConfirmSaveRecipe = () => {
+  const handleConfirmSaveRecipe = async () => {
     const loraCtrl = controls.find(
       (c): c is Extract<EditableControl, { kind: 'lora_panel' }> => c.kind === 'lora_panel'
     );
     if (!loraCtrl || !newRecipeName.trim()) return;
     const activeItems = getEffectiveSlots(loraCtrl)
       .filter((s) => s.on)
-      .map((s) => ({ index: s.index, lora: s.lora, strength: s.strength }));
+      .map((s, idx) => ({ index: idx + 1, lora: s.lora, strength: s.strength }));
     const modelCtrl = controls.find(
       (c): c is Extract<EditableControl, { kind: 'model' }> => c.kind === 'model'
     );
@@ -997,9 +1235,11 @@ export const StudioView: React.FC<Props> = ({
         c.kind === 'prompt' && !c.isNegative && !c.isTemplate
     );
 
+    const recipeId = `custom-${Date.now()}`;
     const recipe: CustomRecipe = {
-      id: `custom-${Date.now()}`,
+      id: recipeId,
       name: newRecipeName.trim(),
+      group: newRecipeGroup.trim() || undefined,
       targetFamily: selectedPreset?.family === 'moss' ? 'moss' : 'krea2',
       baseModel: modelCtrl
         ? getNodeValue(
@@ -1018,8 +1258,20 @@ export const StudioView: React.FC<Props> = ({
       presetName: selectedPreset?.name
     };
 
-    onSaveCustomRecipe(recipe);
+    await onSaveCustomRecipe(recipe);
+    if (attachPreviewOnSave && selectedLocalPreviewPath && !livePreviewIsVideo) {
+      try {
+        const updated = await window.workbench.setRecipePreviewImage(
+          recipeId,
+          selectedLocalPreviewPath
+        );
+        onRecipesUpdated(updated);
+      } catch {
+        // ignore preview attachment failure
+      }
+    }
     setNewRecipeName('');
+    setNewRecipeGroup('');
     setSavingRecipeOpen(false);
     onNotify(`已保存配方: ${recipe.name}`);
   };
@@ -1036,6 +1288,9 @@ export const StudioView: React.FC<Props> = ({
   );
   const resolutionControls = controls.filter(
     (c): c is Extract<EditableControl, { kind: 'resolution' }> => c.kind === 'resolution'
+  );
+  const dimensionControls = controls.filter(
+    (c): c is Extract<EditableControl, { kind: 'dimensions' }> => c.kind === 'dimensions'
   );
   const modelControls = controls.filter(
     (c): c is Extract<EditableControl, { kind: 'model' }> => c.kind === 'model'
@@ -1084,12 +1339,16 @@ export const StudioView: React.FC<Props> = ({
   const k2CostumeVal = k2NodeControl ? String(getK2FieldVal('服装', '自动（跟随母题）')) : '自动（跟随母题）';
   const k2ItemVal = k2NodeControl ? String(getK2FieldVal('单品', '')) : '';
   const k2NoTextVal = k2NodeControl ? Boolean(getK2FieldVal('画面不显示英文', false)) : false;
+  const k2OverridePromptVal = k2NodeControl ? String(getK2FieldVal('覆盖提示词', '')) : '';
   const hasK2NodeControl = Boolean(k2NodeControl);
   const k2InitialValues = useMemo(
     () =>
       hasK2NodeControl
         ? {
-            charId: k2CharVal,
+            charId:
+              k2OverridePromptVal.trim().length > 0 && k2CharVal === NO_CHAR_ID
+                ? NO_CHAR_ID
+                : k2CharVal,
             motifId: k2MotifVal,
             aspect: k2AspectVal,
             costume: k2CostumeVal,
@@ -1097,7 +1356,16 @@ export const StudioView: React.FC<Props> = ({
             noText: k2NoTextVal
           }
         : undefined,
-    [hasK2NodeControl, k2CharVal, k2MotifVal, k2AspectVal, k2CostumeVal, k2ItemVal, k2NoTextVal]
+    [
+      hasK2NodeControl,
+      k2CharVal,
+      k2OverridePromptVal,
+      k2MotifVal,
+      k2AspectVal,
+      k2CostumeVal,
+      k2ItemVal,
+      k2NoTextVal
+    ]
   );
 
   const activeDraftKey = selectedPreset ? getWorkflowDraftKey(selectedPreset) : '';
@@ -1230,8 +1498,12 @@ export const StudioView: React.FC<Props> = ({
 
       const res = await window.workbench.queueWorkflow({
         rawWorkflow,
-        overrides: finalOverrides
+        overrides: finalOverrides,
+        skipMissingLoras: bypassModelLock || missingLoraDeps.length > 0
       });
+      if (res.skippedLoras && res.skippedLoras.length > 0) {
+        onNotify(`已自动跳过 ${res.skippedLoras.length} 支缺失 LoRA 并提交出图`);
+      }
       if (res.prompt_id) {
         activePromptIdRef.current = res.prompt_id;
       }
@@ -1250,17 +1522,108 @@ export const StudioView: React.FC<Props> = ({
 
   const isComfyConnected = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
   const missingDeps = depChecks.filter((d) => d.active && !d.found);
+  const missingCoreDeps = missingDeps.filter((d) => d.category !== 'loras');
+  const missingLoraDeps = missingDeps.filter((d) => d.category === 'loras');
   const hasMissingModels = missingDeps.length > 0;
+  const hasMissingCoreModels = missingCoreDeps.length > 0;
+  const hasAnyQuarkLoRA = missingDeps.some((d) => buildModelSearchLinks(d.filename).isQuark);
   const missingCustomNodes = nodeCheck?.missingNodes || [];
   const hasMissingNodes =
     missingCustomNodes.length > 0 &&
     (Boolean(nodeCheck?.connected) || missingCustomNodes.some((n) => n.isK2Editorial));
   const hasMissingK2 = missingCustomNodes.some((n) => n.isK2Editorial);
+  const isCoreModelLocked = hasMissingCoreModels && !bypassModelLock;
+  const isNodeLocked = hasMissingNodes && !bypassNodeLock;
   const canStartQueue =
-    Boolean(rawWorkflow) &&
-    isComfyConnected &&
-    (!hasMissingModels || bypassModelLock) &&
-    !hasMissingNodes;
+    Boolean(rawWorkflow) && isComfyConnected && !isCoreModelLocked && !isNodeLocked;
+
+  const handleDisableMissingLoras = () => {
+    if (missingLoraDeps.length === 0) return;
+    const missingNames = new Set(missingLoraDeps.map((d) => d.filename.toLowerCase()));
+    const missingStems = new Set(
+      missingLoraDeps.map((d) =>
+        (d.filename.split(/[\\/]/).pop() || d.filename)
+          .replace(/\.(safetensors|ckpt|pt|pth|bin)$/i, '')
+          .toLowerCase()
+      )
+    );
+    setOverrides((prev) => {
+      const next: WorkflowOverrides = {
+        ...prev,
+        loraPanels: { ...(prev.loraPanels || {}) }
+      };
+      for (const ctrl of loraControls) {
+        const curSlots = prev.loraPanels?.[ctrl.nodeId] ?? ctrl.slots;
+        next.loraPanels![ctrl.nodeId] = curSlots.map((s) => {
+          const low = s.lora.toLowerCase();
+          const stem = (low.split(/[\\/]/).pop() || low).replace(
+            /\.(safetensors|ckpt|pt|pth|bin)$/i,
+            ''
+          );
+          if (missingNames.has(low) || missingStems.has(stem)) {
+            return { ...s, on: false };
+          }
+          return s;
+        });
+      }
+      for (const sc of singleLoraControls) {
+        const curName = String(prev[sc.nodeId]?.lora_name ?? sc.loraName).toLowerCase();
+        const stem = (curName.split(/[\\/]/).pop() || curName).replace(
+          /\.(safetensors|ckpt|pt|pth|bin)$/i,
+          ''
+        );
+        if (missingNames.has(curName) || missingStems.has(stem)) {
+          next[sc.nodeId] = { ...(prev[sc.nodeId] || {}), strength_model: 0 };
+        }
+      }
+      return next;
+    });
+    onNotify(`已一键关闭 ${missingLoraDeps.length} 支缺失 LoRA`);
+  };
+
+  const handleUseSuggestedModel = (dep: WorkflowDepCheckItem) => {
+    if (!dep.suggestedMatch) return;
+    const nextFile = dep.suggestedMatch;
+    if (dep.category === 'loras') {
+      const loraPanelCtrl = loraControls.find((c) => c.nodeId === dep.nodeId);
+      if (loraPanelCtrl) {
+        const curSlots = getEffectiveSlots(loraPanelCtrl);
+        const formatted = formatLoraForPanel(nextFile, loraPanelCtrl.loaderKind);
+        const nextSlots = curSlots.map((s) =>
+          s.lora.toLowerCase() === dep.filename.toLowerCase()
+            ? { ...s, lora: formatted, on: true }
+            : s
+        );
+        setOverrides((prev) => ({
+          ...prev,
+          loraPanels: {
+            ...(prev.loraPanels || {}),
+            [loraPanelCtrl.nodeId]: nextSlots
+          }
+        }));
+        onNotify(`已切换 LoRA 为本地文件：${formatted}`);
+        return;
+      }
+      setNodeOverride(dep.nodeId, 'lora_name', nextFile);
+      onNotify(`已切换 LoRA 为本地文件：${nextFile}`);
+      return;
+    }
+
+    const modelCtrl = modelControls.find((c) => c.nodeId === dep.nodeId);
+    const fieldKey =
+      modelCtrl?.fieldName ||
+      (dep.nodeType === 'UNETLoader' || dep.nodeType === 'UnetLoaderGGUF'
+        ? 'unet_name'
+        : dep.category === 'checkpoints'
+          ? 'ckpt_name'
+          : dep.category === 'vae'
+            ? 'vae_name'
+            : dep.category === 'text_encoders'
+              ? 'clip_name'
+              : 'model_name');
+    setNodeOverride(dep.nodeId, fieldKey, nextFile);
+    onNotify(`已改用本地同类模型：${nextFile}`);
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1361,8 +1724,11 @@ export const StudioView: React.FC<Props> = ({
 
   useEffect(() => {
     if (!rawWorkflow) return;
-    void window.workbench.checkWorkflowDeps(rawWorkflow).then(setDepChecks).catch(() => {});
-  }, [rawWorkflow, modelScan]);
+    const timer = window.setTimeout(() => {
+      void window.workbench.checkWorkflowDeps(rawWorkflow, overrides).then(setDepChecks).catch(() => {});
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [rawWorkflow, overrides, modelScan]);
 
   const handleLookupMissingModels = async () => {
     if (missingDeps.length === 0) return;
@@ -1392,7 +1758,7 @@ export const StudioView: React.FC<Props> = ({
     if (live) setLiveObjectInfo(live);
     if (rawWorkflow) {
       const [checks, nodeRes] = await Promise.all([
-        window.workbench.checkWorkflowDeps(rawWorkflow).catch(() => null),
+        window.workbench.checkWorkflowDeps(rawWorkflow, overrides).catch(() => null),
         window.workbench.checkMissingNodes(rawWorkflow).catch(() => null)
       ]);
       if (checks) setDepChecks(checks);
@@ -1580,8 +1946,14 @@ export const StudioView: React.FC<Props> = ({
               disabled={!rawWorkflow}
               onClick={() => {
                 const baseName = (selectedPreset?.name || '我的预设').replace(/\.json$/i, '');
+                const detected = detectWorkflowBaseModel(rawWorkflow, baseName, baseModelRules);
                 setNewPresetName(`${baseName} 副本`);
                 setNewPresetCat(workspaceMode === 'video' ? 'video' : createSubmode);
+                setNewPresetBaseModel(
+                  detected.baseModel !== '未分类'
+                    ? detected.baseModel
+                    : selectedPreset?.baseModel || ''
+                );
                 setSavingPresetOpen((v) => !v);
               }}
             >
@@ -1663,6 +2035,19 @@ export const StudioView: React.FC<Props> = ({
                   <option value="replace">替换背景·人物</option>
                   <option value="video">视频创作</option>
                 </select>
+                <input
+                  className="input"
+                  style={{ width: 150 }}
+                  list="studio-preset-basemodel-list"
+                  value={newPresetBaseModel}
+                  placeholder="底模分区（可自动识别）"
+                  onChange={(e) => setNewPresetBaseModel(e.target.value)}
+                />
+                <datalist id="studio-preset-basemodel-list">
+                  {BUILTIN_BASE_MODEL_LABELS.map((bm) => (
+                    <option key={bm} value={bm} />
+                  ))}
+                </datalist>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
@@ -1670,9 +2055,10 @@ export const StudioView: React.FC<Props> = ({
                     onSaveUserPreset({
                       name: newPresetName,
                       category: newPresetCat,
+                      baseModel: newPresetBaseModel.trim() || undefined,
                       rawWorkflow
                     });
-                    setTxtSeriesFilter('all');
+                    setTxtSeriesFilter(newPresetBaseModel.trim() || 'all');
                     if (newPresetCat !== 'video') {
                       setCreateSubmode(newPresetCat);
                     }
@@ -1692,10 +2078,10 @@ export const StudioView: React.FC<Props> = ({
             </div>
           )}
 
-          {workspaceMode === 'create' && createSubmode === 'txt2img' && hasKreaOrMossPresets && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          {availableSeriesPartitions.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', fontWeight: 600 }}>
-                模型系列:
+                底模分区:
               </span>
               <div className="chip-row">
                 <button
@@ -1703,22 +2089,23 @@ export const StudioView: React.FC<Props> = ({
                   className={`chip-btn ${txtSeriesFilter === 'all' ? 'active' : ''}`}
                   onClick={() => setTxtSeriesFilter('all')}
                 >
-                  全部系列
+                  全部 ({modeBasePresets.length})
                 </button>
-                <button
-                  type="button"
-                  className={`chip-btn ${txtSeriesFilter === 'krea2' ? 'active' : ''}`}
-                  onClick={() => setTxtSeriesFilter('krea2')}
-                >
-                  Krea2 / Kroma
-                </button>
-                <button
-                  type="button"
-                  className={`chip-btn ${txtSeriesFilter === 'moss' ? 'active' : ''}`}
-                  onClick={() => setTxtSeriesFilter('moss')}
-                >
-                  MOSS 高画质
-                </button>
+                {availableSeriesPartitions.map((part) => {
+                  const modeLabel = getTaskCategoryShortLabel(
+                    workspaceMode === 'video' ? 'video' : createSubmode
+                  );
+                  return (
+                    <button
+                      key={part.baseModel}
+                      type="button"
+                      className={`chip-btn ${txtSeriesFilter === part.baseModel ? 'active' : ''}`}
+                      onClick={() => setTxtSeriesFilter(part.baseModel)}
+                    >
+                      {part.baseModel} {modeLabel} ({part.count})
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1827,19 +2214,14 @@ export const StudioView: React.FC<Props> = ({
                         onClick={async () => {
                           try {
                             const loaded = await window.workbench.loadWorkflowFile(item.filePath);
-                            await loadWorkflowIntoForm(
-                              {
-                                id: `imported-${Date.now()}`,
-                                name: item.name,
-                                family: 'generic',
-                                badge: 'JSON',
-                                description: loaded.filePath,
-                                filePath: loaded.filePath,
-                                source: 'imported'
-                              },
-                              loaded.raw,
-                              loaded.controls
-                            );
+                            const importedMeta = buildImportedPresetMeta(loaded.filePath, loaded.raw);
+                            if (importedMeta.category && importedMeta.category !== 'video') {
+                              setCreateSubmode(importedMeta.category);
+                            }
+                            if (importedMeta.baseModel) {
+                              setTxtSeriesFilter(importedMeta.baseModel);
+                            }
+                            await loadWorkflowIntoForm(importedMeta, loaded.raw, loaded.controls);
                           } catch {
                             onNotify(`未能打开文件: ${item.name}`);
                           }
@@ -1876,10 +2258,34 @@ export const StudioView: React.FC<Props> = ({
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                   <AlertTriangle size={14} />
                   {bypassModelLock
-                    ? `检测到 ${missingDeps.length} 个未匹配模型（已手动解锁出图）`
-                    : `缺少 ${missingDeps.length} 个必需模型，已锁定出图`}
+                    ? `检测到 ${missingDeps.length} 个未匹配模型（已忽略锁定，缺失 LoRA 将自动跳过）`
+                    : !hasMissingCoreModels
+                      ? `仅缺 ${missingLoraDeps.length} 支 LoRA（不阻断出图，提交时会自动跳过或可一键关闭）`
+                      : `缺少 ${missingCoreDeps.length} 个底模/核心组件${
+                          missingLoraDeps.length > 0 ? ` + ${missingLoraDeps.length} 支 LoRA` : ''
+                        }，已锁定出图`}
                 </span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {hasAnyQuarkLoRA && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void window.workbench.openExternal(K2_CHALK_LORA_QUARK_URL)}
+                      title="打开夸克网盘下载白垩光内置画风 LoRA 合集"
+                    >
+                      <ExternalLink size={11} /> 夸克网盘下载白垩光 LoRA
+                    </button>
+                  )}
+                  {missingLoraDeps.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={handleDisableMissingLoras}
+                      title="将面板中本地不存在的 LoRA 一键关闭"
+                    >
+                      一键关闭缺失 LoRA ({missingLoraDeps.length})
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -1911,11 +2317,19 @@ export const StudioView: React.FC<Props> = ({
                   )}
                   <button
                     type="button"
-                    className="btn btn-sm"
-                    onClick={() => setBypassModelLock((v) => !v)}
-                    title="若模型已通过自定义 YAML / 软链接挂载但未被静态扫描识别，可手动解锁直接提交给 ComfyUI"
+                    className={`btn btn-sm ${bypassModelLock ? 'btn-active-pin' : ''}`}
+                    onClick={() => {
+                      const next = !bypassModelLock;
+                      setBypassModelLock(next);
+                      onNotify(
+                        next
+                          ? '已开启「忽略锁定继续」：将跳过缺失 LoRA 并允许直接提交出图'
+                          : '已恢复核心模型缺失锁定保护'
+                      );
+                    }}
+                    title="跳过缺失 LoRA 与模型检测锁，直接提交给 ComfyUI 执行"
                   >
-                    {bypassModelLock ? '恢复缺模型锁定' : '忽略锁定继续'}
+                    {bypassModelLock ? '✓ 已忽略锁定（可出图）' : '忽略锁定继续'}
                   </button>
                 </div>
               </div>
@@ -1935,9 +2349,14 @@ export const StudioView: React.FC<Props> = ({
                           ({dep.nodeTitle})
                         </span>
                         {dep.suggestedMatch && (
-                          <span className="pill pill-cyan" style={{ fontSize: 10 }}>
-                            疑似本地已有：{dep.suggestedMatch}
-                          </span>
+                          <button
+                            type="button"
+                            className="trigger-chip"
+                            onClick={() => handleUseSuggestedModel(dep)}
+                            title="点击立即改用本地同名/相近版本文件"
+                          >
+                            改用本地：{dep.suggestedMatch}
+                          </button>
                         )}
                       </div>
                       <div className="missing-model-links">
@@ -1948,7 +2367,7 @@ export const StudioView: React.FC<Props> = ({
                             onClick={() => void window.workbench.openExternal(links.directUrl!)}
                             title={links.directLabel}
                           >
-                            <ExternalLink size={10} /> 推荐直链
+                            <ExternalLink size={10} /> {links.isQuark ? '夸克网盘下载' : '推荐直链'}
                           </button>
                         )}
                         {matches.slice(0, 2).map((m) => (
@@ -1997,15 +2416,26 @@ export const StudioView: React.FC<Props> = ({
               <div className="missing-models-head">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                   <AlertTriangle size={14} />
-                  缺少 {missingCustomNodes.length} 个自定义节点，已锁定出图
+                  {bypassNodeLock
+                    ? `检测到 ${missingCustomNodes.length} 个未识别节点（已忽略节点锁定）`
+                    : `缺少 ${missingCustomNodes.length} 个自定义节点，已锁定出图`}
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => void handleRefreshMissingNodes()}
-                >
-                  <RefreshCw size={11} /> 刷新节点状态
-                </button>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void handleRefreshMissingNodes()}
+                  >
+                    <RefreshCw size={11} /> 刷新节点状态
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${bypassNodeLock ? 'btn-active-pin' : ''}`}
+                    onClick={() => setBypassNodeLock((v) => !v)}
+                  >
+                    {bypassNodeLock ? '✓ 已忽略节点锁' : '忽略节点锁定继续'}
+                  </button>
+                </div>
               </div>
               <div className="missing-models-list">
                 {missingCustomNodes.map((n) => (
@@ -2086,10 +2516,25 @@ export const StudioView: React.FC<Props> = ({
                   <Sparkles size={12} /> 打开 K2 可视化选图面板（选角色 · 选母题）
                 </button>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11.5 }}>
-                <span className="pill pill-cyan">
-                  角色: {String(getK2FieldVal('角色', 'miku'))}
-                </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11.5, alignItems: 'center' }}>
+                {k2OverridePromptVal.trim().length > 0 ? (
+                  <>
+                    <span className="pill pill-emerald">
+                      {k2CharVal === NO_CHAR_ID ? '原创无角色 · 长文已生效' : '自定义覆盖长文已生效'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setNodeOverride(k2NodeControl.nodeId, '覆盖提示词', '')}
+                    >
+                      清空覆盖并恢复默认
+                    </button>
+                  </>
+                ) : (
+                  <span className="pill pill-cyan">
+                    角色: {String(getK2FieldVal('角色', 'miku'))}
+                  </span>
+                )}
                 <span className="pill pill-violet">
                   母题: {String(getK2FieldVal('母题', '默认'))}
                 </span>
@@ -2696,9 +3141,110 @@ export const StudioView: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Resolution & Regular Switches */}
-          {(resolutionControls.length > 0 || regularBooleans.length > 0) && (
-            <div className={resolutionControls.length > 0 && regularBooleans.length > 0 ? 'bento-pair' : undefined}>
+          {/* Resolution, Dimensions & Regular Switches */}
+          {(resolutionControls.length > 0 ||
+            dimensionControls.length > 0 ||
+            regularBooleans.length > 0) && (
+            <div
+              className={
+                resolutionControls.length + dimensionControls.length > 0 &&
+                regularBooleans.length > 0
+                  ? 'bento-pair'
+                  : undefined
+              }
+            >
+              {dimensionControls.map((ctrl) => {
+                const wVal = Number(getNodeValue(ctrl.nodeId, 'width', ctrl.width));
+                const hVal = Number(getNodeValue(ctrl.nodeId, 'height', ctrl.height));
+                const bVal = Number(getNodeValue(ctrl.nodeId, 'batch_size', ctrl.batchSize));
+                const dimPresets = [
+                  { label: '3:4', w: 1248, h: 1664, boxW: 12, boxH: 16 },
+                  { label: '1:1', w: 1536, h: 1536, boxW: 14, boxH: 14 },
+                  { label: '2:3', w: 1152, h: 1728, boxW: 11, boxH: 16 },
+                  { label: '16:9', w: 1664, h: 960, boxW: 18, boxH: 10 },
+                  { label: '9:16', w: 960, h: 1664, boxW: 10, boxH: 18 },
+                  { label: '4:3', w: 1664, h: 1248, boxW: 16, boxH: 12 }
+                ];
+                return (
+                  <div className="card" key={ctrl.nodeId}>
+                    <div className="card-title">
+                      <span>画布尺寸与比例</span>
+                      <span className="pill pill-cyan tabular">
+                        {wVal} × {hVal}
+                      </span>
+                    </div>
+                    <div className="ratio-grid">
+                      {dimPresets.map((p) => {
+                        const isSelected = wVal === p.w && hVal === p.h;
+                        return (
+                          <button
+                            key={p.label}
+                            type="button"
+                            className={`ratio-chip ${isSelected ? 'active' : ''}`}
+                            onClick={() => {
+                              setNodeOverride(ctrl.nodeId, 'width', p.w);
+                              setNodeOverride(ctrl.nodeId, 'height', p.h);
+                            }}
+                          >
+                            <span className="ratio-box" style={{ width: p.boxW, height: p.boxH }} />
+                            <span>
+                              {p.label} {p.w}×{p.h}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="field-row-3">
+                      <div className="field">
+                        <label>宽度 (Width)</label>
+                        <input
+                          className="input tabular"
+                          type="number"
+                          min={256}
+                          max={2560}
+                          step={32}
+                          value={wVal}
+                          onChange={(e) =>
+                            setNodeOverride(ctrl.nodeId, 'width', Number(e.target.value) || 1024)
+                          }
+                        />
+                      </div>
+                      <div className="field">
+                        <label>高度 (Height)</label>
+                        <input
+                          className="input tabular"
+                          type="number"
+                          min={256}
+                          max={2560}
+                          step={32}
+                          value={hVal}
+                          onChange={(e) =>
+                            setNodeOverride(ctrl.nodeId, 'height', Number(e.target.value) || 1024)
+                          }
+                        />
+                      </div>
+                      <div className="field">
+                        <label>批次 (Batch)</label>
+                        <input
+                          className="input tabular"
+                          type="number"
+                          min={1}
+                          max={16}
+                          step={1}
+                          value={bVal}
+                          onChange={(e) =>
+                            setNodeOverride(
+                              ctrl.nodeId,
+                              'batch_size',
+                              Math.max(1, Math.trunc(Number(e.target.value) || 1))
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
               {resolutionControls.map((ctrl) => {
                 const ratio = getNodeValue(ctrl.nodeId, 'aspect_ratio', ctrl.aspectRatio);
                 const mp = getNodeValue(ctrl.nodeId, 'megapixels', ctrl.megapixels);
@@ -2924,10 +3470,13 @@ export const StudioView: React.FC<Props> = ({
             const activeSlots = slots.filter((s) => s.on);
             const totalWeight = activeSlots.reduce((sum, s) => sum + s.strength, 0);
             const categories = ['全部', ...Array.from(new Set(Array.from(activeCatalogMap.values()).map((c) => c.category)))];
+            const favCount = slots.filter((s) => isLoraFavorited(s.lora)).length;
 
-            const filteredSlots = slots.filter((slot) => {
+            const slotsWithPos = slots.map((slot, chainPos) => ({ slot, chainPos }));
+            const filteredEntries = slotsWithPos.filter(({ slot }) => {
               const info = activeCatalogMap.get(slot.lora);
               if (onlyActiveLoras && !slot.on) return false;
+              if (onlyFavLoras && !isLoraFavorited(slot.lora)) return false;
               if (loraCategory !== '全部' && info?.category !== loraCategory) return false;
               if (loraSearch.trim()) {
                 const q = loraSearch.trim().toLowerCase();
@@ -2937,6 +3486,15 @@ export const StudioView: React.FC<Props> = ({
               }
               return true;
             });
+
+            const displayedEntries = favFirstView
+              ? [...filteredEntries].sort((a, b) => {
+                  const af = isLoraFavorited(a.slot.lora) ? 0 : 1;
+                  const bf = isLoraFavorited(b.slot.lora) ? 0 : 1;
+                  if (af !== bf) return af - bf;
+                  return a.chainPos - b.chainPos;
+                })
+              : filteredEntries;
 
             const activeExclusiveGroups = new Set<string>();
             let hasMoss4Step = false;
@@ -2971,8 +3529,10 @@ export const StudioView: React.FC<Props> = ({
                         onClick={() => {
                           if (addingLoraNodeId === ctrl.nodeId) {
                             setAddingLoraNodeId(null);
+                            setAddLoraSearch('');
                           } else {
                             setAddingLoraNodeId(ctrl.nodeId);
+                            setAddLoraSearch('');
                             setNewLoraSelection(availableLoraOptions[0] || '');
                             setNewLoraStrength(0.8);
                           }
@@ -2992,96 +3552,243 @@ export const StudioView: React.FC<Props> = ({
                 </div>
 
                 {addingLoraNodeId === ctrl.nodeId && (
-                  <div className="card-soft" style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <select
-                      className="select"
-                      style={{ flex: 1, minWidth: 180, padding: '6px 10px' }}
-                      value={newLoraSelection}
-                      onChange={(e) => setNewLoraSelection(e.target.value)}
-                    >
-                      {availableLoraOptions.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      className="input tabular"
-                      style={{ width: 72, padding: '6px 8px' }}
-                      min={0}
-                      max={2}
-                      step={0.05}
-                      value={newLoraStrength}
-                      onChange={(e) => setNewLoraStrength(Number(e.target.value) || 0.8)}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        if (!newLoraSelection) return;
-                        const nextIdx =
-                          slots.reduce((max, s) => Math.max(max, s.index), 0) + 1;
-                        const formatted = formatLoraForPanel(newLoraSelection, ctrl.loaderKind);
-                        const nextSlots: PowerLoraSlot[] = [
-                          ...slots,
-                          {
-                            index: nextIdx,
-                            on: true,
-                            lora: formatted,
-                            strength: newLoraStrength,
-                            strengthTwo: ctrl.loaderKind === 'lora_manager' ? newLoraStrength : null
-                          }
-                        ];
-                        setOverrides((prev) => ({
-                          ...prev,
-                          loraPanels: {
-                            ...(prev.loraPanels || {}),
-                            [ctrl.nodeId]: nextSlots
-                          }
-                        }));
-                        setAddingLoraNodeId(null);
-                        onNotify(`已添加 LoRA：${formatted}`);
-                      }}
-                    >
-                      加入面板
-                    </button>
+                  <div className="card-soft lora-add-panel">
+                    <div className="lora-add-search-row">
+                      <div style={{ position: 'relative', flex: 1, minWidth: 180 }}>
+                        <Search
+                          size={13}
+                          style={{
+                            position: 'absolute',
+                            left: 9,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            color: 'var(--text-tertiary)'
+                          }}
+                        />
+                        <input
+                          className="input"
+                          style={{ paddingLeft: 28, paddingRight: 26, paddingTop: 6, paddingBottom: 6 }}
+                          placeholder="搜索要添加的 LoRA（支持空格多关键词，回车快速加入）..."
+                          value={addLoraSearch}
+                          onChange={(e) => setAddLoraSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && newLoraSelection) {
+                              e.preventDefault();
+                              const nextIdx =
+                                slots.reduce((max, s) => Math.max(max, s.index), 0) + 1;
+                              const formatted = formatLoraForPanel(newLoraSelection, ctrl.loaderKind);
+                              const nextSlots: PowerLoraSlot[] = [
+                                ...slots,
+                                {
+                                  index: nextIdx,
+                                  on: true,
+                                  lora: formatted,
+                                  strength: newLoraStrength,
+                                  strengthTwo:
+                                    ctrl.loaderKind === 'lora_manager' ? newLoraStrength : null
+                                }
+                              ];
+                              setOverrides((prev) => ({
+                                ...prev,
+                                loraPanels: {
+                                  ...(prev.loraPanels || {}),
+                                  [ctrl.nodeId]: nextSlots
+                                }
+                              }));
+                              setAddingLoraNodeId(null);
+                              setAddLoraSearch('');
+                              onNotify(`已添加 LoRA：${formatted}`);
+                            }
+                          }}
+                        />
+                        {addLoraSearch && (
+                          <button
+                            type="button"
+                            className="lora-search-clear-btn"
+                            title="清空搜索"
+                            onClick={() => setAddLoraSearch('')}
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                      <span className="pill pill-slate tabular">
+                        匹配 {filteredAddLoraOptions.length} / {availableLoraOptions.length} 支
+                      </span>
+                    </div>
+
+                    {addLoraSearch.trim() && filteredAddLoraOptions.length > 0 && (
+                      <div className="lora-quick-hits">
+                        {filteredAddLoraOptions.slice(0, 8).map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            className={`chip-btn ${newLoraSelection === opt ? 'active' : ''}`}
+                            onClick={() => setNewLoraSelection(opt)}
+                            title={opt}
+                          >
+                            {isLoraFavorited(opt) ? `★ ${opt}` : opt}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <select
+                        className="select"
+                        style={{ flex: 1, minWidth: 180, padding: '6px 10px' }}
+                        value={newLoraSelection}
+                        onChange={(e) => setNewLoraSelection(e.target.value)}
+                      >
+                        {filteredAddLoraOptions.length === 0 ? (
+                          <option value="">未找到匹配的 LoRA，请换个关键词</option>
+                        ) : (
+                          filteredAddLoraOptions.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {isLoraFavorited(opt) ? `★ ${opt}` : opt}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <input
+                        type="number"
+                        className="input tabular"
+                        style={{ width: 72, padding: '6px 8px' }}
+                        min={0}
+                        max={2}
+                        step={0.05}
+                        value={newLoraStrength}
+                        onChange={(e) => setNewLoraStrength(Number(e.target.value) || 0.8)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={!newLoraSelection || filteredAddLoraOptions.length === 0}
+                        onClick={() => {
+                          if (!newLoraSelection) return;
+                          const nextIdx =
+                            slots.reduce((max, s) => Math.max(max, s.index), 0) + 1;
+                          const formatted = formatLoraForPanel(newLoraSelection, ctrl.loaderKind);
+                          const nextSlots: PowerLoraSlot[] = [
+                            ...slots,
+                            {
+                              index: nextIdx,
+                              on: true,
+                              lora: formatted,
+                              strength: newLoraStrength,
+                              strengthTwo: ctrl.loaderKind === 'lora_manager' ? newLoraStrength : null
+                            }
+                          ];
+                          setOverrides((prev) => ({
+                            ...prev,
+                            loraPanels: {
+                              ...(prev.loraPanels || {}),
+                              [ctrl.nodeId]: nextSlots
+                            }
+                          }));
+                          setAddingLoraNodeId(null);
+                          setAddLoraSearch('');
+                          onNotify(`已添加 LoRA：${formatted}`);
+                        }}
+                      >
+                        加入面板
+                      </button>
+                    </div>
                   </div>
                 )}
 
                 {savingRecipeOpen && (
-                  <div className="card-soft" style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <input
-                      className="input"
-                      style={{ flex: 1, padding: '6px 10px' }}
-                      placeholder="输入新配方名称（如：通透厚涂日常组合）..."
-                      value={newRecipeName}
-                      onChange={(e) => setNewRecipeName(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={handleConfirmSaveRecipe}
-                    >
-                      确认保存
-                    </button>
+                  <div className="card-soft" style={{ flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        className="input"
+                        style={{ flex: 1, minWidth: 170, padding: '6px 10px' }}
+                        placeholder="输入新配方名称（如：通透厚涂日常组合）..."
+                        value={newRecipeName}
+                        onChange={(e) => setNewRecipeName(e.target.value)}
+                      />
+                      <input
+                        className="input"
+                        list="studio-recipe-group-list"
+                        style={{ width: 150, padding: '6px 10px' }}
+                        placeholder="分组（可选/可手输）"
+                        value={newRecipeGroup}
+                        onChange={(e) => setNewRecipeGroup(e.target.value)}
+                      />
+                      <datalist id="studio-recipe-group-list">
+                        {recipeGroups.map((g) => (
+                          <option key={g} value={g} />
+                        ))}
+                      </datalist>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => void handleConfirmSaveRecipe()}
+                      >
+                        确认保存
+                      </button>
+                    </div>
+                    {selectedLocalPreviewPath && !livePreviewIsVideo && (
+                      <label
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 11.5,
+                          color: 'var(--text-secondary)',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={attachPreviewOnSave}
+                          onChange={(e) => setAttachPreviewOnSave(e.target.checked)}
+                        />
+                        附带当前预览图作为方案展示图
+                      </label>
+                    )}
                   </div>
                 )}
 
                 {availableRecipes.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>一键配方:</span>
-                    {availableRecipes.map((rec) => (
-                      <button
-                        key={rec.id}
-                        type="button"
-                        className={`chip-btn ${appliedRecipeId === rec.id ? 'active' : ''}`}
-                        onClick={() => applyRecipe(rec)}
-                        title={rec.description}
-                      >
-                        {rec.name} ({rec.items.length})
-                      </button>
-                    ))}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {recipeQuickGroups.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+                        <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>方案分组:</span>
+                        <button
+                          type="button"
+                          className={`chip-btn ${recipeGroupFilter === 'ALL' ? 'active' : ''}`}
+                          onClick={() => setRecipeGroupFilter('ALL')}
+                        >
+                          全部 ({availableRecipes.length})
+                        </button>
+                        {recipeQuickGroups.map((g) => (
+                          <button
+                            key={g}
+                            type="button"
+                            className={`chip-btn ${recipeGroupFilter === g ? 'active' : ''}`}
+                            onClick={() => setRecipeGroupFilter(g)}
+                          >
+                            {g}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>一键配方:</span>
+                      {filteredQuickRecipes.map((rec) => (
+                        <button
+                          key={rec.id}
+                          type="button"
+                          className={`chip-btn ${appliedRecipeId === rec.id ? 'active' : ''}`}
+                          onClick={() => applyRecipe(rec)}
+                          title={rec.description}
+                        >
+                          {rec.pinned && <Pin size={10} />}
+                          {rec.name} ({rec.items.length})
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -3092,8 +3799,8 @@ export const StudioView: React.FC<Props> = ({
                   </div>
                 )}
 
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ position: 'relative', flex: 1, minWidth: 180 }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', flex: 1, minWidth: 160 }}>
                     <Search
                       size={13}
                       style={{
@@ -3119,7 +3826,28 @@ export const StudioView: React.FC<Props> = ({
                   >
                     仅看已开 ({activeSlots.length})
                   </button>
+                  <button
+                    type="button"
+                    className={`chip-btn ${onlyFavLoras ? 'active' : ''}`}
+                    onClick={() => setOnlyFavLoras((v) => !v)}
+                  >
+                    <Star size={11} /> 仅看收藏 ({favCount})
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip-btn ${favFirstView ? 'active' : ''}`}
+                    onClick={() => setFavFirstView((v) => !v)}
+                    title="视觉置顶收藏的 LoRA，不改变实际串联执行顺序"
+                  >
+                    {favFirstView ? '收藏视觉置顶中' : '收藏优先展示'}
+                  </button>
                 </div>
+
+                {favFirstView && (
+                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                    当前为「收藏视觉置顶」模式，仅影响显示顺序不改串联；关闭后可拖拽或点左右箭头调整真实 LoRA 串联先后顺序。
+                  </div>
+                )}
 
                 {categories.length > 1 && (
                   <div className="chip-row">
@@ -3137,35 +3865,134 @@ export const StudioView: React.FC<Props> = ({
                 )}
 
                 <div className="lora-grid">
-                  {filteredSlots.map((slot) => {
+                  {displayedEntries.map(({ slot, chainPos }) => {
                     const info = activeCatalogMap.get(slot.lora);
                     const shortName = slot.lora.split(/[\\/]/).pop() || slot.lora;
+                    const isFav = isLoraFavorited(slot.lora);
+                    const canReorder = !favFirstView;
+                    const isDragTarget =
+                      dragOverLoraPos?.nodeId === ctrl.nodeId &&
+                      dragOverLoraPos.pos === chainPos &&
+                      draggingLoraPos?.pos !== chainPos;
                     return (
-                      <div key={slot.index} className={`lora-card ${slot.on ? 'on' : ''}`}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                          <div style={{ minWidth: 0 }}>
-                            <div
-                              style={{
-                                fontSize: 12,
-                                fontWeight: 700,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap'
-                              }}
-                              title={slot.lora}
-                            >
-                              <span style={{ color: 'var(--accent-pink)', marginRight: 4 }} className="tabular">
-                                #{slot.index}
-                              </span>
-                              {info?.styleNote || shortName}
-                            </div>
-                            {info?.category && (
-                              <span style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
-                                {info.category}
+                      <div
+                        key={`${slot.index}-${chainPos}`}
+                        draggable={canReorder}
+                        onDragStart={(e) => {
+                          if (!canReorder) return;
+                          setDraggingLoraPos({ nodeId: ctrl.nodeId, pos: chainPos });
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', String(chainPos));
+                        }}
+                        onDragOver={(e) => {
+                          if (!canReorder || draggingLoraPos?.nodeId !== ctrl.nodeId) return;
+                          e.preventDefault();
+                          if (draggingLoraPos.pos !== chainPos) {
+                            setDragOverLoraPos({ nodeId: ctrl.nodeId, pos: chainPos });
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (
+                            dragOverLoraPos?.nodeId === ctrl.nodeId &&
+                            dragOverLoraPos.pos === chainPos
+                          ) {
+                            setDragOverLoraPos(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (
+                            canReorder &&
+                            draggingLoraPos?.nodeId === ctrl.nodeId &&
+                            draggingLoraPos.pos !== chainPos
+                          ) {
+                            reorderLoraSlots(ctrl.nodeId, slots, draggingLoraPos.pos, chainPos);
+                            onNotify(`已调整 LoRA 串联顺序至链 #${chainPos + 1}`);
+                          }
+                          setDraggingLoraPos(null);
+                          setDragOverLoraPos(null);
+                        }}
+                        onDragEnd={() => {
+                          setDraggingLoraPos(null);
+                          setDragOverLoraPos(null);
+                        }}
+                        className={`lora-card ${slot.on ? 'on' : ''} ${
+                          isDragTarget ? 'drag-over' : ''
+                        }`}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1 }}>
+                            {canReorder && (
+                              <span
+                                className="recipe-drag-handle"
+                                title="按住拖拽调整 LoRA 串联先后顺序"
+                              >
+                                <GripVertical size={12} />
                               </span>
                             )}
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap'
+                                }}
+                                title={slot.lora}
+                              >
+                                <span
+                                  className="lora-order-pill tabular"
+                                  title="ComfyUI 真实串联执行顺位"
+                                >
+                                  链 #{chainPos + 1}
+                                </span>
+                                {info?.styleNote || shortName}
+                              </div>
+                              {info?.category && (
+                                <span style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
+                                  {info.category}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                            {canReorder && slots.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  style={{ padding: '2px 4px' }}
+                                  disabled={chainPos === 0}
+                                  title="串联顺序前移一位"
+                                  onClick={() =>
+                                    reorderLoraSlots(ctrl.nodeId, slots, chainPos, chainPos - 1)
+                                  }
+                                >
+                                  <ChevronLeft size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  style={{ padding: '2px 4px' }}
+                                  disabled={chainPos === slots.length - 1}
+                                  title="串联顺序后移一位"
+                                  onClick={() =>
+                                    reorderLoraSlots(ctrl.nodeId, slots, chainPos, chainPos + 1)
+                                  }
+                                >
+                                  <ChevronRight size={11} />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              className={`lora-fav-btn ${isFav ? 'active' : ''}`}
+                              title={isFav ? '取消收藏 LoRA' : '收藏/置顶展示此 LoRA'}
+                              onClick={() => onToggleFavoriteLora(slot.lora)}
+                            >
+                              <Star size={12} fill={isFav ? '#f59e0b' : 'none'} />
+                            </button>
                             <ToggleSwitch
                               checked={slot.on}
                               label={slot.lora}
@@ -3179,7 +4006,9 @@ export const StudioView: React.FC<Props> = ({
                               style={{ padding: '2px 5px' }}
                               title="从面板移除此 LoRA 槽位"
                               onClick={() => {
-                                const nextSlots = slots.filter((s) => s.index !== slot.index);
+                                const nextSlots = slots
+                                  .filter((s) => s.index !== slot.index)
+                                  .map((s, idx) => ({ ...s, index: idx + 1 }));
                                 setOverrides((prev) => ({
                                   ...prev,
                                   loraPanels: {
@@ -3213,7 +4042,7 @@ export const StudioView: React.FC<Props> = ({
                               const val = formatLoraForPanel(opt, ctrl.loaderKind);
                               return (
                                 <option key={opt} value={val}>
-                                  {opt}
+                                  {isLoraFavorited(opt) ? `★ ${opt}` : opt}
                                 </option>
                               );
                             })}
@@ -3240,10 +4069,192 @@ export const StudioView: React.FC<Props> = ({
             );
           })}
 
+          {/* Core Model Switcher (UNet / Checkpoint / CLIP / VAE) */}
+          {modelControls.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="collapse-btn"
+                onClick={() => setShowModelSwitcher((v) => !v)}
+              >
+                <span>核心模型与组件切换（底模 · CLIP · VAE，{modelControls.length} 项）</span>
+                {showModelSwitcher ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+
+              {showModelSwitcher && (
+                <div className={modelControls.length > 1 ? 'bento-pair' : undefined}>
+                  {modelControls.map((ctrl) => {
+                    const isCheckpoint =
+                      ctrl.modelBucket === 'checkpoints' ||
+                      ctrl.nodeType.startsWith('CheckpointLoader') ||
+                      ctrl.nodeType === 'ImageOnlyCheckpointLoader' ||
+                      ctrl.nodeType === 'unCLIPCheckpointLoader';
+                    const isClip =
+                      ctrl.modelBucket === 'text_encoders' ||
+                      ctrl.nodeType === 'CLIPLoader' ||
+                      ctrl.nodeType === 'CLIPLoaderGGUF' ||
+                      ctrl.nodeType === 'DualCLIPLoader' ||
+                      ctrl.nodeType === 'DualCLIPLoaderGGUF';
+                    const isVae =
+                      ctrl.modelBucket === 'vae' || ctrl.nodeType === 'VAELoader';
+                    const fieldKey =
+                      ctrl.fieldName ||
+                      (isCheckpoint
+                        ? 'ckpt_name'
+                        : isClip
+                          ? 'clip_name'
+                          : isVae
+                            ? 'vae_name'
+                            : 'unet_name');
+                    const modelVal = getNodeValue(ctrl.nodeId, fieldKey, ctrl.modelName);
+                    const dtypeVal = getNodeValue(
+                      ctrl.nodeId,
+                      'weight_dtype',
+                      ctrl.weightDtype || 'default'
+                    );
+                    const rawOptions = isCheckpoint
+                      ? [...(liveObjectInfo?.ckptNames || []), ...localModelOptions.checkpoints]
+                      : isClip
+                        ? [...(liveObjectInfo?.clipNames || []), ...localModelOptions.text_encoders]
+                        : isVae
+                          ? [...(liveObjectInfo?.vaeNames || []), ...localModelOptions.vae]
+                          : [...(liveObjectInfo?.unetNames || []), ...localModelOptions.diffusion];
+                    const options: string[] = [];
+                    const seenOpts = new Set<string>();
+                    for (const raw of rawOptions) {
+                      const clean = String(raw || '').trim();
+                      if (!clean) continue;
+                      const key = clean.replace(/\\/g, '/').toLowerCase();
+                      if (seenOpts.has(key)) continue;
+                      seenOpts.add(key);
+                      options.push(clean);
+                    }
+                    const matchedOpt = matchModelFilename(modelVal, options).matched || '';
+                    const fieldLabel = isCheckpoint
+                      ? '融合大模型 (Checkpoint)'
+                      : isClip
+                        ? ctrl.secondaryFieldName
+                          ? '文本编码器 1 (CLIP 1)'
+                          : '文本编码器 (CLIP)'
+                        : isVae
+                          ? 'VAE 解码器'
+                          : '底模 (UNet)';
+                    const secondaryVal = ctrl.secondaryFieldName
+                      ? getNodeValue(
+                          ctrl.nodeId,
+                          ctrl.secondaryFieldName,
+                          ctrl.secondaryModelName || ''
+                        )
+                      : '';
+                    const matchedSecondaryOpt = ctrl.secondaryFieldName
+                      ? matchModelFilename(secondaryVal, options).matched || ''
+                      : '';
+
+                    return (
+                      <div className="card" key={ctrl.nodeId}>
+                        <div className="card-title">
+                          <span>{ctrl.title}</span>
+                          <span className="pill pill-slate" style={{ fontSize: 10 }}>
+                            {ctrl.nodeType}
+                          </span>
+                        </div>
+                        <div className="field">
+                          <label>{fieldLabel}</label>
+                          {options.length > 0 ? (
+                            <select
+                              className="select"
+                              value={matchedOpt}
+                              onChange={(e) => {
+                                if (e.target.value) setNodeOverride(ctrl.nodeId, fieldKey, e.target.value);
+                              }}
+                            >
+                              {!matchedOpt && (
+                                <option value="">{modelVal} (当前)</option>
+                              )}
+                              {options.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              className="input"
+                              value={modelVal}
+                              onChange={(e) =>
+                                setNodeOverride(ctrl.nodeId, fieldKey, e.target.value)
+                              }
+                            />
+                          )}
+                        </div>
+                        {ctrl.secondaryFieldName && (
+                          <div className="field">
+                            <label>文本编码器 2 (CLIP 2)</label>
+                            {options.length > 0 ? (
+                              <select
+                                className="select"
+                                value={matchedSecondaryOpt}
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    setNodeOverride(
+                                      ctrl.nodeId,
+                                      ctrl.secondaryFieldName!,
+                                      e.target.value
+                                    );
+                                  }
+                                }}
+                              >
+                                {!matchedSecondaryOpt && (
+                                  <option value="">{secondaryVal} (当前)</option>
+                                )}
+                                {options.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                className="input"
+                                value={secondaryVal}
+                                onChange={(e) =>
+                                  setNodeOverride(
+                                    ctrl.nodeId,
+                                    ctrl.secondaryFieldName!,
+                                    e.target.value
+                                  )
+                                }
+                              />
+                            )}
+                          </div>
+                        )}
+                        {ctrl.nodeType === 'UNETLoader' && (
+                          <div className="field">
+                            <label>精度 (weight_dtype)</label>
+                            <select
+                              className="select"
+                              value={dtypeVal}
+                              onChange={(e) =>
+                                setNodeOverride(ctrl.nodeId, 'weight_dtype', e.target.value)
+                              }
+                            >
+                              <option value="default">default</option>
+                              <option value="fp8_e4m3fn">fp8_e4m3fn</option>
+                              <option value="fp8_e4m3fn_fast">fp8_e4m3fn_fast</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
           {/* Collapsible Technical Parameters */}
           {(negPrompts.length > 0 ||
             templatePrompts.length > 0 ||
-            modelControls.length > 0 ||
             samplerControls.length > 0 ||
             seedControls.length > 0 ||
             saveControls.length > 0) && (
@@ -3253,81 +4264,14 @@ export const StudioView: React.FC<Props> = ({
                 className="collapse-btn"
                 onClick={() => setShowAdvanced((v) => !v)}
               >
-                <span>底模选择、采样器、种子与高级参数</span>
+                <span>采样器、种子与高级参数</span>
                 {showAdvanced ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
               </button>
 
               {showAdvanced && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {(modelControls.length > 0 || samplerControls.length > 0 || seedControls.length > 0) && (
+                  {(samplerControls.length > 0 || seedControls.length > 0) && (
                     <div className="bento-pair">
-                      {modelControls.map((ctrl) => {
-                        const fieldKey = ctrl.nodeType === 'UNETLoader' ? 'unet_name' : 'ckpt_name';
-                        const modelVal = getNodeValue(ctrl.nodeId, fieldKey, ctrl.modelName);
-                        const dtypeVal = getNodeValue(
-                          ctrl.nodeId,
-                          'weight_dtype',
-                          ctrl.weightDtype || 'default'
-                        );
-                        const options =
-                          ctrl.nodeType === 'UNETLoader'
-                            ? localModelOptions.diffusion
-                            : localModelOptions.checkpoints;
-
-                        return (
-                          <div className="card" key={ctrl.nodeId}>
-                            <div className="card-title">
-                              <span>{ctrl.title}</span>
-                            </div>
-                            <div className="field">
-                              <label>主模型选择</label>
-                              {options.length > 0 ? (
-                                <select
-                                  className="select"
-                                  value={options.includes(modelVal) ? modelVal : ''}
-                                  onChange={(e) => {
-                                    if (e.target.value) setNodeOverride(ctrl.nodeId, fieldKey, e.target.value);
-                                  }}
-                                >
-                                  {!options.includes(modelVal) && (
-                                    <option value="">{modelVal} (当前)</option>
-                                  )}
-                                  {options.map((opt) => (
-                                    <option key={opt} value={opt}>
-                                      {opt}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : (
-                                <input
-                                  className="input"
-                                  value={modelVal}
-                                  onChange={(e) =>
-                                    setNodeOverride(ctrl.nodeId, fieldKey, e.target.value)
-                                  }
-                                />
-                              )}
-                            </div>
-                            {ctrl.nodeType === 'UNETLoader' && (
-                              <div className="field">
-                                <label>精度 (weight_dtype)</label>
-                                <select
-                                  className="select"
-                                  value={dtypeVal}
-                                  onChange={(e) =>
-                                    setNodeOverride(ctrl.nodeId, 'weight_dtype', e.target.value)
-                                  }
-                                >
-                                  <option value="default">default</option>
-                                  <option value="fp8_e4m3fn">fp8_e4m3fn</option>
-                                  <option value="fp8_e4m3fn_fast">fp8_e4m3fn_fast</option>
-                                </select>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-
                       {samplerControls.map((ctrl) => {
                         const seed = getNodeValue(ctrl.nodeId, 'seed', ctrl.seed);
                         const steps = getNodeValue(ctrl.nodeId, 'steps', ctrl.steps);
@@ -3651,19 +4595,21 @@ export const StudioView: React.FC<Props> = ({
               disabled={!canStartQueue}
               onClick={() => void handleQueue()}
               title={
-                hasMissingModels && !bypassModelLock
-                  ? `缺少 ${missingDeps.length} 个必需模型，请先补齐、配置目录或点击忽略锁定`
-                  : hasMissingNodes
-                    ? `缺少 ${missingCustomNodes.length} 个自定义节点，请先安装或刷新节点状态`
+                isCoreModelLocked
+                  ? `缺少 ${missingCoreDeps.length} 个底模/核心组件，请先补齐、配置目录或点击忽略锁定`
+                  : isNodeLocked
+                    ? `缺少 ${missingCustomNodes.length} 个自定义节点，请先安装或点击忽略节点锁定`
                     : undefined
               }
             >
               <Play size={16} />{' '}
-              {hasMissingModels && !bypassModelLock
-                ? `缺少 ${missingDeps.length} 个模型 · 无法启用出图`
-                : hasMissingNodes
+              {isCoreModelLocked
+                ? `缺少 ${missingCoreDeps.length} 个底模 · 无法启用出图`
+                : isNodeLocked
                   ? `缺少 ${missingCustomNodes.length} 个节点 · 无法启用出图`
-                  : '开始创作 (Ctrl + Enter)'}
+                  : missingLoraDeps.length > 0
+                    ? `开始创作 · 自动跳过 ${missingLoraDeps.length} 支缺失 LoRA`
+                    : '开始创作 (Ctrl + Enter)'}
             </button>
           ) : (
             <button
@@ -3690,11 +4636,17 @@ export const StudioView: React.FC<Props> = ({
             </button>
           )}
 
-          {(hasMissingModels || hasMissingNodes) && (
+          {(isCoreModelLocked || isNodeLocked) ? (
             <div style={{ fontSize: 11.5, color: 'var(--accent-rose)', textAlign: 'center' }}>
-              {hasMissingModels
-                ? '请先下载左侧提示的缺失模型并点击“刷新模型”，模型齐全后即可出图。'
-                : '请先安装左侧提示的缺失自定义节点并重启 ComfyUI 引擎后出图。'}
+              {isCoreModelLocked
+                ? '请先下载左侧提示的底模或核心组件并点击“刷新模型”，或点“忽略锁定继续”解锁。'
+                : '请先安装左侧提示的缺失自定义节点并重启 ComfyUI 引擎，或点“忽略节点锁定继续”。'}
+            </div>
+          ) : (bypassModelLock || bypassNodeLock || missingLoraDeps.length > 0) && (
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', textAlign: 'center' }}>
+              {missingLoraDeps.length > 0
+                ? `已启用防卡死保护：提交出图时会自动跳过 ${missingLoraDeps.length} 支本地未找到的 LoRA。`
+                : '已手动忽略检测锁定，可直接提交工作流给 ComfyUI 执行。'}
             </div>
           )}
 
@@ -4097,22 +5049,50 @@ export const StudioView: React.FC<Props> = ({
         initialValues={k2InitialValues}
         onApplyToNode={(vals) => {
           if (!k2NodeControl) return;
-          setOverrides((prev) => ({
-            ...prev,
-            [k2NodeControl.nodeId]: {
-              ...(prev[k2NodeControl.nodeId] || {}),
-              角色: vals.charId,
-              母题: vals.motifId,
-              画幅: vals.aspect,
-              服装: vals.costume,
-              单品: vals.item,
-              画面不显示英文: vals.noText,
-              覆盖提示词: '',
-              每次重随机: false
+          setOverrides((prev) => {
+            const next: WorkflowOverrides = {
+              ...prev,
+              [k2NodeControl.nodeId]: {
+                ...(prev[k2NodeControl.nodeId] || {}),
+                角色: vals.charId === NO_CHAR_ID ? 'miku' : vals.charId,
+                母题: vals.motifId,
+                画幅: vals.aspect,
+                服装: vals.costume,
+                单品: vals.item,
+                画面不显示英文: vals.noText,
+                覆盖提示词: vals.overridePrompt || '',
+                每次重随机: false
+              }
+            };
+            const dimTarget = dimensionControls[0];
+            if (dimTarget) {
+              const aspectDims: Record<string, [number, number]> = {
+                '3:4': [1248, 1664],
+                '1:1': [1536, 1536],
+                '2:3': [1152, 1728],
+                '3:2': [1728, 1152],
+                '4:3': [1664, 1248],
+                '4:5': [1344, 1664],
+                '16:9': [1664, 960],
+                '9:16': [960, 1664]
+              };
+              const mapped = aspectDims[vals.aspect];
+              if (mapped) {
+                next[dimTarget.nodeId] = {
+                  ...(prev[dimTarget.nodeId] || {}),
+                  width: mapped[0],
+                  height: mapped[1]
+                };
+              }
             }
-          }));
+            return next;
+          });
           setK2ModalOpen(false);
-          onNotify(`已应用 K2 出题参数：${vals.charId} × ${vals.motifId}`);
+          onNotify(
+            vals.charId === NO_CHAR_ID
+              ? `已生成原创无角色长文并应用：${vals.motifId}`
+              : `已应用 K2 出题参数：${vals.charId} × ${vals.motifId}`
+          );
         }}
         onInjectPrompt={(text, summary) => {
           if (k2TargetPromptNodeId) {

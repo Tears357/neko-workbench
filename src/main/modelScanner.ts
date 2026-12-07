@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ModelCategory, ModelFileItem, ModelHubSourceId, ModelScanResult } from '../shared/types';
+import type {
+  BaseModelRule,
+  ModelCategory,
+  ModelFileItem,
+  ModelHubSourceId,
+  ModelScanResult
+} from '../shared/types';
+import { classifyBaseModelName, matchCustomBaseModelRule } from '../core/baseModelClassifier';
 
 const MODEL_EXTS = new Set(['.safetensors', '.ckpt', '.pt', '.pth', '.bin', '.gguf', '.onnx']);
 const PREVIEW_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
@@ -8,13 +15,18 @@ const PREVIEW_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
 const STANDARD_MODEL_SUBDIRS = new Set([
   'checkpoints',
   'checkpoint',
+  'ckpt',
   'diffusion_models',
+  'diffusion',
   'unet',
   'unets',
   'loras',
   'lora',
+  'lora_models',
   'text_encoders',
+  'text_encoder',
   'clip',
+  'clip_encoders',
   't5',
   'vae',
   'vae_approx',
@@ -277,17 +289,12 @@ export function discoverExtraModelYamlFiles(
   return unique;
 }
 
-export function inferLocalBaseModel(relativePath: string, fileName: string): string {
-  const s = `${relativePath} ${fileName}`.toLowerCase();
-  if (/flux|krea/.test(s)) return 'FLUX / Krea2';
-  if (/moss/.test(s)) return 'MOSS';
-  if (/illustrious|ilxl|\bil_/.test(s)) return 'Illustrious';
-  if (/pony/.test(s)) return 'Pony';
-  if (/sdxl|_xl\b|xl_/.test(s)) return 'SDXL';
-  if (/wan2|wan_2|wan21|wan22/.test(s)) return 'Wan';
-  if (/qwen/.test(s)) return 'Qwen';
-  if (/sd1\.?5|sd15/.test(s)) return 'SD1.5';
-  return '未分类';
+export function inferLocalBaseModel(
+  relativePath: string,
+  fileName: string,
+  customRules: BaseModelRule[] = []
+): string {
+  return classifyBaseModelName(`${relativePath} ${fileName}`, customRules).baseModel;
 }
 
 interface SidecarMeta {
@@ -301,13 +308,44 @@ interface SidecarMeta {
   tags?: string[];
 }
 
-function readSidecarMeta(dirPath: string, fileName: string): SidecarMeta {
+function parseTriggerTextFile(filePath: string): string[] {
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8').trim();
+    if (!raw) return [];
+    const tokens = raw
+      .split(/[\r\n,，]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0 && t.length <= 160);
+    return Array.from(new Set(tokens)).slice(0, 16);
+  } catch {
+    return [];
+  }
+}
+
+function countModelFilesInDir(dirPath: string): number {
+  try {
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    let count = 0;
+    for (const ent of entries) {
+      if (ent.isFile() && MODEL_EXTS.has(path.extname(ent.name).toLowerCase())) {
+        count += 1;
+        if (count > 1) return count;
+      }
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+function readSidecarMeta(dirPath: string, fileName: string, singleModelInDir: boolean): SidecarMeta {
   const stem = fileName.slice(0, fileName.length - path.extname(fileName).length);
   const candidates = [
     path.join(dirPath, `${stem}.neko-meta.json`),
     path.join(dirPath, `${stem}.civitai.info`),
     path.join(dirPath, `${stem}.json`)
   ];
+  let out: SidecarMeta = {};
   for (const p of candidates) {
     if (!fs.existsSync(p)) continue;
     try {
@@ -317,7 +355,7 @@ function readSidecarMeta(dirPath: string, fileName: string): SidecarMeta {
         : Array.isArray(parsed.trainedWords)
           ? parsed.trainedWords.map(String)
           : undefined;
-      return {
+      out = {
         baseModel: parsed.baseModel ? String(parsed.baseModel) : undefined,
         triggerWords: trainedWords,
         source: parsed.source ? (String(parsed.source) as ModelHubSourceId) : undefined,
@@ -327,19 +365,46 @@ function readSidecarMeta(dirPath: string, fileName: string): SidecarMeta {
         description: parsed.description ? String(parsed.description) : undefined,
         tags: Array.isArray(parsed.tags) ? parsed.tags.map(String) : undefined
       };
+      break;
     } catch {
       // ignore malformed sidecar
     }
   }
-  return {};
+
+  if (!out.triggerWords || out.triggerWords.length === 0) {
+    const txtCandidates = [path.join(dirPath, `${stem}.txt`)];
+    if (singleModelInDir) {
+      txtCandidates.push(
+        path.join(dirPath, 'trigger.txt'),
+        path.join(dirPath, 'trigger word.txt'),
+        path.join(dirPath, 'trigger words.txt'),
+        path.join(dirPath, '触发词.txt'),
+        path.join(dirPath, '提示词.txt')
+      );
+    }
+    for (const tp of txtCandidates) {
+      if (!fs.existsSync(tp)) continue;
+      const words = parseTriggerTextFile(tp);
+      if (words.length > 0) {
+        out.triggerWords = words;
+        break;
+      }
+    }
+  }
+
+  return out;
 }
 
 function mapFolderToCategory(topFolder: string): ModelCategory {
   const f = topFolder.toLowerCase();
-  if (f === 'diffusion_models' || f === 'unet' || f === 'unets') return 'diffusion';
-  if (f === 'checkpoints' || f === 'checkpoint') return 'checkpoints';
-  if (f === 'loras' || f === 'lora') return 'loras';
-  if (f === 'text_encoders' || f === 'clip' || f === 't5') return 'text_encoders';
+  if (f === 'diffusion_models' || f === 'diffusion' || f === 'unet' || f === 'unets') {
+    return 'diffusion';
+  }
+  if (f === 'checkpoints' || f === 'checkpoint' || f === 'ckpt') return 'checkpoints';
+  if (f === 'loras' || f === 'lora' || f === 'lora_models') return 'loras';
+  if (f === 'text_encoders' || f === 'text_encoder' || f === 'clip' || f === 'clip_encoders' || f === 't5') {
+    return 'text_encoders';
+  }
   if (f === 'vae' || f === 'vae_approx') return 'vae';
   if (f === 'controlnet' || f === 'controlnet_lora' || f === 'control_lora') return 'controlnet';
   if (
@@ -354,7 +419,7 @@ function mapFolderToCategory(topFolder: string): ModelCategory {
   return 'other';
 }
 
-function findPreviewImage(dirPath: string, fileName: string): string | undefined {
+function findPreviewImage(dirPath: string, fileName: string, singleModelInDir: boolean): string | undefined {
   const stem = fileName.slice(0, fileName.length - path.extname(fileName).length);
   for (const ext of PREVIEW_EXTS) {
     const candidate1 = path.join(dirPath, `${stem}${ext}`);
@@ -362,13 +427,22 @@ function findPreviewImage(dirPath: string, fileName: string): string | undefined
     const candidate2 = path.join(dirPath, `${stem}.preview${ext}`);
     if (fs.existsSync(candidate2)) return candidate2;
   }
+  if (singleModelInDir) {
+    for (const base of ['preview', 'preview_1', 'cover']) {
+      for (const ext of PREVIEW_EXTS) {
+        const cand = path.join(dirPath, `${base}${ext}`);
+        if (fs.existsSync(cand)) return cand;
+      }
+    }
+  }
   return undefined;
 }
 
 export function scanModels(
   comfyUiDir: string,
   sharedModelsDir: string,
-  extraModelDirs: string[] = []
+  extraModelDirs: string[] = [],
+  customRules: BaseModelRule[] = []
 ): ModelScanResult {
   const rawRoots: Array<{ label: string; path: string }> = [];
   if (sharedModelsDir) {
@@ -464,8 +538,22 @@ export function scanModels(
       const cleanRel = finalRel || fileName;
       const relDir = path.posix.dirname(cleanRel);
       const subfolder = relDir && relDir !== '.' ? relDir : '';
-      const meta = readSidecarMeta(currentDir, fileName);
-      const baseModel = meta.baseModel || inferLocalBaseModel(cleanRel, fileName);
+      const singleModelInDir = countModelFilesInDir(currentDir) === 1;
+      const meta = readSidecarMeta(currentDir, fileName, singleModelInDir);
+      const customRuleHit = matchCustomBaseModelRule(
+        `${cleanRel} ${fileName} ${fullPath}`,
+        customRules
+      );
+      let baseModel = '';
+      let matchedRuleName: string | undefined;
+      if (customRuleHit) {
+        baseModel = customRuleHit.name.trim();
+        matchedRuleName = baseModel;
+      } else if (meta.baseModel && meta.baseModel !== '未分类') {
+        baseModel = meta.baseModel;
+      } else {
+        baseModel = classifyBaseModelName(`${cleanRel} ${fileName}`, []).baseModel;
+      }
 
       items.push({
         id: fullPath,
@@ -477,9 +565,10 @@ export function scanModels(
         folderName: topFolder || 'models',
         sizeBytes: st.size,
         mtimeMs: st.mtimeMs,
-        previewPath: findPreviewImage(currentDir, fileName),
+        previewPath: findPreviewImage(currentDir, fileName, singleModelInDir),
         rootLabel,
         baseModel,
+        matchedRuleName,
         triggerWords: meta.triggerWords,
         source: meta.source || 'local',
         sourceUrl: meta.sourceUrl,
@@ -506,7 +595,7 @@ export function scanModels(
     depth: number,
     fixedCategoryRoot: boolean
   ) => {
-    if (depth > 4) return;
+    if (depth > 8) return;
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(currentDir, { withFileTypes: true });
@@ -561,6 +650,21 @@ export function scanModels(
   }
 
   items.sort((a, b) => b.sizeBytes - a.sizeBytes);
+
+  const byFilename = new Map<string, string[]>();
+  for (const item of items) {
+    const key = item.name.toLowerCase();
+    const arr = byFilename.get(key) || [];
+    arr.push(item.fullPath);
+    byFilename.set(key, arr);
+  }
+  for (const item of items) {
+    const matches = byFilename.get(item.name.toLowerCase());
+    if (matches && matches.length > 1) {
+      item.sameNameCount = matches.length;
+      item.sameNamePaths = matches;
+    }
+  }
 
   return {
     totalFiles: items.length,

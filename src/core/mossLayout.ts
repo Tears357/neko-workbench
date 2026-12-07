@@ -57,6 +57,14 @@ export function inferCanvasResolution(
     return { width, height };
   }
 
+  const dimCtrl = controls.find((c) => c.kind === 'dimensions');
+  if (dimCtrl && dimCtrl.kind === 'dimensions') {
+    const ov = overrides[dimCtrl.nodeId] || {};
+    const width = Math.max(256, Math.round(Number(ov.width ?? dimCtrl.width) || 1024));
+    const height = Math.max(256, Math.round(Number(ov.height ?? dimCtrl.height) || 1024));
+    return { width, height };
+  }
+
   let width = 1024;
   let height = 1024;
   for (const c of controls) {

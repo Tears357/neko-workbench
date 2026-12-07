@@ -23,12 +23,14 @@ export interface RecentImportedWorkflow {
   filePath: string;
   name: string;
   openedAt: number;
+  baseModel?: string;
+  category?: WorkflowCategory;
 }
 
 export interface SessionDraft {
   lastTab?: 'create' | 'video';
   createSubmode?: WorkflowCategory;
-  txtSeriesFilter?: 'all' | 'krea2' | 'moss';
+  txtSeriesFilter?: string;
   lastPresetId?: string | null;
   lastImportedPath?: string | null;
   recentImported?: RecentImportedWorkflow[];
@@ -145,13 +147,22 @@ export function pushPromptHistory(prompt: string): string[] {
   return next;
 }
 
-export function pushRecentImported(filePath: string): RecentImportedWorkflow[] {
+export function pushRecentImported(
+  filePath: string,
+  meta?: { baseModel?: string; category?: WorkflowCategory }
+): RecentImportedWorkflow[] {
   const clean = String(filePath || '').trim();
   const current = loadSessionDraft().recentImported || [];
   if (!clean) return current;
   const name = clean.split(/[\\/]/).pop() || clean;
   const next: RecentImportedWorkflow[] = [
-    { filePath: clean, name, openedAt: Date.now() },
+    {
+      filePath: clean,
+      name,
+      openedAt: Date.now(),
+      baseModel: meta?.baseModel,
+      category: meta?.category
+    },
     ...current.filter((item) => item.filePath !== clean)
   ].slice(0, MAX_RECENT_IMPORTED);
   patchSessionDraft({ recentImported: next });

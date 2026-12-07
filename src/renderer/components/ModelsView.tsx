@@ -12,15 +12,20 @@ import {
   Globe,
   HardDrive,
   Image as ImageIcon,
+  Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
   Wifi,
   X
 } from 'lucide-react';
+import { BUILTIN_BASE_MODEL_LABELS } from '../../core/baseModelClassifier';
+import { buildModelSearchLinks } from '../../core/modelLookup';
 import type {
+  BaseModelRule,
   CivitaiCatalogItem,
   CivitaiCatalogMediaFilter,
   CivitaiCatalogMeta,
@@ -163,11 +168,17 @@ export const ModelsView: React.FC<Props> = ({
   const [category, setCategory] = useState<'all' | ModelCategory>('all');
   const [baseFilter, setBaseFilter] = useState<string>('all');
   const [subfolderFilter, setSubfolderFilter] = useState<string>('all');
-  const [localFilterPill, setLocalFilterPill] = useState<'all' | 'fav' | 'cover' | 'trigger'>('all');
+  const [localFilterPill, setLocalFilterPill] = useState<
+    'all' | 'fav' | 'cover' | 'trigger' | 'same_name'
+  >('all');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'size' | 'name' | 'mtime'>('size');
   const [selectedLocal, setSelectedLocal] = useState<ModelFileItem | null>(null);
   const [enrichingPath, setEnrichingPath] = useState<string>('');
+  const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [rulesDraft, setRulesDraft] = useState<BaseModelRule[]>([]);
+  const [newRuleName, setNewRuleName] = useState('');
+  const [newRuleKeywords, setNewRuleKeywords] = useState('');
 
   // Offline Civitai Catalog state (built-in + online auto-cache)
   const [catalogMeta, setCatalogMeta] = useState<CivitaiCatalogMeta | null>(null);
@@ -284,6 +295,11 @@ export const ModelsView: React.FC<Props> = ({
     return Object.entries(map).sort((a, b) => b[1] - a[1]);
   }, [scanResult, category]);
 
+  const sameNameFileCount = useMemo(
+    () => (scanResult?.items || []).filter((i) => (i.sameNameCount || 1) > 1).length,
+    [scanResult]
+  );
+
   const filteredLocal = useMemo(() => {
     const items = scanResult?.items || [];
     const q = search.trim().toLowerCase();
@@ -294,6 +310,7 @@ export const ModelsView: React.FC<Props> = ({
       if (localFilterPill === 'fav' && !favoritesSet.has(item.id)) return false;
       if (localFilterPill === 'cover' && !item.previewPath) return false;
       if (localFilterPill === 'trigger' && (!item.triggerWords || item.triggerWords.length === 0)) return false;
+      if (localFilterPill === 'same_name' && (item.sameNameCount || 1) <= 1) return false;
       if (q) {
         const hay = `${item.name} ${item.relativePath} ${(item.triggerWords || []).join(' ')} ${item.baseModel || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -747,22 +764,44 @@ export const ModelsView: React.FC<Props> = ({
                   </span>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {missingDeps.map((d) => (
-                    <button
-                      key={`${d.nodeId}-${d.filename}`}
-                      className="btn btn-sm"
-                      onClick={() => {
-                        const clean = d.filename.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || d.filename;
-                        setHubQuery(clean);
-                        setHubCategory(d.category);
-                        setHubSource('hf_mirror');
-                        setActiveTab('market');
-                        void runHubSearch({ source: 'hf_mirror', query: clean, category: d.category, page: 1 });
-                      }}
-                    >
-                      <Search size={11} /> 搜并下载 {d.filename}
-                    </button>
-                  ))}
+                  {missingDeps.map((d) => {
+                    const links = buildModelSearchLinks(d.filename);
+                    return (
+                      <div
+                        key={`${d.nodeId}-${d.filename}`}
+                        style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}
+                      >
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => {
+                            const clean =
+                              d.filename.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || d.filename;
+                            setHubQuery(clean);
+                            setHubCategory(d.category);
+                            setHubSource('hf_mirror');
+                            setActiveTab('market');
+                            void runHubSearch({
+                              source: 'hf_mirror',
+                              query: clean,
+                              category: d.category,
+                              page: 1
+                            });
+                          }}
+                        >
+                          <Search size={11} /> 搜并下载 {d.filename}
+                        </button>
+                        {links.directUrl && (
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => void window.workbench.openExternal(links.directUrl!)}
+                            title={links.directLabel}
+                          >
+                            <ExternalLink size={11} /> {links.isQuark ? '夸克网盘' : '直链'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -792,6 +831,20 @@ export const ModelsView: React.FC<Props> = ({
                   <option value="name">按名称排序</option>
                   <option value="mtime">按最新修改</option>
                 </select>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setRulesDraft(config?.baseModelRules ? [...config.baseModelRules] : []);
+                    setNewRuleName('');
+                    setNewRuleKeywords('');
+                    setRulesModalOpen(true);
+                  }}
+                  title="设定本地模型/同名文件自动识别规则，按关键词归类到底模与工作流分区"
+                >
+                  <SlidersHorizontal size={12} /> 分类规则
+                  {(config?.baseModelRules?.length || 0) > 0 && ` (${config?.baseModelRules?.length})`}
+                </button>
                 <span className="pill pill-slate tabular">共 {filteredLocal.length} 项</span>
               </div>
 
@@ -800,7 +853,10 @@ export const ModelsView: React.FC<Props> = ({
                   { id: 'all', label: '全部' },
                   { id: 'fav', label: '★ 仅看收藏' },
                   { id: 'cover', label: '有封面预览' },
-                  { id: 'trigger', label: '有触发词' }
+                  { id: 'trigger', label: '有触发词' },
+                  ...(sameNameFileCount > 0
+                    ? [{ id: 'same_name', label: `同名文件 (${sameNameFileCount})` }]
+                    : [])
                 ].map((p) => (
                   <button
                     key={p.id}
@@ -914,6 +970,12 @@ export const ModelsView: React.FC<Props> = ({
                 <div style={{ fontWeight: 800, fontSize: 13.5, wordBreak: 'break-all' }}>{selectedLocal.name}</div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <span className="pill pill-violet">{selectedLocal.baseModel || '未分类'}</span>
+                  {selectedLocal.matchedRuleName && (
+                    <span className="pill pill-emerald">规则：{selectedLocal.matchedRuleName}</span>
+                  )}
+                  {(selectedLocal.sameNameCount || 1) > 1 && (
+                    <span className="pill pill-amber">同名副本 {selectedLocal.sameNameCount} 处</span>
+                  )}
                   <span className="pill pill-slate">{selectedLocal.folderName}</span>
                   <span className="pill pill-slate tabular">{formatBytes(selectedLocal.sizeBytes)}</span>
                 </div>
@@ -922,6 +984,38 @@ export const ModelsView: React.FC<Props> = ({
                   <HardDrive size={10} style={{ marginRight: 4, verticalAlign: 'middle' }} />
                   {selectedLocal.fullPath}
                 </div>
+
+                {(selectedLocal.sameNamePaths?.length || 0) > 1 && (
+                  <div className="card-soft" style={{ padding: 8, gap: 4 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      检测到同名文件分布（{selectedLocal.sameNamePaths!.length} 处）
+                    </div>
+                    {selectedLocal.sameNamePaths!.map((p) => (
+                      <div
+                        key={p}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          fontSize: 10.5,
+                          color: 'var(--text-secondary)',
+                          wordBreak: 'break-all'
+                        }}
+                      >
+                        <span style={{ flex: 1 }}>{p}</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '2px 6px', fontSize: 10 }}
+                          onClick={() => void window.workbench.revealModelFile(p)}
+                        >
+                          定位
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ fontSize: 11.5, fontWeight: 800 }}>触发词 (Trigger Words)</div>
@@ -2077,6 +2171,175 @@ export const ModelsView: React.FC<Props> = ({
                 })}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {rulesModalOpen && (
+        <div className="recipe-modal-backdrop" onClick={() => setRulesModalOpen(false)}>
+          <div className="recipe-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 14 }}>底模自动分类规则 & 同名模型检测</strong>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setRulesModalOpen(false)}
+              >
+                <X size={13} /> 关闭
+              </button>
+            </div>
+
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              工作台扫描多盘目录（含同名/无后缀模型、同目录 <code>trigger word.txt</code> 与封面图）时，会优先匹配下方自定义规则，再结合内置底模识别器自动归类，并在创作区动态生成对应底模分区。
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+              <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>内置兼容底模:</span>
+              {BUILTIN_BASE_MODEL_LABELS.slice(0, 14).map((bm) => (
+                <span key={bm} className="pill pill-slate" style={{ fontSize: 10 }}>
+                  {bm}
+                </span>
+              ))}
+            </div>
+
+            <div className="rules-modal-list">
+              {rulesDraft.length === 0 ? (
+                <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', padding: 10 }}>
+                  暂无自定义规则。可在下方新增，例如目标底模填 <code>Anima</code>，关键词填{' '}
+                  <code>anima, 辉夜姬, remielle</code>（支持用 <code>/正则/</code> 匹配）。
+                </div>
+              ) : (
+                rulesDraft.map((rule, idx) => (
+                  <div key={rule.id} className="rule-row">
+                    <ToggleSwitch
+                      checked={rule.enabled !== false}
+                      label={rule.name}
+                      onChange={(nextOn) =>
+                        setRulesDraft((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, enabled: nextOn } : r))
+                        )
+                      }
+                    />
+                    <input
+                      className="input"
+                      style={{ width: 130, padding: '4px 8px', fontSize: 12 }}
+                      value={rule.name}
+                      placeholder="目标底模名"
+                      onChange={(e) =>
+                        setRulesDraft((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
+                        )
+                      }
+                    />
+                    <input
+                      className="input"
+                      style={{ flex: 1, minWidth: 180, padding: '4px 8px', fontSize: 12 }}
+                      value={rule.keywords.join(', ')}
+                      placeholder="匹配关键词（英文逗号分隔）"
+                      onChange={(e) =>
+                        setRulesDraft((prev) =>
+                          prev.map((r, i) =>
+                            i === idx
+                              ? {
+                                  ...r,
+                                  keywords: e.target.value
+                                    .split(/[,，\n]/)
+                                    .map((k) => k.trim())
+                                    .filter(Boolean)
+                                }
+                              : r
+                          )
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setRulesDraft((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="card-soft" style={{ padding: 10, gap: 8 }}>
+              <div style={{ fontSize: 12, fontWeight: 700 }}>添加新分类规则</div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  className="input"
+                  style={{ width: 150, padding: '5px 9px' }}
+                  list="models-rules-builtin-list"
+                  placeholder="目标底模名 (如 Anima)"
+                  value={newRuleName}
+                  onChange={(e) => setNewRuleName(e.target.value)}
+                />
+                <datalist id="models-rules-builtin-list">
+                  {BUILTIN_BASE_MODEL_LABELS.map((bm) => (
+                    <option key={bm} value={bm} />
+                  ))}
+                </datalist>
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 200, padding: '5px 9px' }}
+                  placeholder="关键词，逗号分隔（如：anima, /kaguya/）"
+                  value={newRuleKeywords}
+                  onChange={(e) => setNewRuleKeywords(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!newRuleName.trim() || !newRuleKeywords.trim()}
+                  onClick={() => {
+                    const keywords = newRuleKeywords
+                      .split(/[,，\n]/)
+                      .map((k) => k.trim())
+                      .filter(Boolean);
+                    if (!newRuleName.trim() || keywords.length === 0) return;
+                    setRulesDraft((prev) => [
+                      ...prev,
+                      {
+                        id: `rule-${Date.now()}`,
+                        name: newRuleName.trim(),
+                        keywords,
+                        enabled: true
+                      }
+                    ]);
+                    setNewRuleName('');
+                    setNewRuleKeywords('');
+                  }}
+                >
+                  <Plus size={12} /> 添加
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setRulesModalOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={async () => {
+                  if (!config) return;
+                  const saved = await window.workbench.saveConfig({
+                    ...config,
+                    baseModelRules: rulesDraft
+                  });
+                  onConfigSaved(saved);
+                  setRulesModalOpen(false);
+                  onNotify('已保存底模自动分类规则并重新扫描模型库');
+                }}
+              >
+                保存并重新分类
+              </button>
+            </div>
           </div>
         </div>
       )}

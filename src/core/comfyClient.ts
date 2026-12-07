@@ -352,14 +352,27 @@ export function connectWebSocket(
             error: '当前任务已中断'
           });
           break;
-        case 'execution_error':
+        case 'execution_error': {
+          const nodeTag =
+            d.node_type || d.node_id
+              ? `[节点 #${d.node_id ?? '?'} ${d.node_type ?? ''}`.trim() + '] '
+              : '';
+          const excType = d.exception_type ? `${d.exception_type}: ` : '';
+          const msg = String(d.exception_message || 'ComfyUI execution error').trim();
+          const tbArr = Array.isArray(d.traceback)
+            ? d.traceback.map((x: unknown) => String(x).trim()).filter(Boolean)
+            : [];
+          const lastFrame =
+            tbArr.length > 0 ? tbArr[tbArr.length - 1].replace(/\s+/g, ' ').slice(0, 180) : '';
+          const fullError = `${nodeTag}${excType}${msg}${lastFrame ? ` (${lastFrame})` : ''}`;
           onEvent({
             type: 'error',
             promptId: d.prompt_id,
             nodeId: d.node_id,
-            error: String(d.exception_message || 'ComfyUI execution error')
+            error: fullError
           });
           break;
+        }
         default:
           break;
       }

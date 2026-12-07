@@ -244,7 +244,6 @@ export class ComfyManager {
       args.push('--vram-headroom', config.launchProfile === '6g_ultra' ? '0.8' : '0.6');
     }
     if (supportedFlags.has('--disable-pinned-memory')) args.push('--disable-pinned-memory');
-    if (supportedFlags.has('--fast-disk')) args.push('--fast-disk');
     if (supportedFlags.has('--disable-partner-nodes')) args.push('--disable-partner-nodes');
     if (config.launchProfile === '6g_ultra' && supportedFlags.has('--cache-none')) {
       args.push('--cache-none');
@@ -318,7 +317,8 @@ export class ComfyManager {
         NO_PROXY: '127.0.0.1,localhost',
         no_proxy: '127.0.0.1,localhost',
         PYTHONUNBUFFERED: '1',
-        PYTHONIOENCODING: 'utf-8'
+        PYTHONIOENCODING: 'utf-8',
+        PYTHONUTF8: '1'
       }
     });
 

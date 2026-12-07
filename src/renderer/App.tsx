@@ -133,6 +133,7 @@ export default function App() {
   const [modelScan, setModelScan] = useState<ModelScanResult | null>(null);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [customRecipes, setCustomRecipes] = useState<CustomRecipe[]>([]);
+  const [recipeGroups, setRecipeGroups] = useState<string[]>([]);
   const [userPresets, setUserPresets] = useState<WorkflowPreset[]>([]);
   const [builtinPresets, setBuiltinPresets] = useState<WorkflowPreset[]>([]);
   const [splashVideos, setSplashVideos] = useState<SplashVideoItem[]>([]);
@@ -188,7 +189,7 @@ export default function App() {
 
   useEffect(() => {
     void (async () => {
-      const [cfg, add, st, tel, initialLogs, recipes, models, savedPresets, builtins, mcp, splashInfo, sysTone] =
+      const [cfg, add, st, tel, initialLogs, recipes, groups, models, savedPresets, builtins, mcp, splashInfo, sysTone] =
         await Promise.all([
           window.workbench.getConfig(),
           window.workbench.getAddon(),
@@ -196,6 +197,7 @@ export default function App() {
           window.workbench.getTelemetry(),
           window.workbench.getComfyLogs(),
           window.workbench.listCustomRecipes(),
+          window.workbench.listRecipeGroups(),
           window.workbench.scanModels(),
           window.workbench.listUserPresets(),
           window.workbench.listBuiltinPresets(),
@@ -210,6 +212,7 @@ export default function App() {
       setTelemetry(tel);
       setLogs(initialLogs);
       setCustomRecipes(recipes);
+      setRecipeGroups(groups);
       setModelScan(models);
       setUserPresets(savedPresets);
       setBuiltinPresets(builtins);
@@ -391,6 +394,8 @@ export default function App() {
   const handleSaveCustomRecipe = async (recipe: CustomRecipe) => {
     const next = await window.workbench.saveCustomRecipe(recipe);
     setCustomRecipes(next);
+    const nextGroups = await window.workbench.listRecipeGroups();
+    setRecipeGroups(nextGroups);
   };
 
   const handleDeleteCustomRecipe = async (id: string) => {
@@ -399,11 +404,60 @@ export default function App() {
     notify('已删除自定义配方');
   };
 
+  const handleRecipesUpdated = useCallback((recipes: CustomRecipe[], groups?: string[]) => {
+    setCustomRecipes(recipes);
+    if (groups) {
+      setRecipeGroups(groups);
+    }
+  }, []);
+
+  const handleToggleFavoriteLora = useCallback(
+    async (loraName: string) => {
+      if (!config) return;
+      const key = String(loraName || '')
+        .replace(/\\/g, '/')
+        .trim()
+        .toLowerCase();
+      if (!key) return;
+      const current = new Set(
+        (config.favoriteLoras || []).map((x) =>
+          String(x || '')
+            .replace(/\\/g, '/')
+            .trim()
+            .toLowerCase()
+        )
+      );
+      const adding = !current.has(key);
+      if (adding) current.add(key);
+      else current.delete(key);
+      const saved = await window.workbench.saveConfig({
+        ...config,
+        favoriteLoras: Array.from(current)
+      });
+      setConfig(saved);
+      notify(adding ? '已收藏置顶该 LoRA' : '已取消 LoRA 收藏');
+    },
+    [config, notify]
+  );
+
+  const handleSaveHallRepo = useCallback(
+    async (repoSlug: string) => {
+      if (!config) return;
+      const saved = await window.workbench.saveConfig({
+        ...config,
+        recipeHallRepo: repoSlug.trim()
+      });
+      setConfig(saved);
+    },
+    [config]
+  );
+
   const handleSaveUserPreset = async (input: {
     name: string;
     category: WorkflowCategory;
     badge?: string;
     description?: string;
+    baseModel?: string;
     rawWorkflow: unknown;
   }) => {
     const next = await window.workbench.saveUserPreset(input);
@@ -757,7 +811,11 @@ export default function App() {
                 onToggleShowNsfw={(next) => void handleToggleShowNsfw(next)}
                 upscaleConfig={config?.upscale}
                 modelScan={modelScan}
+                baseModelRules={config?.baseModelRules || []}
                 customRecipes={customRecipes}
+                recipeGroups={recipeGroups}
+                favoriteLoras={config?.favoriteLoras || []}
+                onToggleFavoriteLora={(loraName) => void handleToggleFavoriteLora(loraName)}
                 externalWorkflow={importedWorkflow}
                 pendingRecipe={pendingRecipe}
                 pendingPromptPatch={pendingPromptPatch}
@@ -769,7 +827,8 @@ export default function App() {
                 onWorkflowSnapshotChange={handleSnapshotChange}
                 onSaveUserPreset={(input) => void handleSaveUserPreset(input)}
                 onDeleteUserPreset={(id) => void handleDeleteUserPreset(id)}
-                onSaveCustomRecipe={(r) => void handleSaveCustomRecipe(r)}
+                onSaveCustomRecipe={(r) => handleSaveCustomRecipe(r)}
+                onRecipesUpdated={handleRecipesUpdated}
                 onRefreshModels={() => refreshModels()}
                 onStartComfy={() => void handleStartComfy()}
                 onAttachComfy={() => void handleAttachComfy()}
@@ -805,6 +864,11 @@ export default function App() {
               <RecipesView
                 addon={addon}
                 customRecipes={customRecipes}
+                recipeGroups={recipeGroups}
+                modelScan={modelScan}
+                recipeHallRepo={
+                  config?.recipeHallRepo || config?.appUpdate?.repo || 'Tears357/neko-workbench'
+                }
                 activePreset={studioSnapshot.preset}
                 activeRawWorkflow={studioSnapshot.rawWorkflow}
                 activeOverrides={studioSnapshot.overrides}
@@ -813,6 +877,8 @@ export default function App() {
                   setTab('create');
                 }}
                 onDeleteCustomRecipe={(id) => void handleDeleteCustomRecipe(id)}
+                onRecipesUpdated={handleRecipesUpdated}
+                onSaveHallRepo={(repo) => void handleSaveHallRepo(repo)}
                 onNotify={notify}
               />
             )}
@@ -824,7 +890,11 @@ export default function App() {
                 loading={modelsLoading}
                 depChecks={studioSnapshot.depChecks}
                 onRefresh={() => void refreshModels()}
-                onConfigSaved={(next) => setConfig(next)}
+                onConfigSaved={(next) => {
+                  setConfig(next);
+                  void refreshModels();
+                  void window.workbench.listUserPresets().then(setUserPresets).catch(() => {});
+                }}
                 onApplyPromptToStudio={(patch) => {
                   setPendingPromptPatch({
                     mode: patch.mode || 'append',

@@ -37,14 +37,18 @@ import type {
   K2PluginStatus,
   LocalInterrogatorBackend,
   LogEntry,
+  LoraRecipe,
   McpServerInfo,
   McpUiCommand,
   ModelCategory,
   ModelDownloadTask,
   ModelHubConfig,
   ModelScanResult,
+  OnlineRecipeHallEntry,
+  OnlineRecipeHallResult,
   PresetCoverMap,
   PrivateAddonState,
+  RecipeImportResult,
   SanitizeReport,
   SplashVideoItem,
   ThemeTone,
@@ -118,8 +122,13 @@ const workbenchApi = {
   queueWorkflow: (payload: {
     rawWorkflow: unknown;
     overrides: WorkflowOverrides;
-  }): Promise<{ prompt_id: string; number: number; node_errors?: Record<string, unknown> }> =>
-    ipcRenderer.invoke('workflow:queue', payload),
+    skipMissingLoras?: boolean;
+  }): Promise<{
+    prompt_id: string;
+    number: number;
+    node_errors?: Record<string, unknown>;
+    skippedLoras?: string[];
+  }> => ipcRenderer.invoke('workflow:queue', payload),
 
   listGallery: (
     subfolder = ''
@@ -154,8 +163,11 @@ const workbenchApi = {
     checklistPath?: string;
     report: SanitizeReport;
   }> => ipcRenderer.invoke('workflow:exportSanitized', payload),
-  checkWorkflowDeps: (rawWorkflow: unknown): Promise<WorkflowDepCheckItem[]> =>
-    ipcRenderer.invoke('workflow:checkDeps', rawWorkflow),
+  checkWorkflowDeps: (
+    rawWorkflow: unknown,
+    overrides?: WorkflowOverrides
+  ): Promise<WorkflowDepCheckItem[]> =>
+    ipcRenderer.invoke('workflow:checkDeps', rawWorkflow, overrides),
 
   scanModels: (): Promise<ModelScanResult> => ipcRenderer.invoke('models:scan'),
   openModelFolder: (dirPath: string): Promise<string> =>
@@ -203,6 +215,46 @@ const workbenchApi = {
     ipcRenderer.invoke('recipes:saveCustom', recipe),
   deleteCustomRecipe: (id: string): Promise<CustomRecipe[]> =>
     ipcRenderer.invoke('recipes:deleteCustom', id),
+  listRecipeGroups: (): Promise<string[]> => ipcRenderer.invoke('recipes:listGroups'),
+  saveRecipeGroups: (groups: string[]): Promise<string[]> =>
+    ipcRenderer.invoke('recipes:saveGroups', groups),
+  renameRecipeGroup: (
+    oldName: string,
+    newName: string
+  ): Promise<{ recipes: CustomRecipe[]; groups: string[] }> =>
+    ipcRenderer.invoke('recipes:renameGroup', oldName, newName),
+  deleteRecipeGroup: (
+    groupName: string
+  ): Promise<{ recipes: CustomRecipe[]; groups: string[] }> =>
+    ipcRenderer.invoke('recipes:deleteGroup', groupName),
+  reorderCustomRecipes: (orderedIds: string[]): Promise<CustomRecipe[]> =>
+    ipcRenderer.invoke('recipes:reorder', orderedIds),
+  autoGroupBracketRecipes: (): Promise<{
+    recipes: CustomRecipe[];
+    groups: string[];
+    changedCount: number;
+  }> => ipcRenderer.invoke('recipes:autoGroup'),
+  pickRecipePreviewImage: (): Promise<string | null> =>
+    ipcRenderer.invoke('recipes:pickPreviewImage'),
+  setRecipePreviewImage: (recipeId: string, sourceImagePath: string): Promise<CustomRecipe[]> =>
+    ipcRenderer.invoke('recipes:setPreviewImage', recipeId, sourceImagePath),
+  importRecipesFromFiles: (): Promise<RecipeImportResult> =>
+    ipcRenderer.invoke('recipes:importFiles'),
+  exportShareableRecipeJson: (payload: {
+    recipe: LoraRecipe | CustomRecipe;
+    includePreview: boolean;
+  }): Promise<{ canceled: boolean; filePath?: string }> =>
+    ipcRenderer.invoke('recipes:exportShareJson', payload),
+  fetchOnlineRecipeHall: (
+    repoOverride?: string,
+    forceRefresh?: boolean
+  ): Promise<OnlineRecipeHallResult> =>
+    ipcRenderer.invoke('recipes:fetchHall', repoOverride, forceRefresh),
+  installHallRecipe: (
+    entry: OnlineRecipeHallEntry,
+    targetGroup?: string
+  ): Promise<{ recipes: CustomRecipe[]; groups: string[]; saved: CustomRecipe }> =>
+    ipcRenderer.invoke('recipes:installHallEntry', entry, targetGroup),
   exportRecipe: (payload: {
     name: string;
     content: string;
@@ -290,6 +342,7 @@ const workbenchApi = {
     category: WorkflowCategory;
     badge?: string;
     description?: string;
+    baseModel?: string;
     rawWorkflow: unknown;
   }): Promise<WorkflowPreset[]> => ipcRenderer.invoke('presets:saveUser', input),
   deleteUserPreset: (id: string): Promise<WorkflowPreset[]> =>

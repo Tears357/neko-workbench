@@ -66,9 +66,11 @@ import type {
   HubSearchParams,
   InterrogateMode,
   InterrogateResult,
+  LoraRecipe,
   McpUiCommand,
   ModelCategory,
   ModelHubConfig,
+  OnlineRecipeHallEntry,
   OutputImageRef,
   PresetCoverMap,
   ThemeTone,
@@ -115,7 +117,21 @@ import {
 } from './pluginInstaller';
 import { civitaiCatalogService } from './civitaiCatalogService';
 import { listPresetCovers, resolveSidecarCover, setPresetCover } from './presetCoverStore';
-import { deleteCustomRecipe, listCustomRecipes, saveCustomRecipe } from './recipeStore';
+import { fetchOnlineRecipeHall, installHallRecipe } from './recipeHallService';
+import {
+  autoGroupBracketRecipes,
+  buildShareableRecipeJson,
+  deleteCustomRecipe,
+  deleteRecipeGroup,
+  importRecipesFromFiles,
+  listCustomRecipes,
+  listRecipeGroups,
+  renameRecipeGroup,
+  reorderCustomRecipes,
+  saveCustomRecipe,
+  saveRecipeGroups,
+  setRecipePreviewImage
+} from './recipeStore';
 import { listSplashVideos, resolveSplashVideoPath } from './splashStore';
 import { TelemetryMonitor } from './telemetry';
 import { deleteUserPreset, listUserPresets, saveUserPreset } from './userPresetStore';
@@ -295,7 +311,22 @@ async function reconcileActivePrompt(): Promise<void> {
         });
       }
       if (entry.status?.status_str === 'error') {
-        failActivePrompt(pid, 'ComfyUI 执行报错');
+        let detailMsg = 'ComfyUI 执行报错';
+        const msgs = Array.isArray(entry.status?.messages) ? entry.status.messages : [];
+        const errItem = msgs.find(
+          (m: unknown) => Array.isArray(m) && m[0] === 'execution_error' && m[1]
+        );
+        if (errItem && typeof errItem[1] === 'object') {
+          const d = errItem[1] as Record<string, unknown>;
+          const nodeTag =
+            d.node_type || d.node_id
+              ? `[节点 #${d.node_id ?? '?'} ${d.node_type ?? ''}`.trim() + '] '
+              : '';
+          const excType = d.exception_type ? `${String(d.exception_type)}: ` : '';
+          const excMsg = String(d.exception_message || detailMsg).trim();
+          detailMsg = `${nodeTag}${excType}${excMsg}`;
+        }
+        failActivePrompt(pid, detailMsg);
         return;
       }
       if (entry.status?.completed || entry.status?.status_str === 'success' || outputs.length > 0) {
@@ -1038,7 +1069,10 @@ function registerIpc(): void {
 
   ipcMain.handle(
     'workflow:queue',
-    async (_e, payload: { rawWorkflow: unknown; overrides: WorkflowOverrides }) => {
+    async (
+      _e,
+      payload: { rawWorkflow: unknown; overrides: WorkflowOverrides; skipMissingLoras?: boolean }
+    ) => {
       const st = comfyManager.getStatus();
       if (st.state !== 'running' && st.state !== 'attached') {
         throw new Error('ComfyUI 未运行，请先点击顶部“启动 ComfyUI”或“连接已有实例”。');
@@ -1046,10 +1080,15 @@ function registerIpc(): void {
 
       ensureWebSocket(st.port);
       const objectInfo = await getObjectInfo(st.port);
+      const skippedLoras: string[] = [];
       const apiPrompt = compileLiteGraphToApiPrompt(
         payload.rawWorkflow,
         objectInfo,
-        payload.overrides
+        payload.overrides,
+        {
+          skipMissingLoras: Boolean(payload.skipMissingLoras),
+          skippedLorasOut: skippedLoras
+        }
       );
 
       activeNodeTitles = {};
@@ -1067,7 +1106,7 @@ function registerIpc(): void {
         lastCompletedPromptId = null;
       }
       startReconcileTimer();
-      return queued;
+      return { ...queued, skippedLoras };
     }
   );
 
@@ -1215,75 +1254,122 @@ function registerIpc(): void {
     }
   );
 
-  ipcMain.handle('workflow:checkDeps', async (_e, rawWorkflow: unknown): Promise<WorkflowDepCheckItem[]> => {
-    const deps = extractWorkflowModelDeps(rawWorkflow);
-    if (deps.length === 0) return [];
-    const scanned = scanModels(
-      currentConfig.comfyUiDir,
-      currentConfig.sharedModelsDir,
-      currentConfig.extraModelDirs || []
-    );
-    const candidateMap = new Map<string, string>();
-    const candidates: string[] = [];
-    const pushCandidate = (key: string, val: string) => {
-      if (!key || candidateMap.has(key)) return;
-      candidateMap.set(key, val);
-      candidates.push(key);
-    };
-    for (const m of scanned.items) {
-      const normRel = m.relativePath.replace(/\\/g, '/');
-      pushCandidate(normRel, m.fullPath);
-      pushCandidate(m.name, m.fullPath);
-    }
+  ipcMain.handle(
+    'workflow:checkDeps',
+    async (
+      _e,
+      rawWorkflow: unknown,
+      overrides?: WorkflowOverrides
+    ): Promise<WorkflowDepCheckItem[]> => {
+      const deps = extractWorkflowModelDeps(rawWorkflow, overrides);
+      if (deps.length === 0) return [];
+      const scanned = scanModels(
+        currentConfig.comfyUiDir,
+        currentConfig.sharedModelsDir,
+        currentConfig.extraModelDirs || [],
+        currentConfig.baseModelRules || []
+      );
+      const allCandidateMap = new Map<string, string>();
+      const allCandidates: string[] = [];
+      const catCandidateMaps = new Map<ModelCategory, Map<string, string>>();
+      const catCandidateLists = new Map<ModelCategory, string[]>();
 
-    const st = comfyManager.getStatus();
-    if (st.state === 'running' || st.state === 'attached') {
-      const objectInfo = await getObjectInfo(st.port).catch(() => null);
-      if (objectInfo && typeof objectInfo === 'object') {
-        const MODEL_RE = /\.(safetensors|ckpt|pt|pth|bin|gguf|onnx)$/i;
-        for (const nodeDef of Object.values<any>(objectInfo)) {
-          const required = nodeDef?.input?.required;
-          const optional = nodeDef?.input?.optional;
-          for (const bucket of [required, optional]) {
-            if (!bucket || typeof bucket !== 'object') continue;
-            for (const spec of Object.values<any>(bucket)) {
-              if (!Array.isArray(spec)) continue;
-              const list = Array.isArray(spec[0])
-                ? spec[0]
-                : spec[0] === 'COMBO' && Array.isArray(spec[1]?.options)
-                  ? spec[1].options
-                  : null;
-              if (!list) continue;
-              for (const rawOpt of list) {
-                if (typeof rawOpt !== 'string' || !MODEL_RE.test(rawOpt)) continue;
-                const normOpt = rawOpt.replace(/\\/g, '/');
-                const baseOpt = path.posix.basename(normOpt);
-                pushCandidate(normOpt, 'ComfyUI 已加载 (实时 object_info)');
-                pushCandidate(baseOpt, 'ComfyUI 已加载 (实时 object_info)');
+      const pushCandidate = (category: ModelCategory | null, key: string, val: string) => {
+        if (!key) return;
+        if (!allCandidateMap.has(key)) {
+          allCandidateMap.set(key, val);
+          allCandidates.push(key);
+        }
+        if (category) {
+          let cMap = catCandidateMaps.get(category);
+          let cList = catCandidateLists.get(category);
+          if (!cMap || !cList) {
+            cMap = new Map<string, string>();
+            cList = [];
+            catCandidateMaps.set(category, cMap);
+            catCandidateLists.set(category, cList);
+          }
+          if (!cMap.has(key)) {
+            cMap.set(key, val);
+            cList.push(key);
+          }
+        }
+      };
+
+      for (const m of scanned.items) {
+        const normRel = m.relativePath.replace(/\\/g, '/');
+        pushCandidate(m.category, normRel, m.fullPath);
+        pushCandidate(m.category, m.name, m.fullPath);
+      }
+
+      const st = comfyManager.getStatus();
+      if (st.state === 'running' || st.state === 'attached') {
+        const objectInfo = await getObjectInfo(st.port).catch(() => null);
+        if (objectInfo && typeof objectInfo === 'object') {
+          const MODEL_RE = /\.(safetensors|ckpt|pt|pth|bin|gguf|onnx|sft)$/i;
+          for (const nodeDef of Object.values<any>(objectInfo)) {
+            const required = nodeDef?.input?.required;
+            const optional = nodeDef?.input?.optional;
+            for (const bucket of [required, optional]) {
+              if (!bucket || typeof bucket !== 'object') continue;
+              for (const [inputKey, spec] of Object.entries<any>(bucket)) {
+                if (!Array.isArray(spec)) continue;
+                const list = Array.isArray(spec[0])
+                  ? spec[0]
+                  : spec[0] === 'COMBO' && Array.isArray(spec[1]?.options)
+                    ? spec[1].options
+                    : null;
+                if (!list) continue;
+                let inferredCat: ModelCategory | null = null;
+                if (/lora/i.test(inputKey)) inferredCat = 'loras';
+                else if (/unet|diffusion|model/i.test(inputKey)) inferredCat = 'diffusion';
+                else if (/ckpt/i.test(inputKey)) inferredCat = 'checkpoints';
+                else if (/vae/i.test(inputKey)) inferredCat = 'vae';
+                else if (/clip/i.test(inputKey)) inferredCat = 'text_encoders';
+                else if (/control/i.test(inputKey)) inferredCat = 'controlnet';
+
+                for (const rawOpt of list) {
+                  if (typeof rawOpt !== 'string' || !MODEL_RE.test(rawOpt)) continue;
+                  const normOpt = rawOpt.replace(/\\/g, '/');
+                  const baseOpt = path.posix.basename(normOpt);
+                  pushCandidate(inferredCat, normOpt, 'ComfyUI 已加载 (实时 object_info)');
+                  pushCandidate(inferredCat, baseOpt, 'ComfyUI 已加载 (实时 object_info)');
+                }
               }
             }
           }
         }
       }
-    }
 
-    return deps.map((d) => {
-      const hit = matchModelFilename(d.filename, candidates);
-      const matchedPath = hit.matched ? candidateMap.get(hit.matched) : undefined;
-      return {
-        ...d,
-        found: Boolean(matchedPath),
-        matchedPath,
-        suggestedMatch: !matchedPath && hit.suggested ? hit.suggested : undefined
-      };
-    });
-  });
+      return deps.map((d) => {
+        const catList = catCandidateLists.get(d.category);
+        const catMap = catCandidateMaps.get(d.category);
+        const catHit = catList ? matchModelFilename(d.filename, catList) : {};
+        const globalHit = catHit.matched ? catHit : matchModelFilename(d.filename, allCandidates);
+        const matchedPath = catHit.matched
+          ? catMap?.get(catHit.matched) || allCandidateMap.get(catHit.matched)
+          : globalHit.matched
+            ? allCandidateMap.get(globalHit.matched)
+            : undefined;
+        const suggestedMatch = !matchedPath
+          ? catHit.suggested || globalHit.suggested || undefined
+          : undefined;
+        return {
+          ...d,
+          found: Boolean(matchedPath),
+          matchedPath,
+          suggestedMatch
+        };
+      });
+    }
+  );
 
   ipcMain.handle('models:scan', () => {
     return scanModels(
       currentConfig.comfyUiDir,
       currentConfig.sharedModelsDir,
-      currentConfig.extraModelDirs || []
+      currentConfig.extraModelDirs || [],
+      currentConfig.baseModelRules || []
     );
   });
 
@@ -1378,6 +1464,72 @@ function registerIpc(): void {
   ipcMain.handle('recipes:listCustom', () => listCustomRecipes());
   ipcMain.handle('recipes:saveCustom', (_e, recipe: CustomRecipe) => saveCustomRecipe(recipe));
   ipcMain.handle('recipes:deleteCustom', (_e, id: string) => deleteCustomRecipe(id));
+  ipcMain.handle('recipes:listGroups', () => listRecipeGroups());
+  ipcMain.handle('recipes:saveGroups', (_e, groups: string[]) => saveRecipeGroups(groups));
+  ipcMain.handle('recipes:renameGroup', (_e, oldName: string, newName: string) =>
+    renameRecipeGroup(oldName, newName)
+  );
+  ipcMain.handle('recipes:deleteGroup', (_e, groupName: string) => deleteRecipeGroup(groupName));
+  ipcMain.handle('recipes:reorder', (_e, orderedIds: string[]) => reorderCustomRecipes(orderedIds));
+  ipcMain.handle('recipes:autoGroup', () => autoGroupBracketRecipes());
+  ipcMain.handle('recipes:pickPreviewImage', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择方案展示图',
+      filters: [{ name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
+  ipcMain.handle('recipes:setPreviewImage', (_e, recipeId: string, sourceImagePath: string) =>
+    setRecipePreviewImage(recipeId, sourceImagePath)
+  );
+  ipcMain.handle('recipes:importFiles', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '导入配方方案 (.json)',
+      filters: [{ name: 'JSON 配方文件', extensions: ['json'] }],
+      properties: ['openFile', 'multiSelections']
+    });
+    if (res.canceled || res.filePaths.length === 0) {
+      return {
+        canceled: true,
+        importedCount: 0,
+        skippedCount: 0,
+        recipes: listCustomRecipes(),
+        groups: listRecipeGroups()
+      };
+    }
+    const result = importRecipesFromFiles(res.filePaths);
+    return { canceled: false, ...result };
+  });
+  ipcMain.handle(
+    'recipes:exportShareJson',
+    async (_e, payload: { recipe: LoraRecipe | CustomRecipe; includePreview: boolean }) => {
+      const content = buildShareableRecipeJson(payload.recipe, Boolean(payload.includePreview));
+      const safeName =
+        String(payload.recipe.name || payload.recipe.id || 'recipe')
+          .replace(/[<>:"/\\|?*]+/g, '_')
+          .slice(0, 60) || 'recipe';
+      const res = await dialog.showSaveDialog({
+        title: '导出可分享配方包 (.json)',
+        defaultPath: `${safeName}.recipe.json`,
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      });
+      if (res.canceled || !res.filePath) return { canceled: true };
+      fs.writeFileSync(res.filePath, content, 'utf8');
+      return { canceled: false, filePath: res.filePath };
+    }
+  );
+  ipcMain.handle(
+    'recipes:fetchHall',
+    (_e, repoOverride?: string, forceRefresh?: boolean) =>
+      fetchOnlineRecipeHall(currentConfig, modelHubService, repoOverride, Boolean(forceRefresh))
+  );
+  ipcMain.handle(
+    'recipes:installHallEntry',
+    (_e, entry: OnlineRecipeHallEntry, targetGroup?: string) =>
+      installHallRecipe(entry, targetGroup, modelHubService)
+  );
 
   ipcMain.handle(
     'recipes:export',
@@ -1401,9 +1553,31 @@ function registerIpc(): void {
         getObjectInfo(st.port),
         getSystemStats(st.port).catch(() => null)
       ]);
-      const unetNames = extractComboOptionsFromSpec(info?.UNETLoader?.input?.required?.unet_name) || [];
+      const unetNames = Array.from(
+        new Set([
+          ...(extractComboOptionsFromSpec(info?.UNETLoader?.input?.required?.unet_name) || []),
+          ...(extractComboOptionsFromSpec(info?.UnetLoaderGGUF?.input?.required?.unet_name) || []),
+          ...(extractComboOptionsFromSpec(info?.UNETLoaderGGUF?.input?.required?.unet_name) || []),
+          ...(extractComboOptionsFromSpec(info?.DiffusionModelLoader?.input?.required?.model_name) ||
+            [])
+        ])
+      );
       const ckptNames =
         extractComboOptionsFromSpec(info?.CheckpointLoaderSimple?.input?.required?.ckpt_name) || [];
+      const clipNames = Array.from(
+        new Set([
+          ...(extractComboOptionsFromSpec(info?.CLIPLoader?.input?.required?.clip_name) || []),
+          ...(extractComboOptionsFromSpec(info?.CLIPLoaderGGUF?.input?.required?.clip_name) || []),
+          ...(extractComboOptionsFromSpec(info?.DualCLIPLoader?.input?.required?.clip_name1) || []),
+          ...(extractComboOptionsFromSpec(info?.DualCLIPLoaderGGUF?.input?.required?.clip_name1) ||
+            [])
+        ])
+      );
+      const vaeNames = Array.from(
+        new Set([
+          ...(extractComboOptionsFromSpec(info?.VAELoader?.input?.required?.vae_name) || [])
+        ])
+      );
       const loraNames =
         extractComboOptionsFromSpec(info?.LoraLoader?.input?.required?.lora_name) ||
         extractComboOptionsFromSpec(info?.LoraLoaderModelOnly?.input?.required?.lora_name) ||
@@ -1425,6 +1599,8 @@ function registerIpc(): void {
       return {
         unetNames,
         ckptNames,
+        clipNames,
+        vaeNames,
         loraNames,
         samplers,
         schedulers,
@@ -1987,7 +2163,7 @@ function registerIpc(): void {
     return buildK2Prompt(currentConfig, port, params);
   });
 
-  ipcMain.handle('presets:listUser', () => listUserPresets());
+  ipcMain.handle('presets:listUser', () => listUserPresets(currentConfig.baseModelRules || []));
   ipcMain.handle('splash:getStartupInfo', () => ({
     suppress: process.env.NEKO_SMOKE_TEST === '1',
     videos: listSplashVideos()
@@ -2001,9 +2177,10 @@ function registerIpc(): void {
         category: WorkflowCategory;
         badge?: string;
         description?: string;
+        baseModel?: string;
         rawWorkflow: unknown;
       }
-    ) => saveUserPreset(input)
+    ) => saveUserPreset(input, currentConfig.baseModelRules || [])
   );
   ipcMain.handle('presets:deleteUser', (_e, id: string) => deleteUserPreset(id));
 

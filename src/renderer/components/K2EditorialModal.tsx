@@ -8,6 +8,8 @@ import type {
   K2MotifItem
 } from '../../shared/types';
 
+export const NO_CHAR_ID = '__custom__';
+
 interface K2ApplyPayload {
   charId: string;
   motifId: string;
@@ -15,6 +17,8 @@ interface K2ApplyPayload {
   costume: string;
   item: string;
   noText: boolean;
+  overridePrompt?: string;
+  customCharacter?: string;
 }
 
 interface Props {
@@ -53,6 +57,7 @@ export const K2EditorialModal: React.FC<Props> = ({
 
   const [selectedChar, setSelectedChar] = useState<K2CharacterItem | null>(null);
   const [selectedCharId, setSelectedCharId] = useState(initialValues?.charId || 'miku');
+  const [customCharacter, setCustomCharacter] = useState(initialValues?.customCharacter || '');
   const [selectedMotifId, setSelectedMotifId] = useState(initialValues?.motifId || '');
   const [aspect, setAspect] = useState(initialValues?.aspect || '3:4');
   const [outfitChoice, setOutfitChoice] = useState('auto');
@@ -106,6 +111,7 @@ export const K2EditorialModal: React.FC<Props> = ({
       wasOpenRef.current = true;
       const init = initialValuesRef.current;
       setSelectedCharId(init?.charId || 'miku');
+      setCustomCharacter(init?.customCharacter || '');
       setSelectedMotifId(init?.motifId || '');
       setAspect(init?.aspect || '3:4');
       setNoText(Boolean(init?.noText));
@@ -137,7 +143,10 @@ export const K2EditorialModal: React.FC<Props> = ({
   }, [open, catalog?.installed, charQuery, charWork, loadChars]);
 
   useEffect(() => {
-    if (!open || !catalog?.installed || !selectedCharId) return;
+    if (!open || !catalog?.installed || !selectedCharId || selectedCharId === NO_CHAR_ID) {
+      setCharOutfits([]);
+      return;
+    }
     let active = true;
     void window.workbench
       .getK2CharOutfits(selectedCharId)
@@ -153,7 +162,10 @@ export const K2EditorialModal: React.FC<Props> = ({
   }, [open, catalog?.installed, selectedCharId]);
 
   useEffect(() => {
-    if (!selectedCharId) return;
+    if (!selectedCharId || selectedCharId === NO_CHAR_ID) {
+      setSelectedChar(null);
+      return;
+    }
     const found = chars.find((c) => c.id === selectedCharId);
     if (found) setSelectedChar(found);
   }, [selectedCharId, chars]);
@@ -212,9 +224,42 @@ export const K2EditorialModal: React.FC<Props> = ({
     }
   };
 
-  const handleApplyNode = () => {
+  const isNoChar = selectedCharId === NO_CHAR_ID;
+
+  const handleApplyNode = async () => {
     if (!selectedMotif || !onApplyToNode) return;
-    const { costumeNode, item } = resolveOutfitParams();
+    const { costumeNode, costumeApi, item } = resolveOutfitParams();
+    if (isNoChar) {
+      setBuilding(true);
+      try {
+        const res = await window.workbench.buildK2Prompt({
+          charId: NO_CHAR_ID,
+          customCharacter: customCharacter.trim(),
+          motifId: selectedMotif.id,
+          aspect,
+          costume: costumeApi,
+          item,
+          noText
+        });
+        if (!res.ok || !res.text) {
+          onNotify(`原创角色长文装配失败: ${res.error || '未知错误'}`);
+          return;
+        }
+        onApplyToNode({
+          charId: NO_CHAR_ID,
+          customCharacter: customCharacter.trim(),
+          motifId: selectedMotif.id,
+          aspect,
+          costume: costumeNode,
+          item,
+          noText,
+          overridePrompt: res.text
+        });
+      } finally {
+        setBuilding(false);
+      }
+      return;
+    }
     onApplyToNode({
       charId: selectedCharId || 'miku',
       motifId: selectedMotif.id,
@@ -231,7 +276,8 @@ export const K2EditorialModal: React.FC<Props> = ({
     try {
       const { costumeApi, item } = resolveOutfitParams();
       const res = await window.workbench.buildK2Prompt({
-        charId: selectedCharId || 'miku',
+        charId: isNoChar ? NO_CHAR_ID : selectedCharId || 'miku',
+        customCharacter: isNoChar ? customCharacter.trim() : undefined,
         motifId: selectedMotif.id,
         aspect,
         costume: costumeApi,
@@ -242,7 +288,9 @@ export const K2EditorialModal: React.FC<Props> = ({
         onNotify(`K2 装配失败: ${res.error || '未知错误'}`);
         return;
       }
-      const charLabel = selectedChar?.zh || selectedCharId || 'miku';
+      const charLabel = isNoChar
+        ? customCharacter.trim() || '原创/无指定角色'
+        : selectedChar?.zh || selectedCharId || 'miku';
       onInjectPrompt(res.text, `${charLabel} × ${selectedMotif.zh}`);
     } finally {
       setBuilding(false);
@@ -255,7 +303,8 @@ export const K2EditorialModal: React.FC<Props> = ({
     try {
       const { costumeApi, item } = resolveOutfitParams();
       const res = await window.workbench.buildK2Prompt({
-        charId: selectedCharId || 'miku',
+        charId: isNoChar ? NO_CHAR_ID : selectedCharId || 'miku',
+        customCharacter: isNoChar ? customCharacter.trim() : undefined,
         motifId: selectedMotif.id,
         aspect,
         costume: costumeApi,
@@ -267,7 +316,9 @@ export const K2EditorialModal: React.FC<Props> = ({
         return;
       }
       await navigator.clipboard.writeText(res.text);
-      const charLabel = selectedChar?.zh || selectedCharId || 'miku';
+      const charLabel = isNoChar
+        ? customCharacter.trim() || '原创/无指定角色'
+        : selectedChar?.zh || selectedCharId || 'miku';
       onNotify(`已生成并复制 K2 长提示词：${charLabel} × ${selectedMotif.zh}`);
     } finally {
       setBuilding(false);
@@ -438,6 +489,27 @@ export const K2EditorialModal: React.FC<Props> = ({
                 <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
                   角色 ({charTotal})
                 </div>
+                <button
+                  type="button"
+                  className={`k2-nochar-card ${isNoChar ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedCharId(NO_CHAR_ID);
+                    setSelectedChar(null);
+                    if (outfitChoice.startsWith('char:')) {
+                      setOutfitChoice('auto');
+                    }
+                  }}
+                >
+                  <Sparkles size={13} color={isNoChar ? '#ec4899' : '#8b5cf6'} />
+                  <div style={{ minWidth: 0, textAlign: 'left', flex: 1 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 700 }}>
+                      不使用已有角色（原创）
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>
+                      从零生成角色 · 仅套用母题与画幅
+                    </div>
+                  </div>
+                </button>
                 <div style={{ position: 'relative' }}>
                   <Search
                     size={13}
@@ -541,30 +613,50 @@ export const K2EditorialModal: React.FC<Props> = ({
               </aside>
 
               <div className="k2-motif-pane">
-                <div className="k2-char-banner">
-                  {selectedChar?.thumb ? (
-                    <img
-                      className="k2-char-avatar"
-                      src={selectedChar.thumb}
-                      alt={selectedChar.zh}
-                    />
-                  ) : (
+                {isNoChar ? (
+                  <div className="k2-char-banner" style={{ flexWrap: 'wrap' }}>
                     <div className="k2-char-avatar k2-char-avatar-fallback">
-                      {(selectedChar?.zh || selectedCharId || 'M').slice(0, 1)}
+                      <Sparkles size={16} color="#8b5cf6" />
                     </div>
-                  )}
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      当前角色：{selectedChar?.zh || selectedCharId || '初音未来'}
-                    </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                      {selectedChar?.workZh || selectedChar?.workEn || 'VOCALOID'} · 官方服装 {charOutfits.length} 套
+                    <div style={{ minWidth: 200, flex: 1 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        当前模式：不使用已有二次元角色（原创人物 / 纯母题）
+                      </div>
+                      <input
+                        className="input"
+                        style={{ marginTop: 4, fontSize: 11.5, padding: '5px 9px' }}
+                        placeholder="可选：描述想从零生成的原创角色特征（如：silver long hair, amber eyes），留空则纯母题原创人物"
+                        value={customCharacter}
+                        onChange={(e) => setCustomCharacter(e.target.value)}
+                      />
                     </div>
                   </div>
-                  <span className="pill pill-violet" style={{ fontSize: 10.5 }}>
-                    点击左侧角色可即时切换
-                  </span>
-                </div>
+                ) : (
+                  <div className="k2-char-banner">
+                    {selectedChar?.thumb ? (
+                      <img
+                        className="k2-char-avatar"
+                        src={selectedChar.thumb}
+                        alt={selectedChar.zh}
+                      />
+                    ) : (
+                      <div className="k2-char-avatar k2-char-avatar-fallback">
+                        {(selectedChar?.zh || selectedCharId || 'M').slice(0, 1)}
+                      </div>
+                    )}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        当前角色：{selectedChar?.zh || selectedCharId || '初音未来'}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        {selectedChar?.workZh || selectedChar?.workEn || 'VOCALOID'} · 官方服装 {charOutfits.length} 套
+                      </div>
+                    </div>
+                    <span className="pill pill-violet" style={{ fontSize: 10.5 }}>
+                      点击左侧角色可即时切换
+                    </span>
+                  </div>
+                )}
 
                 <div className="k2-branch-tabs">
                   <button
@@ -691,7 +783,7 @@ export const K2EditorialModal: React.FC<Props> = ({
                         ))}
                       </optgroup>
                     )}
-                    {charOutfits.length > 0 && (
+                    {!isNoChar && charOutfits.length > 0 && (
                       <optgroup label="角色官方服装">
                         {charOutfits.map((o) => (
                           <option key={o.id} value={`char:${o.id}`}>
@@ -715,17 +807,19 @@ export const K2EditorialModal: React.FC<Props> = ({
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  已选角色：{selectedChar?.zh || selectedCharId} · 母题：
-                  {selectedMotif ? selectedMotif.zh : '请点击上方母题卡片'}
+                  {isNoChar
+                    ? `模式：原创无角色${customCharacter.trim() ? `（${customCharacter.trim()}）` : ''}`
+                    : `已选角色：${selectedChar?.zh || selectedCharId}`}{' '}
+                  · 母题：{selectedMotif ? selectedMotif.zh : '请点击上方母题卡片'}
                 </span>
                 {hasK2Node && onApplyToNode && (
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    disabled={!selectedMotif}
-                    onClick={handleApplyNode}
+                    disabled={!selectedMotif || building}
+                    onClick={() => void handleApplyNode()}
                   >
-                    应用到 K2 节点
+                    {building ? '装配中...' : isNoChar ? '生成原创长文并应用到节点' : '应用到 K2 节点'}
                   </button>
                 )}
                 <button

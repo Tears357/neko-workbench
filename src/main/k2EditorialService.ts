@@ -392,7 +392,10 @@ export async function buildK2Prompt(
     return { ok: false, text: '', error: '未检测到已安装的 Comfyui-K2-Editorial 插件' };
   }
 
-  if (comfyPort > 0) {
+  const rawChar = String(params.charId || '').trim();
+  const isNoChar = !rawChar || rawChar === '__custom__' || rawChar === 'none';
+
+  if (comfyPort > 0 && !isNoChar) {
     const httpRes = await requestK2BuildHttp(comfyPort, params);
     if (httpRes) return httpRes;
   }
@@ -409,20 +412,47 @@ export async function buildK2Prompt(
     'K = importlib.import_module("Comfyui-K2-Editorial.k2ed_node")',
     'A = importlib.import_module("Comfyui-K2-Editorial.assembler")',
     'B = importlib.import_module("Comfyui-K2-Editorial.anima_bridge")',
-    'char_id = p.get("charId") or "miku"',
+    'raw_char = (p.get("charId") or "").strip()',
+    'is_no_char = (not raw_char) or (raw_char in ("__custom__", "none"))',
+    'char_id = "__custom_oc__" if is_no_char else raw_char',
+    'custom_desc = (p.get("customCharacter") or "").strip()',
     'motif_id = p.get("motifId") or ""',
     'aspect = p.get("aspect") or "3:4"',
     'costume_raw = p.get("costume") or "auto"',
     'costume = "auto" if costume_raw in ("auto", K.AUTO) else ("keep" if costume_raw in ("keep", K.KEEP) else costume_raw)',
     'item = p.get("item") or ""',
     'tags = []',
-    'if item.startswith("char:"): tags = B.outfit_tags("char", item[5:], char_id)',
+    'if (not is_no_char) and item.startswith("char:"): tags = B.outfit_tags("char", item[5:], char_id)',
     'elif item.startswith("lib:"): tags = B.outfit_tags("lib", item[4:])',
-    'tags, _ = K.auto_official_tags(char_id, motif_id, costume, tags)',
-    'ch = K.resolve_char(char_id)',
-    'if ch is None: raise ValueError("角色不存在: " + str(char_id))',
+    'if not is_no_char:',
+    '    tags, _ = K.auto_official_tags(char_id, motif_id, costume, tags)',
+    '    ch = K.resolve_char(char_id)',
+    '    if ch is None: raise ValueError("角色不存在: " + str(char_id))',
+    'else:',
+    '    desc_clause = (", featuring " + custom_desc) if custom_desc else ""',
+    '    hair_clause = custom_desc if custom_desc else "smooth long flowing hair"',
+    '    identity_text = ("Create an original fictional character" + (": " + custom_desc if custom_desc else " with refined anime editorial proportions, expressive clear eyes, natural hands and clean silhouette") + ". Keep her face, eyes, hands, hair and silhouette crisp and immediately readable without borrowing any existing franchise character traits.")',
+    '    ch = {',
+    '        "name": (custom_desc if custom_desc else "an original character"),',
+    '        "feature_clause": ("featuring an original character as the only physical character" + desc_clause),',
+    '        "short": "the original character",',
+    '        "identity": identity_text,',
+    '        "identity_plain": identity_text,',
+    '        "hair_desc": hair_clause,',
+    '        "design_language": "her bespoke editorial design language",',
+    '        "accent": "pale silver-blue",',
+    '        "palette": [["pure white, pearl white and pale silver", 58], ["slate gray and soft charcoal", 16], ["pale ice-blue and mist cyan", 11], ["ivory cream and warm stone", 8], ["matte graphite", 4], ["brushed champagne silver", 2], ["subtle coral-amber accent", 1]],',
+    '        "ink": "slate-blue",',
+    '        "block": "ice-blue",',
+    '        "stain": "mist-cyan",',
+    '        "metal": "champagne-silver",',
+    '        "minor": "coral-amber",',
+    '        "guard": "no duplicate figure, no pre-existing anime IP character, no twin-tail clone",',
+    '        "guard_plain": "no duplicate figure, no pre-existing anime IP character",',
+    '        "zh": "原创角色",',
+    '    }',
     'text, _log = A.assemble(motif_id, char_id, aspect, costume, char_obj=ch, outfit_tags=tags, display_text=p.get("displayText") or "", no_text=bool(p.get("noText")))',
-    'rep = A.validate(text, None if char_id == "keep" else char_id, A.seed_branch(motif_id), A.seed_character(motif_id))',
+    'rep = A.validate(text, None if is_no_char or char_id == "keep" else char_id, A.seed_branch(motif_id), A.seed_character(motif_id))',
     'print("__K2_JSON__:" + json.dumps({"ok": True, "text": text, "words": rep.get("words", 0), "paras": rep.get("paras", 0)}, ensure_ascii=False))'
   ].join('\n');
 

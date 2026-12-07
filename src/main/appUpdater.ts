@@ -52,7 +52,7 @@ export function getCurrentAppVersion(): string {
       // ignore parse failures
     }
   }
-  return '1.0.1';
+  return '1.1.0';
 }
 
 function parseSemverTuple(ver: string): [number, number, number] {
@@ -245,7 +245,7 @@ async function checkAppUpdateViaWeb(
     const assetsRes = await modelHubService.hubFetch(assetsUrl, {
       headers: {
         Accept: 'text/html',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NekoWorkbench/1.0.1'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NekoWorkbench/1.1.0'
       },
       timeoutMs: 12000
     });

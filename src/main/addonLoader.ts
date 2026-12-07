@@ -45,8 +45,18 @@ export function loadPrivateAddon(addonDir: string): PrivateAddonState {
             ? p.filePath
             : path.resolve(addonDir, p.filePath);
           if (fs.existsSync(resolvedFile)) {
+            const inferredBaseModel =
+              p.baseModel ||
+              (p.family === 'krea2'
+                ? 'Krea2 / Kroma'
+                : p.family === 'moss'
+                  ? 'MOSS'
+                  : p.family === 'h3'
+                    ? 'MiniMax H3'
+                    : undefined);
             presets.push({
               ...p,
+              baseModel: inferredBaseModel,
               filePath: resolvedFile,
               source: 'private'
             });

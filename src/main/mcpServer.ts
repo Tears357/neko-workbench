@@ -1045,7 +1045,12 @@ export class WorkbenchMcpServer {
         const objectInfo = connected ? await getObjectInfo(st.port).catch(() => null) : null;
         const controls = extractEditableControls(rawWorkflow, objectInfo);
         const deps = extractWorkflowModelDeps(rawWorkflow);
-        const scanned = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir, cfg.extraModelDirs || []);
+        const scanned = scanModels(
+          cfg.comfyUiDir,
+          cfg.sharedModelsDir,
+          cfg.extraModelDirs || [],
+          cfg.baseModelRules || []
+        );
         const candidates = scanned.items.flatMap((m) => [
           m.relativePath.replace(/\\/g, '/'),
           m.name
@@ -1146,7 +1151,8 @@ export class WorkbenchMcpServer {
           const scannedModels = scanModels(
             cfg.comfyUiDir,
             cfg.sharedModelsDir,
-            cfg.extraModelDirs || []
+            cfg.extraModelDirs || [],
+            cfg.baseModelRules || []
           );
           const localLoraFiles = scannedModels.items
             .filter((m) => m.category === 'loras')
@@ -1631,7 +1637,12 @@ export class WorkbenchMcpServer {
       }
 
       case 'list_models': {
-        const res = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir, cfg.extraModelDirs || []);
+        const res = scanModels(
+          cfg.comfyUiDir,
+          cfg.sharedModelsDir,
+          cfg.extraModelDirs || [],
+          cfg.baseModelRules || []
+        );
         const cat = args.category ? String(args.category).toLowerCase() : '';
         const q = args.query ? String(args.query).toLowerCase() : '';
         const limit = Math.min(300, Math.max(1, Number(args.limit) || 60));
@@ -1682,7 +1693,8 @@ export class WorkbenchMcpServer {
           const scannedModels = scanModels(
             cfg.comfyUiDir,
             cfg.sharedModelsDir,
-            cfg.extraModelDirs || []
+            cfg.extraModelDirs || [],
+            cfg.baseModelRules || []
           );
           const localLoraFiles = scannedModels.items
             .filter((m) => m.category === 'loras')
@@ -1748,7 +1760,12 @@ export class WorkbenchMcpServer {
 
         let localLoraFiles: string[] | undefined;
         if (args.includeLocalFiles) {
-          const scanned = scanModels(cfg.comfyUiDir, cfg.sharedModelsDir, cfg.extraModelDirs || []);
+          const scanned = scanModels(
+            cfg.comfyUiDir,
+            cfg.sharedModelsDir,
+            cfg.extraModelDirs || [],
+            cfg.baseModelRules || []
+          );
           localLoraFiles = scanned.items
             .filter((m) => m.category === 'loras')
             .filter((m) => !q || `${m.name} ${m.relativePath}`.toLowerCase().includes(q))

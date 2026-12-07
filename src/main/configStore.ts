@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   AppearanceConfig,
   AppUpdateConfig,
+  BaseModelRule,
   ComfyConfig,
   ModelHubConfig,
   ProxyMode,
@@ -198,17 +199,24 @@ function migrateLegacyUserDataIfNeeded(): void {
       if (!fs.existsSync(legacyCfg)) continue;
 
       fs.mkdirSync(currentUserData, { recursive: true });
-      for (const file of ['workbench-config.json', 'custom-recipes.json', 'preset-covers.json']) {
+      for (const file of [
+        'workbench-config.json',
+        'custom-recipes.json',
+        'recipe-groups.json',
+        'preset-covers.json'
+      ]) {
         const srcFile = path.join(legacyDir, file);
         const dstFile = path.join(currentUserData, file);
         if (fs.existsSync(srcFile) && !fs.existsSync(dstFile)) {
           fs.copyFileSync(srcFile, dstFile);
         }
       }
-      const srcPresetsDir = path.join(legacyDir, 'user-presets');
-      const dstPresetsDir = path.join(currentUserData, 'user-presets');
-      if (fs.existsSync(srcPresetsDir) && !fs.existsSync(dstPresetsDir)) {
-        fs.cpSync(srcPresetsDir, dstPresetsDir, { recursive: true });
+      for (const folder of ['user-presets', 'recipe-previews']) {
+        const srcSubDir = path.join(legacyDir, folder);
+        const dstSubDir = path.join(currentUserData, folder);
+        if (fs.existsSync(srcSubDir) && !fs.existsSync(dstSubDir)) {
+          fs.cpSync(srcSubDir, dstSubDir, { recursive: true });
+        }
       }
       break;
     }
@@ -420,6 +428,60 @@ function normalizeExtraModelDirs(raw: unknown): string[] {
   return out;
 }
 
+export function normalizeFavoriteLoras(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const normalized = String(item || '')
+      .replace(/\\/g, '/')
+      .trim()
+      .toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push(normalized);
+  }
+  return out;
+}
+
+export function normalizeBaseModelRules(raw: unknown): BaseModelRule[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: BaseModelRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<BaseModelRule>;
+    const name = String(obj.name || '').trim();
+    if (!name) continue;
+    const rawKeywords = Array.isArray(obj.keywords)
+      ? obj.keywords
+      : typeof (obj as { keywords?: unknown }).keywords === 'string'
+        ? String((obj as { keywords?: unknown }).keywords).split(/[,，\n]/)
+        : [];
+    const keywords: string[] = [];
+    const kwSeen = new Set<string>();
+    for (const k of rawKeywords) {
+      const clean = String(k || '').trim();
+      if (!clean) continue;
+      const lower = clean.toLowerCase();
+      if (kwSeen.has(lower)) continue;
+      kwSeen.add(lower);
+      keywords.push(clean);
+    }
+    if (keywords.length === 0) continue;
+    let id = String(obj.id || '').trim() || `rule-${out.length + 1}`;
+    if (seen.has(id)) id = `${id}-${out.length + 1}`;
+    seen.add(id);
+    out.push({
+      id,
+      name,
+      keywords,
+      enabled: obj.enabled !== false
+    });
+  }
+  return out;
+}
+
 export function loadConfig(): ComfyConfig {
   migrateLegacyUserDataIfNeeded();
   const detected = detectComfyDesktop();
@@ -437,6 +499,9 @@ export function loadConfig(): ComfyConfig {
     minimizeToTrayOnClose: false,
     showNsfwPromptTags: false,
     showMascot: true,
+    favoriteLoras: [],
+    recipeHallRepo: '',
+    baseModelRules: [],
     visionApi: {
       enabled: false,
       baseUrl: '',
@@ -482,6 +547,9 @@ export function loadConfig(): ComfyConfig {
     minimizeToTrayOnClose: Boolean(saved.minimizeToTrayOnClose),
     showNsfwPromptTags: Boolean(saved.showNsfwPromptTags),
     showMascot: saved.showMascot !== undefined ? Boolean(saved.showMascot) : true,
+    favoriteLoras: normalizeFavoriteLoras(saved.favoriteLoras),
+    recipeHallRepo: String(saved.recipeHallRepo || '').trim(),
+    baseModelRules: normalizeBaseModelRules(saved.baseModelRules),
     visionApi: {
       enabled: Boolean(saved.visionApi?.enabled),
       baseUrl: String(saved.visionApi?.baseUrl || ''),
@@ -511,6 +579,9 @@ export function saveConfig(next: ComfyConfig): ComfyConfig {
     privateAddonDir: resolvePrivateAddonDir(next.privateAddonDir),
     showNsfwPromptTags: Boolean(next.showNsfwPromptTags),
     showMascot: next.showMascot !== undefined ? Boolean(next.showMascot) : true,
+    favoriteLoras: normalizeFavoriteLoras(next.favoriteLoras),
+    recipeHallRepo: String(next.recipeHallRepo || '').trim(),
+    baseModelRules: normalizeBaseModelRules(next.baseModelRules),
     visionApi: {
       enabled: Boolean(next.visionApi?.enabled),
       baseUrl: String(next.visionApi?.baseUrl || '').trim(),

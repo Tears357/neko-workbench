@@ -14,21 +14,25 @@
 
 2. **傻瓜式 3 步上手 & 4 套内置初始工作流**
    - 自动扫描本机 Comfy Desktop（`installations.json`）、官方 ComfyUI 桌面端以及常见盘符与用户目录下的便携版 / 整合包及 Python 虚拟环境。
-   - 内置 4 套开箱即用预设：`K2 白垩光标准档 (3:4)`、`K2 平面设计档 (1:1)`、`Krea2 原生SeedVR2真4K`、`原生SeedVR2 本地真4K超分`。
+   - 内置 4 套开箱即用预设：`K2 白垩光标准档（猫猫工作台优化版）`、`K2 平面设计档（猫猫工作台优化版）`、`Krea2 原生SeedVR2真4K`、`原生SeedVR2 本地真4K超分`（全链路原生 ComfyUI 节点 + 分块解码，开箱兼容全系显卡）。
    - **预览区悬停操作条 & 一键超分**：生成预览与画廊支持悬停自定义倍率（`1.0x~4.0x`）一键调用原生 SeedVR2 图片/视频超分（要求 `ComfyUI ≥ 0.42.3`）、全屏灯箱查看及参数导入，并可在「设置」导入自定义超分工作流 `.json`。
    - 顶部提供「使用说明」快捷弹窗与本地 `README-使用与MCP接入说明.txt` 一键打开入口。
 
 3. **K2-Editorial 官方授权内置集成**
    - 支持「设置 -> K2-Editorial」或缺失节点引导条中的 **GitHub 一键安装 / 检测更新并升级**、**夸克网盘备用下载**（`https://pan.quark.cn/s/bfad1553f7b9`）与 **本地 ZIP 安全解压导入**（防 Zip-Slip 路径穿越）。
-   - 工作台原生内置 **「K2 长文出题」可视化选图面板**：无需切回 ComfyUI 原生画布，直接在工作台内浏览 2,432 位角色立绘、558+ 条母题缩略图与服装模板，支持一键应用到 `K2EditorialBuilder` 节点或直接生成长文注入任意工作流提示词。
+   - 工作台原生内置 **「K2 长文出题」可视化选图面板**：无需切回 ComfyUI 原生画布，直接在工作台内浏览 2,432 位角色立绘、558+ 条母题缩略图与服装模板，支持 **「不使用已有角色（原创 / 从零生成）」** 纯母题原创出词、一键应用到 `K2EditorialBuilder` 节点或直接生成长文注入任意工作流提示词。
+   - 预设中缺失白垩光内置 6 支画风 LoRA 时，缺模型引导条内直接提供夸克网盘直达下载链接。
    - **署名与许可证保留**（PolyForm Strict License 1.0.0，已获作者授权内置）：
      - 插件作者：**灵冻不冻 (`lingdongbudong`)** — <https://github.com/lingdongbudong/Comfyui-K2-Editorial>
      - 母题创作者：**辞雪沐春** — <https://space.bilibili.com/1522948414/dynamic>
 
-4. **万能工作流反射、Subgraph 展平、LoRA 面板与安全编译校验**
-   - 自动展开 ComfyUI `definitions.subgraphs` 并重写外层控件覆盖与连线映射；编译时将 `Lora Loader (LoraManager)`、`TriggerWord Toggle (LoraManager)`、`Power Lora Loader (rgthree)` 自动降级为原生 `LoraLoader` / `LoraLoaderModelOnly` 链及触发词内联，并支持直接在侧栏切换或增删 LoRA。
+4. **万能工作流反射、Subgraph 展平、LoRA 串联调序/收藏与方案大厅**
+   - 自动展开 ComfyUI `definitions.subgraphs` 并重写外层控件覆盖与连线映射；兼容主流 **Anima / FLUX / Qwen-Image / Z-Image / SDXL / Illustrious / Pony / SD3.5 / Wan / LTX / GGUF** 等多种底模及加载器，导入或保存工作流时自动按默认底模生成对应分区（如 `Anima 文生图` / `SDXL 文生图`）。
+   - **核心模型组件自由切换**：在创作页默认展开 **「核心模型与组件切换（底模 · CLIP · VAE）」** 卡片，支持对任意导入或内置工作流的 UNet 底模、融合大模型、文本编码器（含 `DualCLIPLoader` 双编码器）与 VAE 解码器直接下拉切换，并原生支持 `EmptyLatentImage` 比例/像素编辑。
+   - 编译时自动将 `Lora Loader (LoraManager)`、`TriggerWord Toggle (LoraManager)`、`Power Lora Loader (rgthree)` 及上游常见的 `XB_ROCmVAEDecode` / `XB_ImageParamsMaster` / `XB_SageAttentionAccelerator` / `XB_UNetBlockSwap` 自动降级为原生 ComfyUI 节点链与 `VAEDecodeTiled`，支持在「+ 添加 LoRA」内实时多关键词搜索、侧栏切换/增删、**拖拽或箭头调整 LoRA 串联先后顺序**以及**一键收藏与视觉置顶（不篡改真实串联顺序）**。
+   - **配方与方案库升级**：支持新建/重命名/删除自定义分组、一键按 `【标签】` 自动归类、自由拖拽排序与图钉置顶、绑定方案展示图（保存配方时支持直接附带当前预览图）、导入/导出可分享 `.recipe.json` 配方包，并内置 **社区方案大厅** 页签直接拉取 GitHub 公开配方与一键收藏。
    - 自动对齐 ComfyUI V3 `["COMBO", { options }]` / `ResolutionSelector` 选项（如 `3:4 (Portrait)` → `3:4 (Portrait Standard)`）、自动展开 `%date:yyyy-MM-dd%` 等输出路径占位符、补齐引擎节点缺失必填标量默认值。
-   - 载入工作流与点击「刷新模型」时自动比对本地模型库（支持去扩展名与子目录模糊匹配）与 `/object_info` 节点；缺失模型或节点时锁定出图并给出检索或安装引导。
+   - 载入工作流与调整参数时实时比对本地模型库（支持 NFC/分隔符归一同名匹配、子目录与无扩展名推荐、工作流缺失 LoRA 自动跳过与「一键关闭缺失 LoRA」及真正生效的「忽略锁定继续」）与 `/object_info` 节点；在「模型」页提供 **自定义底模自动分类规则** 与跨盘同名文件分布检查。
 
 5. **6 源模型中心、45,023 条离线模型收录（来源：小翼）与代理管理器**
    - 接入 `ModelScope`、`HF-Mirror`、`Hugging Face`、`Civitai`、`GitHub`，支持系统/直连/自定义代理与一键测速，下载后自动归位到对应 `models/` 子目录。
@@ -44,9 +48,10 @@
 
 ## 快速使用
 
-- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.0.1.exe` 安装运行（支持覆盖升级并保留用户配置，后续新版可在工作台「设置」内一键检测更新）。
-- **绿色便携版**：解压 `猫猫工作台-1.0.1-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.1.0.exe` 安装运行（支持覆盖升级并保留用户配置，后续新版可在工作台「设置」内一键检测更新）。
+- **绿色便携版**：解压 `猫猫工作台-1.1.0-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
 - **历期公开工作流**：仓库内置 [`workflows/`](workflows/README.md) 目录，收录第 1–13 期共 30 套已脱敏低显存工作流（MOSS / Krea2 / MiniMax-H3 / 原生 SeedVR2 4K / Depth 控姿），拖入工作台即可直接解析参数运行。
+- **社区方案大厅索引**：仓库内置 [`recipes/`](recipes/README.md) 目录与 `recipes/index.json`，工作台「方案 -> 社区方案大厅」可直接拉取展示图卡与配方参数。
 - **多盘模型识别**：支持自动解析 ComfyUI `extra_model_paths.yaml`（含 `ComfyUI_Share/models/...` 外置共享目录）与设置页自定义追加多盘模型路径。
 - **可选外部预设扩展包**：如需加载第三方预设扩展包，可在工作台主程序同级目录放置 `preset-pack` 文件夹（含 `manifest.json`），或在「设置 -> 外部预设扩展包（可选）」中手动挂载。
 

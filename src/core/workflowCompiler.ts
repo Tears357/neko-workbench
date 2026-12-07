@@ -1,13 +1,52 @@
 import type {
+  BaseModelRule,
   DynamicNodeStage,
   DynamicWidgetField,
   EditableControl,
   ModelCategory,
   PowerLoraSlot,
   SanitizeReport,
+  WorkflowCategory,
   WorkflowModelDep,
   WorkflowOverrides
 } from '../shared/types';
+import {
+  classifyBaseModelName,
+  extractCleanModelFallbackName,
+  mapBaseModelToFamily
+} from './baseModelClassifier';
+
+const DIFFUSION_LOADER_FIELD_DEFAULTS: Record<string, string> = {
+  UNETLoader: 'unet_name',
+  UnetLoaderGGUF: 'unet_name',
+  UNETLoaderGGUF: 'unet_name',
+  DiffusionModelLoader: 'model_name',
+  DiffusionModelLoaderKJ: 'model_name',
+  WanVideoModelLoader: 'model',
+  HunyuanVideoModelLoader: 'model',
+  HyVideoModelLoader: 'model',
+  LTXVLoader: 'model_name',
+  NunchakuFluxDiTLoader: 'model_path',
+  NunchakuQwenImageDiTLoader: 'model_name'
+};
+
+const CHECKPOINT_LOADER_FIELD_DEFAULTS: Record<string, string> = {
+  CheckpointLoaderSimple: 'ckpt_name',
+  CheckpointLoader: 'ckpt_name',
+  CheckpointLoaderNF4: 'ckpt_name',
+  ImageOnlyCheckpointLoader: 'ckpt_name',
+  unCLIPCheckpointLoader: 'ckpt_name',
+  CheckpointLoaderSimpleShared: 'ckpt_name'
+};
+
+function inferLoaderFieldName(node: LiteGraphNode, fallbackField: string): string {
+  for (const inp of node.inputs ?? []) {
+    if (inp.widget?.name) {
+      return inp.widget.name;
+    }
+  }
+  return fallbackField;
+}
 
 interface LiteGraphNode {
   id: number;
@@ -694,15 +733,21 @@ export function parsePowerLoraSlots(widgetsValues: unknown): PowerLoraSlot[] {
 export const COMPILER_LOWERED_NODE_TYPES = new Set([
   'Lora Loader (LoraManager)',
   'TriggerWord Toggle (LoraManager)',
-  'Power Lora Loader (rgthree)'
+  'Power Lora Loader (rgthree)',
+  'XB_ROCmVAEDecode',
+  'XB_ImageParamsMaster',
+  'XB_SageAttentionAccelerator',
+  'XB_UNetBlockSwap'
 ]);
 
 const MODEL_FILE_EXT_RE = /\.(safetensors|ckpt|pt|pth|bin|gguf|onnx|sft)$/i;
 
 export function normalizeModelPathKey(raw: string): string {
   return String(raw || '')
+    .normalize('NFC')
     .trim()
     .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
     .replace(/^\/+|\/+$/g, '')
     .toLowerCase();
 }
@@ -714,6 +759,18 @@ export function stripModelExtension(raw: string): string {
 function getNormalizedBasename(normPath: string): string {
   const idx = normPath.lastIndexOf('/');
   return idx >= 0 ? normPath.slice(idx + 1) : normPath;
+}
+
+function canonicalModelStem(normPath: string): string {
+  const baseNoExt = stripModelExtension(getNormalizedBasename(normPath));
+  return baseNoExt.replace(/[\s_-]+/g, '_');
+}
+
+function splitSignificantTokens(stem: string): string[] {
+  return stem
+    .split(/[^a-z0-9\u4e00-\u9fa5]+/i)
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t.length >= 4 && !/^\d+$/.test(t));
 }
 
 export function matchModelFilename(
@@ -731,10 +788,12 @@ export function matchModelFilename(
   const targetNormNoExt = stripModelExtension(targetNorm);
   const targetBase = getNormalizedBasename(targetNorm);
   const targetBaseNoExt = stripModelExtension(targetBase);
+  const targetCanonical = canonicalModelStem(targetNorm);
 
   let relNoExtHit: string | undefined;
   let baseHit: string | undefined;
   let baseNoExtHit: string | undefined;
+  let canonicalHit: string | undefined;
 
   for (const cand of candidates) {
     const candNorm = normalizeModelPathKey(cand);
@@ -751,19 +810,43 @@ export function matchModelFilename(
     if (!baseNoExtHit && stripModelExtension(candBase) === targetBaseNoExt) {
       baseNoExtHit = cand;
     }
+    if (!canonicalHit && targetCanonical.length >= 2 && canonicalModelStem(candNorm) === targetCanonical) {
+      canonicalHit = cand;
+    }
   }
 
   if (relNoExtHit) return { matched: relNoExtHit };
   if (baseHit) return { matched: baseHit };
   if (baseNoExtHit) return { matched: baseNoExtHit };
+  if (canonicalHit) return { matched: canonicalHit };
 
   if (targetBaseNoExt.length >= 3) {
-    const fuzzyHits = candidates.filter((cand) => {
+    const targetTokens = splitSignificantTokens(targetBaseNoExt);
+    let bestCand: string | undefined;
+    let bestScore = 0;
+
+    for (const cand of candidates) {
       const candStem = stripModelExtension(getNormalizedBasename(normalizeModelPathKey(cand)));
-      return candStem.includes(targetBaseNoExt) || targetBaseNoExt.includes(candStem);
-    });
-    if (fuzzyHits.length === 1) {
-      return { suggested: fuzzyHits[0] };
+      let score = 0;
+      if (candStem.includes(targetBaseNoExt) || targetBaseNoExt.includes(candStem)) {
+        score += 10;
+      }
+      if (targetCanonical.length >= 5 && candStem.slice(0, 5) === targetCanonical.slice(0, 5)) {
+        score += 5;
+      }
+      if (targetTokens.length > 0) {
+        for (const tok of targetTokens) {
+          if (candStem.includes(tok)) score += 3;
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestCand = cand;
+      }
+    }
+
+    if (bestCand && bestScore >= 3) {
+      return { suggested: bestCand };
     }
   }
 
@@ -790,7 +873,13 @@ export function expandComfyDatePlaceholders(text: string, now = new Date()): str
     .replace(/%date:([^%]+)%/gi, (_m, pat: string) => formatPattern(pat))
     .replace(/%date%/gi, () => formatPattern('yyyy-MM-dd'))
     .replace(/%time:([^%]+)%/gi, (_m, pat: string) => formatPattern(pat))
-    .replace(/%time%/gi, () => formatPattern('HH-mm-ss'));
+    .replace(/%time%/gi, () => formatPattern('HH-mm-ss'))
+    .replace(/%year%/gi, String(now.getFullYear()))
+    .replace(/%month%/gi, pad(now.getMonth() + 1))
+    .replace(/%day%/gi, pad(now.getDate()))
+    .replace(/%hour%/gi, pad(now.getHours()))
+    .replace(/%minute%/gi, pad(now.getMinutes()))
+    .replace(/%second%/gi, pad(now.getSeconds()));
 }
 
 export function extractComboOptionsFromSpec(rawSpec: unknown): string[] | undefined {
@@ -899,7 +988,8 @@ function getRichWidgetSpecsFromObjectInfo(
             multiline: Boolean(meta.multiline),
             hasControlAfterGenerate:
               Boolean(meta.control_after_generate) ||
-              (typeOrOptions === 'INT' && (name === 'seed' || name === 'noise_seed'))
+              (typeOrOptions === 'INT' &&
+                (name === 'seed' || name === 'noise_seed' || name === '随机种子'))
           });
         }
       }
@@ -1136,6 +1226,10 @@ export function extractEditableControls(
 
     switch (node.type) {
       case 'CLIPTextEncode': {
+        const hasLinkedText = Boolean(
+          node.inputs?.some((inp) => inp.name === 'text' && inp.link != null)
+        );
+        if (hasLinkedText) break;
         const lowerTitle = title.toLowerCase();
         const isNegative =
           title.includes('负向') || title.includes('负面') || lowerTitle.includes('negative');
@@ -1234,7 +1328,9 @@ export function extractEditableControls(
           title,
           nodeType: node.type,
           modelName: String(wv[0] ?? ''),
-          weightDtype: wv[1] != null ? String(wv[1]) : 'default'
+          weightDtype: wv[1] != null ? String(wv[1]) : 'default',
+          fieldName: 'unet_name',
+          modelBucket: 'diffusion'
         });
         break;
       }
@@ -1244,8 +1340,116 @@ export function extractEditableControls(
           nodeId,
           title,
           nodeType: node.type,
-          modelName: String(wv[0] ?? '')
+          modelName: String(wv[0] ?? ''),
+          fieldName: 'ckpt_name',
+          modelBucket: 'checkpoints'
         });
+        break;
+      }
+      case 'UnetLoaderGGUF':
+      case 'UNETLoaderGGUF':
+      case 'DiffusionModelLoader':
+      case 'DiffusionModelLoaderKJ':
+      case 'WanVideoModelLoader':
+      case 'HunyuanVideoModelLoader':
+      case 'HyVideoModelLoader':
+      case 'LTXVLoader':
+      case 'NunchakuFluxDiTLoader':
+      case 'NunchakuQwenImageDiTLoader': {
+        const fieldName = inferLoaderFieldName(
+          node,
+          DIFFUSION_LOADER_FIELD_DEFAULTS[node.type] || 'model_name'
+        );
+        controls.push({
+          kind: 'model',
+          nodeId,
+          title,
+          nodeType: node.type,
+          modelName: String(wv[0] ?? ''),
+          fieldName,
+          modelBucket: 'diffusion'
+        });
+        break;
+      }
+      case 'CheckpointLoader':
+      case 'CheckpointLoaderNF4':
+      case 'ImageOnlyCheckpointLoader':
+      case 'unCLIPCheckpointLoader':
+      case 'CheckpointLoaderSimpleShared': {
+        const fieldName = inferLoaderFieldName(
+          node,
+          CHECKPOINT_LOADER_FIELD_DEFAULTS[node.type] || 'ckpt_name'
+        );
+        controls.push({
+          kind: 'model',
+          nodeId,
+          title,
+          nodeType: node.type,
+          modelName: String(wv[0] ?? ''),
+          fieldName,
+          modelBucket: 'checkpoints'
+        });
+        break;
+      }
+      case 'CLIPLoader':
+      case 'CLIPLoaderGGUF': {
+        controls.push({
+          kind: 'model',
+          nodeId,
+          title,
+          nodeType: node.type,
+          modelName: String(wv[0] ?? ''),
+          fieldName: inferLoaderFieldName(node, 'clip_name'),
+          clipType: wv[1] != null ? String(wv[1]) : undefined,
+          modelBucket: 'text_encoders'
+        });
+        break;
+      }
+      case 'DualCLIPLoader':
+      case 'DualCLIPLoaderGGUF': {
+        controls.push({
+          kind: 'model',
+          nodeId,
+          title,
+          nodeType: node.type,
+          modelName: String(wv[0] ?? ''),
+          fieldName: 'clip_name1',
+          secondaryFieldName: 'clip_name2',
+          secondaryModelName: String(wv[1] ?? ''),
+          clipType: wv[2] != null ? String(wv[2]) : undefined,
+          modelBucket: 'text_encoders'
+        });
+        break;
+      }
+      case 'VAELoader': {
+        controls.push({
+          kind: 'model',
+          nodeId,
+          title,
+          nodeType: node.type,
+          modelName: String(wv[0] ?? ''),
+          fieldName: inferLoaderFieldName(node, 'vae_name'),
+          modelBucket: 'vae'
+        });
+        break;
+      }
+      case 'EmptyLatentImage':
+      case 'EmptyFlux2LatentImage': {
+        const hasLinkedDim = Boolean(
+          node.inputs?.some(
+            (inp) => (inp.name === 'width' || inp.name === 'height') && inp.link != null
+          )
+        );
+        if (!hasLinkedDim) {
+          controls.push({
+            kind: 'dimensions',
+            nodeId,
+            title,
+            width: Math.max(256, Math.trunc(Number(wv[0] ?? 1024) || 1024)),
+            height: Math.max(256, Math.trunc(Number(wv[1] ?? 1024) || 1024)),
+            batchSize: Math.max(1, Math.trunc(Number(wv[2] ?? 1) || 1))
+          });
+        }
         break;
       }
       case 'ResolutionSelector': {
@@ -1466,6 +1670,7 @@ export function extractEditableControls(
     video: 3,
     pose_studio: 4,
     resolution: 5,
+    dimensions: 5,
     boolean: 6,
     model: 7,
     sampler: 8,
@@ -1487,7 +1692,11 @@ function generateRandomSeed(): number {
 export function compileLiteGraphToApiPrompt(
   rawWorkflow: unknown,
   objectInfo: Record<string, any> | null,
-  overrides?: WorkflowOverrides
+  overrides?: WorkflowOverrides,
+  options?: {
+    skipMissingLoras?: boolean;
+    skippedLorasOut?: string[];
+  }
 ): ApiPrompt {
   const wf = flattenSubgraphs(rawWorkflow);
   const nodes = Array.isArray(wf?.nodes) ? wf.nodes : [];
@@ -1542,7 +1751,7 @@ export function compileLiteGraphToApiPrompt(
     extractComboOptionsFromSpec(objectInfo?.LoraLoaderModelOnly?.input?.required?.lora_name) ??
     [];
   const virtualLinkRemap = new Map<string, [string, number] | null>();
-  const virtualScalarRemap = new Map<string, string>();
+  const virtualScalarRemap = new Map<string, unknown>();
   const loraLoaderActiveCount = new Map<string, number>();
 
   for (const node of nodes) {
@@ -1559,7 +1768,17 @@ export function compileLiteGraphToApiPrompt(
       const modelLink = resolveUpstreamLink(inputByName.get('model')?.link);
       const clipLink = resolveUpstreamLink(inputByName.get('clip')?.link);
       const slots = overrides?.loraPanels?.[nodeIdStr] ?? parsePowerLoraSlots(node.widgets_values);
-      const activeSlots = slots.filter((s) => Boolean(s.on) && String(s.lora || '').trim().length > 0);
+      const activeSlots = slots.filter((s) => {
+        if (!s.on || !String(s.lora || '').trim()) return false;
+        if (options?.skipMissingLoras && loraComboOptions.length > 0) {
+          const hit = matchModelFilename(String(s.lora), loraComboOptions).matched;
+          if (!hit) {
+            options.skippedLorasOut?.push(String(s.lora));
+            return false;
+          }
+        }
+        return true;
+      });
       loraLoaderActiveCount.set(nodeIdStr, activeSlots.length);
 
       if (activeSlots.length === 0) {
@@ -1613,7 +1832,17 @@ export function compileLiteGraphToApiPrompt(
       const slots = overrides?.loraPanels?.[nodeIdStr] ?? parseLoraManagerSlots(node.widgets_values);
 
       if (!stackLink) {
-        const activeSlots = slots.filter((s) => Boolean(s.on) && String(s.lora || '').trim().length > 0);
+        const activeSlots = slots.filter((s) => {
+          if (!s.on || !String(s.lora || '').trim()) return false;
+          if (options?.skipMissingLoras && loraComboOptions.length > 0) {
+            const hit = matchModelFilename(String(s.lora), loraComboOptions).matched;
+            if (!hit) {
+              options.skippedLorasOut?.push(String(s.lora));
+              return false;
+            }
+          }
+          return true;
+        });
         loraLoaderActiveCount.set(nodeIdStr, activeSlots.length);
 
         if (activeSlots.length === 0) {
@@ -1717,6 +1946,61 @@ export function compileLiteGraphToApiPrompt(
         virtualScalarRemap.set(`${nodeIdStr}:0`, triggerText);
         continue;
       }
+    }
+
+    if (
+      (node.type === 'XB_SageAttentionAccelerator' || node.type === 'XB_UNetBlockSwap') &&
+      (!objectInfo || !(node.type in objectInfo))
+    ) {
+      const modelInput =
+        inputByName.get('model') ??
+        inputByName.get('unet_model') ??
+        nodeInputs.find((inp) => inp.link != null);
+      const modelLink = resolveUpstreamLink(modelInput?.link);
+      virtualLinkRemap.set(`${nodeIdStr}:0`, modelLink);
+      continue;
+    }
+
+    if (node.type === 'XB_ROCmVAEDecode' && (!objectInfo || !(node.type in objectInfo))) {
+      const samplesLink = resolveUpstreamLink(inputByName.get('samples')?.link);
+      const vaeLink = resolveUpstreamLink(inputByName.get('vae')?.link);
+      const wv = Array.isArray(node.widgets_values) ? node.widgets_values : [];
+      const ov = overrides?.[nodeIdStr] || {};
+      const rawTile = Number(ov.tile ?? wv[0] ?? 512);
+      const rawOverlap = Number(ov.overlap ?? wv[1] ?? 64);
+      const tileSize = Number.isFinite(rawTile) && rawTile >= 64 ? Math.trunc(rawTile) : 512;
+      const overlap = Number.isFinite(rawOverlap) && rawOverlap >= 0 ? Math.trunc(rawOverlap) : 64;
+      const decodeInputs: Record<string, unknown> = {
+        tile_size: tileSize,
+        overlap: Math.min(overlap, Math.floor(tileSize / 4)),
+        temporal_size: 64,
+        temporal_overlap: 8
+      };
+      if (samplesLink) decodeInputs.samples = samplesLink;
+      if (vaeLink) decodeInputs.vae = vaeLink;
+      apiPrompt[nodeIdStr] = {
+        class_type: 'VAEDecodeTiled',
+        inputs: decodeInputs,
+        _meta: { title: `${node.title || 'XB_ROCmVAEDecode'} (自动降级为原生 VAEDecodeTiled)` }
+      };
+      continue;
+    }
+
+    if (node.type === 'XB_ImageParamsMaster' && (!objectInfo || !(node.type in objectInfo))) {
+      const wv = Array.isArray(node.widgets_values) ? node.widgets_values : [];
+      const ov = overrides?.[nodeIdStr] || {};
+      const width = Math.max(64, Math.trunc(Number(ov.width ?? wv[1] ?? 1024) || 1024));
+      const height = Math.max(64, Math.trunc(Number(ov.height ?? wv[2] ?? 1024) || 1024));
+      const batchSize = Math.max(1, Math.trunc(Number(ov.batch_size ?? wv[3] ?? 1) || 1));
+      const strengthFloat = Number(ov.strength_float ?? wv[4] ?? 1.0);
+      const strengthInt = Math.trunc(Number(ov.strength_int ?? wv[5] ?? 1));
+      virtualScalarRemap.set(`${nodeIdStr}:0`, width);
+      virtualScalarRemap.set(`${nodeIdStr}:1`, height);
+      virtualScalarRemap.set(`${nodeIdStr}:2`, batchSize);
+      virtualScalarRemap.set(`${nodeIdStr}:3`, Number.isFinite(strengthFloat) ? strengthFloat : 1.0);
+      virtualScalarRemap.set(`${nodeIdStr}:4`, Number.isFinite(strengthInt) ? strengthInt : 1);
+      virtualScalarRemap.set(`${nodeIdStr}:5`, Math.max(width, height));
+      continue;
     }
 
     let widgetSpecs = getWidgetSpecsForNode(node.type, objectInfo);
@@ -1832,6 +2116,26 @@ export function compileLiteGraphToApiPrompt(
       }
     }
 
+    if (
+      options?.skipMissingLoras &&
+      loraComboOptions.length > 0 &&
+      (node.type === 'LoraLoader' || node.type === 'LoraLoaderModelOnly')
+    ) {
+      const effectiveLora = String(inputs.lora_name ?? '');
+      if (!effectiveLora || !matchModelFilename(effectiveLora, loraComboOptions).matched) {
+        if (effectiveLora) {
+          options.skippedLorasOut?.push(effectiveLora);
+        }
+        const modelLink = resolveUpstreamLink(inputByName.get('model')?.link);
+        const clipLink = resolveUpstreamLink(inputByName.get('clip')?.link);
+        virtualLinkRemap.set(`${nodeIdStr}:0`, modelLink);
+        if (node.type === 'LoraLoader') {
+          virtualLinkRemap.set(`${nodeIdStr}:1`, clipLink);
+        }
+        continue;
+      }
+    }
+
     const nodeSchema = objectInfo?.[node.type]?.input;
     if (nodeSchema && typeof nodeSchema === 'object') {
       if (nodeSchema.required && typeof nodeSchema.required === 'object') {
@@ -1855,7 +2159,27 @@ export function compileLiteGraphToApiPrompt(
         const rawSpec = nodeSchema.required?.[k] ?? nodeSchema.optional?.[k];
         const comboOpts = extractComboOptionsFromSpec(rawSpec);
         if (comboOpts && comboOpts.length > 0) {
-          inputs[k] = resolveMatchingComboOption(v, comboOpts);
+          const resolved = resolveMatchingComboOption(v, comboOpts);
+          if (typeof resolved === 'string' && comboOpts.includes(resolved)) {
+            inputs[k] = resolved;
+          } else {
+            const looksLikeFileCombo =
+              /(?:name|model|ckpt|unet|vae|clip|lora|control|image|video|audio|path|file)/i.test(k) ||
+              comboOpts.some(
+                (opt) =>
+                  MODEL_FILE_EXT_RE.test(opt) ||
+                  /\.(png|jpe?g|webp|mp4|mov|mkv|webm|wav|mp3)$/i.test(opt)
+              );
+            if (!looksLikeFileCombo) {
+              const meta = (
+                rawSpec?.[1] && typeof rawSpec[1] === 'object' ? rawSpec[1] : {}
+              ) as Record<string, unknown>;
+              const defVal = meta.default != null ? String(meta.default) : '';
+              inputs[k] = defVal && comboOpts.includes(defVal) ? defVal : comboOpts[0];
+            } else {
+              inputs[k] = resolved;
+            }
+          }
         }
       }
     }
@@ -1864,7 +2188,12 @@ export function compileLiteGraphToApiPrompt(
       if (typeof v === 'string') {
         let nextStr = v.includes('%') ? expandComfyDatePlaceholders(v) : v;
         if (k === 'filename_prefix') {
-          nextStr = nextStr.replace(/:/g, '-');
+          nextStr = nextStr
+            .replace(/[:*?"<>|]/g, '-')
+            .split(/[\\/]+/)
+            .map((seg) => seg.trim().replace(/[\s.]+$/, ''))
+            .filter(Boolean)
+            .join('/');
         }
         inputs[k] = nextStr;
       }
@@ -1883,12 +2212,14 @@ export function compileLiteGraphToApiPrompt(
       for (const [k, v] of Object.entries(nodeEntry.inputs)) {
         if (!Array.isArray(v) || v.length !== 2) continue;
         let curRef: [string, number] | null = [String(v[0]), Number(v[1])];
-        let resolvedScalar: string | undefined;
+        let hasResolvedScalar = false;
+        let resolvedScalar: unknown = undefined;
 
-        for (let hop = 0; hop < 8 && curRef; hop += 1) {
+        for (let hop = 0; hop < 32 && curRef; hop += 1) {
           const mapKey: string = `${curRef[0]}:${curRef[1]}`;
           if (virtualScalarRemap.has(mapKey)) {
-            resolvedScalar = virtualScalarRemap.get(mapKey) ?? '';
+            resolvedScalar = virtualScalarRemap.get(mapKey);
+            hasResolvedScalar = true;
             curRef = null;
             break;
           }
@@ -1900,7 +2231,7 @@ export function compileLiteGraphToApiPrompt(
           break;
         }
 
-        if (resolvedScalar !== undefined) {
+        if (hasResolvedScalar) {
           nodeEntry.inputs[k] = resolvedScalar;
         } else if (curRef === null) {
           delete nodeEntry.inputs[k];
@@ -2003,6 +2334,52 @@ export function applyOverridesToLiteGraph(rawWorkflow: unknown, overrides: Workf
       case 'CheckpointLoaderSimple':
         if (ov.ckpt_name !== undefined) node.widgets_values[0] = ov.ckpt_name;
         break;
+      case 'UnetLoaderGGUF':
+      case 'UNETLoaderGGUF':
+      case 'DiffusionModelLoader':
+      case 'DiffusionModelLoaderKJ':
+      case 'WanVideoModelLoader':
+      case 'HunyuanVideoModelLoader':
+      case 'HyVideoModelLoader':
+      case 'LTXVLoader':
+      case 'NunchakuFluxDiTLoader':
+      case 'NunchakuQwenImageDiTLoader':
+      case 'CheckpointLoader':
+      case 'CheckpointLoaderNF4':
+      case 'ImageOnlyCheckpointLoader':
+      case 'unCLIPCheckpointLoader':
+      case 'CheckpointLoaderSimpleShared': {
+        const fname = inferLoaderFieldName(
+          node,
+          DIFFUSION_LOADER_FIELD_DEFAULTS[node.type] ||
+            CHECKPOINT_LOADER_FIELD_DEFAULTS[node.type] ||
+            'model_name'
+        );
+        const nextVal = ov[fname] ?? ov.unet_name ?? ov.ckpt_name ?? ov.model_name ?? ov.model;
+        if (nextVal !== undefined) node.widgets_values[0] = nextVal;
+        break;
+      }
+      case 'CLIPLoader':
+      case 'CLIPLoaderGGUF':
+        if (ov.clip_name !== undefined) node.widgets_values[0] = ov.clip_name;
+        if (ov.type !== undefined) node.widgets_values[1] = ov.type;
+        if (ov.device !== undefined) node.widgets_values[2] = ov.device;
+        break;
+      case 'DualCLIPLoader':
+      case 'DualCLIPLoaderGGUF':
+        if (ov.clip_name1 !== undefined) node.widgets_values[0] = ov.clip_name1;
+        if (ov.clip_name2 !== undefined) node.widgets_values[1] = ov.clip_name2;
+        if (ov.type !== undefined) node.widgets_values[2] = ov.type;
+        break;
+      case 'VAELoader':
+        if (ov.vae_name !== undefined) node.widgets_values[0] = ov.vae_name;
+        break;
+      case 'EmptyLatentImage':
+      case 'EmptyFlux2LatentImage':
+        if (ov.width !== undefined) node.widgets_values[0] = Number(ov.width);
+        if (ov.height !== undefined) node.widgets_values[1] = Number(ov.height);
+        if (ov.batch_size !== undefined) node.widgets_values[2] = Number(ov.batch_size);
+        break;
       case 'LoraLoaderModelOnly':
         if (ov.lora_name !== undefined) node.widgets_values[0] = String(ov.lora_name);
         if (ov.strength_model !== undefined) node.widgets_values[1] = Number(ov.strength_model);
@@ -2072,7 +2449,10 @@ export function applyOverridesToLiteGraph(rawWorkflow: unknown, overrides: Workf
   return clone;
 }
 
-export function extractWorkflowModelDeps(rawWorkflow: unknown): WorkflowModelDep[] {
+export function extractWorkflowModelDeps(
+  rawWorkflow: unknown,
+  overrides?: WorkflowOverrides
+): WorkflowModelDep[] {
   const wf = flattenSubgraphs(rawWorkflow);
   const nodes = Array.isArray(wf?.nodes) ? wf.nodes : [];
   const deps: WorkflowModelDep[] = [];
@@ -2101,35 +2481,74 @@ export function extractWorkflowModelDeps(rawWorkflow: unknown): WorkflowModelDep
 
   for (const node of nodes) {
     if (!node) continue;
+    const nodeIdStr = String(node.id);
     const isMutedOrBypassed = node.mode === 2 || node.mode === 4;
     const wv = Array.isArray(node.widgets_values) ? node.widgets_values : [];
+    const ov = overrides?.[nodeIdStr];
+
+    if (node.type in DIFFUSION_LOADER_FIELD_DEFAULTS) {
+      const fieldName = inferLoaderFieldName(node, DIFFUSION_LOADER_FIELD_DEFAULTS[node.type]);
+      const chosen = String(
+        ov?.[fieldName] ?? ov?.unet_name ?? ov?.model_name ?? ov?.model ?? wv[0] ?? ''
+      );
+      if (chosen) pushDep(node, 'diffusion', chosen, !isMutedOrBypassed);
+      continue;
+    }
+
+    if (node.type in CHECKPOINT_LOADER_FIELD_DEFAULTS) {
+      const fieldName = inferLoaderFieldName(node, CHECKPOINT_LOADER_FIELD_DEFAULTS[node.type]);
+      const chosen = String(ov?.[fieldName] ?? ov?.ckpt_name ?? ov?.model_name ?? wv[0] ?? '');
+      if (chosen) pushDep(node, 'checkpoints', chosen, !isMutedOrBypassed);
+      continue;
+    }
 
     switch (node.type) {
-      case 'UNETLoader':
-        if (wv[0]) pushDep(node, 'diffusion', String(wv[0]), !isMutedOrBypassed);
-        break;
-      case 'CheckpointLoaderSimple':
-        if (wv[0]) pushDep(node, 'checkpoints', String(wv[0]), !isMutedOrBypassed);
-        break;
       case 'CLIPLoader':
-        if (wv[0]) pushDep(node, 'text_encoders', String(wv[0]), !isMutedOrBypassed);
+      case 'CLIPLoaderGGUF': {
+        const chosen = String(ov?.clip_name ?? wv[0] ?? '');
+        if (chosen) pushDep(node, 'text_encoders', chosen, !isMutedOrBypassed);
         break;
-      case 'VAELoader':
-        if (wv[0]) pushDep(node, 'vae', String(wv[0]), !isMutedOrBypassed);
+      }
+      case 'DualCLIPLoader':
+      case 'DualCLIPLoaderGGUF':
+      case 'TripleCLIPLoader':
+      case 'QuadrupleCLIPLoader': {
+        for (let i = 0; i < 4; i += 1) {
+          const val = String(ov?.[`clip_name${i + 1}`] ?? wv[i] ?? '').trim();
+          if (val && MODEL_FILE_EXT_RE.test(val)) {
+            pushDep(node, 'text_encoders', val, !isMutedOrBypassed);
+          }
+        }
         break;
+      }
+      case 'VAELoader': {
+        const chosen = String(ov?.vae_name ?? wv[0] ?? '');
+        if (chosen) pushDep(node, 'vae', chosen, !isMutedOrBypassed);
+        break;
+      }
       case 'LoraLoaderModelOnly':
-      case 'LoraLoader':
-        if (wv[0]) pushDep(node, 'loras', String(wv[0]), !isMutedOrBypassed);
+      case 'LoraLoader': {
+        const chosen = String(ov?.lora_name ?? wv[0] ?? '');
+        const strModel = Number(ov?.strength_model ?? wv[1] ?? 1);
+        const strClip = node.type === 'LoraLoader' ? Number(ov?.strength_clip ?? wv[2] ?? 1) : 0;
+        const activeWeight = strModel > 0 || strClip > 0;
+        if (chosen) pushDep(node, 'loras', chosen, !isMutedOrBypassed && activeWeight);
         break;
-      case 'Krea2ControlLoRALoader':
-        if (wv[0]) pushDep(node, 'controlnet', String(wv[0]), !isMutedOrBypassed);
+      }
+      case 'ControlNetLoader':
+      case 'Krea2ControlLoRALoader': {
+        const chosen = String(ov?.control_net_name ?? ov?.control_lora_name ?? wv[0] ?? '');
+        if (chosen) pushDep(node, 'controlnet', chosen, !isMutedOrBypassed);
         break;
+      }
       case 'FrameInterpolationModelLoader':
-      case 'UpscaleModelLoader':
-        if (wv[0]) pushDep(node, 'upscale', String(wv[0]), !isMutedOrBypassed);
+      case 'UpscaleModelLoader': {
+        const chosen = String(ov?.model_name ?? wv[0] ?? '');
+        if (chosen) pushDep(node, 'upscale', chosen, !isMutedOrBypassed);
         break;
+      }
       case 'Power Lora Loader (rgthree)': {
-        const slots = parsePowerLoraSlots(node.widgets_values);
+        const slots = overrides?.loraPanels?.[nodeIdStr] ?? parsePowerLoraSlots(node.widgets_values);
         for (const s of slots) {
           if (s.on && s.lora) {
             pushDep(node, 'loras', s.lora, !isMutedOrBypassed);
@@ -2138,7 +2557,7 @@ export function extractWorkflowModelDeps(rawWorkflow: unknown): WorkflowModelDep
         break;
       }
       case 'Lora Loader (LoraManager)': {
-        const slots = parseLoraManagerSlots(node.widgets_values);
+        const slots = overrides?.loraPanels?.[nodeIdStr] ?? parseLoraManagerSlots(node.widgets_values);
         for (const s of slots) {
           if (s.on && s.lora) {
             pushDep(node, 'loras', s.lora, !isMutedOrBypassed);
@@ -2152,6 +2571,81 @@ export function extractWorkflowModelDeps(rawWorkflow: unknown): WorkflowModelDep
   }
 
   return deps;
+}
+
+export function detectWorkflowBaseModel(
+  rawWorkflow: unknown,
+  fallbackTitle?: string,
+  customRules?: BaseModelRule[]
+): { baseModel: string; defaultModelFile: string; family: string } {
+  const deps = extractWorkflowModelDeps(rawWorkflow);
+  const activeModels = deps.filter(
+    (d) => d.active && (d.category === 'diffusion' || d.category === 'checkpoints')
+  );
+  const nonSeedvrActive = activeModels.filter((d) => !/seedvr2/i.test(d.filename));
+  const primaryModel =
+    nonSeedvrActive[0] ||
+    activeModels[0] ||
+    deps.find((d) => d.category === 'diffusion' || d.category === 'checkpoints') ||
+    null;
+
+  const defaultModelFile = primaryModel?.filename || '';
+  if (defaultModelFile) {
+    const classified = classifyBaseModelName(defaultModelFile, customRules);
+    if (classified.baseModel !== '未分类') {
+      return {
+        baseModel: classified.baseModel,
+        defaultModelFile,
+        family: mapBaseModelToFamily(classified.baseModel)
+      };
+    }
+    const cleanFallback = extractCleanModelFallbackName(defaultModelFile);
+    return {
+      baseModel: cleanFallback,
+      defaultModelFile,
+      family: mapBaseModelToFamily(cleanFallback)
+    };
+  }
+
+  const encoderHint = deps.find((d) => d.category === 'text_encoders')?.filename || '';
+  const hintText = [encoderHint, fallbackTitle || ''].filter(Boolean).join(' ');
+  const fromHint = classifyBaseModelName(hintText, customRules);
+  return {
+    baseModel: fromHint.baseModel,
+    defaultModelFile: '',
+    family: mapBaseModelToFamily(fromHint.baseModel)
+  };
+}
+
+export function inferWorkflowTaskCategory(
+  rawWorkflow: unknown,
+  fallbackTitle?: string
+): WorkflowCategory {
+  const wf = flattenSubgraphs(rawWorkflow);
+  const nodes = Array.isArray(wf?.nodes) ? wf.nodes : [];
+  const activeNodes = nodes.filter((n) => n && n.mode !== 2 && n.mode !== 4);
+  const titleText = String(fallbackTitle || '').toLowerCase();
+
+  if (titleText.includes('换人') || titleText.includes('换背景')) return 'replace';
+  if (titleText.includes('双图编辑') || titleText.includes('图像编辑')) return 'edit';
+
+  const hasVideoNode = activeNodes.some((n) =>
+    /VHS_LoadVideo|VHS_VideoCombine|SaveVideo|CreateVideo|GetVideoComponents|WanVideo|HunyuanVideo|HyVideo|LTXV/i.test(
+      n.type
+    )
+  );
+  if (hasVideoNode || titleText.includes('视频')) {
+    return 'video';
+  }
+
+  if (titleText.includes('编辑')) return 'edit';
+
+  const hasActiveLoadImage = activeNodes.some((n) => n.type === 'LoadImage');
+  if (hasActiveLoadImage || titleText.includes('超分') || titleText.includes('图生图')) {
+    return 'img2img';
+  }
+
+  return 'txt2img';
 }
 
 const WIN_ABS_PATH_RE = /[A-Za-z]:\\[^\r\n"'`]+/g;

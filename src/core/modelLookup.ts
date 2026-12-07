@@ -1,8 +1,11 @@
+export const K2_CHALK_LORA_QUARK_URL = 'https://pan.quark.cn/s/b9ee83109250';
+
 export interface ModelDownloadLinks {
   filename: string;
   query: string;
   directUrl?: string;
   directLabel?: string;
+  isQuark?: boolean;
   hfMirrorSearch: string;
   hfSearch: string;
   modelScopeSearch: string;
@@ -23,6 +26,12 @@ const KNOWN_OPEN_MODELS: Array<{
   label: string;
   url: string;
 }> = [
+  {
+    pattern:
+      /^(?:wlop_c1-st4000|light_c1-st2000|Krea2Rella_c1-st8000|KREA_MIDJ_1|z3zz4-k2-4_c1-st5000|si_\(wooupp\)_000001000)(?:\.(?:safetensors|ckpt|pt|pth|bin))?$/i,
+    label: '白垩光内置画风 LoRA 合集（夸克网盘）',
+    url: K2_CHALK_LORA_QUARK_URL
+  },
   {
     pattern: /^ae\.safetensors$/i,
     label: 'FLUX / Krea2 VAE (ae.safetensors)',
@@ -84,6 +93,7 @@ export function buildModelSearchLinks(filename: string): ModelDownloadLinks {
     query,
     directUrl: known?.url,
     directLabel: known?.label,
+    isQuark: Boolean(known?.url?.includes('pan.quark.cn')),
     hfMirrorSearch: `https://hf-mirror.com/models?search=${encoded}`,
     hfSearch: `https://huggingface.co/models?search=${encoded}`,
     modelScopeSearch: `https://modelscope.cn/models?name=${encoded}`,

@@ -39,6 +39,8 @@ export interface AppUpdateConfig {
 export interface ComfyLiveObjectInfo {
   unetNames: string[];
   ckptNames: string[];
+  clipNames?: string[];
+  vaeNames?: string[];
   loraNames: string[];
   samplers: string[];
   schedulers: string[];
@@ -80,6 +82,13 @@ export interface ModelHubConfig {
   favoriteModelIds: string[];
 }
 
+export interface BaseModelRule {
+  id: string;
+  name: string;
+  keywords: string[];
+  enabled?: boolean;
+}
+
 export interface ComfyConfig {
   installDir: string;
   comfyUiDir: string;
@@ -94,6 +103,9 @@ export interface ComfyConfig {
   minimizeToTrayOnClose: boolean;
   showNsfwPromptTags: boolean;
   showMascot: boolean;
+  favoriteLoras?: string[];
+  recipeHallRepo?: string;
+  baseModelRules?: BaseModelRule[];
   visionApi?: {
     enabled: boolean;
     baseUrl: string;
@@ -215,20 +227,54 @@ export interface LoraRecipe {
   description: string;
   items: LoraRecipeItem[];
   samplePrompt?: string;
+  group?: string;
+  pinned?: boolean;
+  previewImage?: string;
+  author?: string;
+  tags?: string[];
 }
 
 export interface CustomRecipe extends LoraRecipe {
   createdAt: number;
+  updatedAt?: number;
   presetId?: string;
   presetName?: string;
   prompt?: string;
   notes?: string;
 }
 
+export interface OnlineRecipeHallEntry extends LoraRecipe {
+  previewUrl?: string;
+  sourceUrl?: string;
+  publishedAt?: string;
+  workflowHint?: string;
+}
+
+export interface OnlineRecipeHallResult {
+  ok: boolean;
+  repo: string;
+  sourceUrl: string;
+  entries: OnlineRecipeHallEntry[];
+  fetchedAt: number;
+  fromCache?: boolean;
+  notPublishedYet?: boolean;
+  message?: string;
+}
+
+export interface RecipeImportResult {
+  canceled: boolean;
+  importedCount: number;
+  skippedCount: number;
+  recipes: CustomRecipe[];
+  groups: string[];
+}
+
 export interface WorkflowPreset {
   id: string;
   name: string;
-  family: 'krea2' | 'moss' | 'h3' | 'generic';
+  family: 'krea2' | 'moss' | 'h3' | 'generic' | string;
+  baseModel?: string;
+  defaultModelFile?: string;
   category?: WorkflowCategory;
   tags?: string[];
   badge: string;
@@ -278,6 +324,19 @@ export type EditableControl =
       nodeType: string;
       modelName: string;
       weightDtype?: string;
+      fieldName?: string;
+      modelBucket?: 'diffusion' | 'checkpoints' | 'text_encoders' | 'vae';
+      secondaryFieldName?: string;
+      secondaryModelName?: string;
+      clipType?: string;
+    }
+  | {
+      kind: 'dimensions';
+      nodeId: string;
+      title: string;
+      width: number;
+      height: number;
+      batchSize: number;
     }
   | {
       kind: 'resolution';
@@ -479,6 +538,9 @@ export interface ModelFileItem {
   previewPath?: string;
   rootLabel: string;
   baseModel?: string;
+  matchedRuleName?: string;
+  sameNameCount?: number;
+  sameNamePaths?: string[];
   triggerWords?: string[];
   source?: ModelHubSourceId | 'local';
   sourceUrl?: string;
@@ -723,6 +785,7 @@ export interface K2CharQueryResponse {
 
 export interface K2BuildPromptParams {
   charId: string;
+  customCharacter?: string;
   motifId: string;
   aspect: string;
   costume: string;

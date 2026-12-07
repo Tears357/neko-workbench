@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-07",
+  "entries": [
+    {
+      "id": "public-krea2-official-style-ref",
+      "name": "Krea2 官方风格参考基础组合",
+      "targetFamily": "krea2",
+      "group": "官方基础",
+      "author": "neko-workbench",
+      "baseModel": "krea2_fp8_scaled.safetensors",
+      "description": "基于 Comfy-Org 官方开源 Krea-2 风格参考 LoRA 的纯净示例配方，适合作为新建与分享自定义配方的格式示范。",
+      "tags": ["Krea2", "官方开源", "风格参考"],
+      "items": [
+        {
+          "index": 1,
+          "lora": "krea2_style_reference.safetensors",
+          "strength": 0.65
+        }
+      ],
+      "samplePrompt": "1girl, soft natural window lighting, delicate illustration, clean composition, high detail"
+    },
+    {
+      "id": "public-moss-8step-clean",
+      "name": "MOSS 官方 8 步加速通用组合",
+      "targetFamily": "moss",
+      "group": "官方基础",
+      "author": "neko-workbench",
+      "baseModel": "moss_image_fp8_scaled.safetensors",
+      "description": "使用 Comfy-Org/MOSS-Image 官方 8-step Distill LoRA 的低显存标准示例配方，兼顾出图速度与细节保留。",
+      "tags": ["MOSS", "8步加速", "低显存"],
+      "items": [
+        {
+          "index": 1,
+          "lora": "moss_8step_distill.safetensors",
+          "strength": 1.0
+        }
+      ],
+      "samplePrompt": "cinematic portrait, soft rim light, crisp fabric texture, balanced contrast"
+    }
+  ]
+}
