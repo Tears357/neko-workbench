@@ -46,12 +46,49 @@ function parseK2Version(initPyPath: string): string {
   }
 }
 
+function isValidK2RootDir(dir: string): boolean {
+  if (!dir || !fs.existsSync(path.join(dir, '__init__.py'))) return false;
+  return (
+    fs.existsSync(path.join(dir, 'k2ed_node.py')) ||
+    (fs.existsSync(path.join(dir, 'assembler.py')) && fs.existsSync(path.join(dir, 'presets')))
+  );
+}
+
+export function resolveInstalledK2Dir(comfyUiDir: string): string {
+  const cleanComfy = (comfyUiDir || '').trim();
+  if (!cleanComfy) return '';
+  const customNodesDir = path.join(cleanComfy, 'custom_nodes');
+  const standardDir = path.join(customNodesDir, K2_DIR_NAME);
+  if (isValidK2RootDir(standardDir)) return standardDir;
+
+  if (!fs.existsSync(customNodesDir)) return standardDir;
+  try {
+    const level1 = fs.readdirSync(customNodesDir, { withFileTypes: true });
+    for (const ent of level1) {
+      if (!ent.isDirectory()) continue;
+      const p1 = path.join(customNodesDir, ent.name);
+      if (isValidK2RootDir(p1)) return p1;
+      try {
+        const level2 = fs.readdirSync(p1, { withFileTypes: true });
+        for (const sub of level2) {
+          if (!sub.isDirectory()) continue;
+          const p2 = path.join(p1, sub.name);
+          if (isValidK2RootDir(p2)) return p2;
+        }
+      } catch {
+        // ignore unreadable level-2 folder
+      }
+    }
+  } catch {
+    // ignore unreadable custom_nodes folder
+  }
+  return standardDir;
+}
+
 export function getK2PluginStatus(config: ComfyConfig): K2PluginStatus {
   const comfyUiDir = (config.comfyUiDir || '').trim();
   const hasComfyDir = Boolean(comfyUiDir && fs.existsSync(comfyUiDir));
-  const installDir = comfyUiDir
-    ? path.join(comfyUiDir, 'custom_nodes', K2_DIR_NAME)
-    : '';
+  const installDir = comfyUiDir ? resolveInstalledK2Dir(comfyUiDir) : '';
   const initPy = installDir ? path.join(installDir, '__init__.py') : '';
   const installed = Boolean(initPy && fs.existsSync(initPy));
   const version = installed ? parseK2Version(initPy) : '';

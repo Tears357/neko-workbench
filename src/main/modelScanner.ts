@@ -8,6 +8,7 @@ import type {
   ModelScanResult
 } from '../shared/types';
 import { classifyBaseModelName, matchCustomBaseModelRule } from '../core/baseModelClassifier';
+import { detectNsfwPathHint } from '../core/privacyHelper';
 
 const MODEL_EXTS = new Set(['.safetensors', '.ckpt', '.pt', '.pth', '.bin', '.gguf', '.onnx']);
 const PREVIEW_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
@@ -555,6 +556,12 @@ export function scanModels(
         baseModel = classifyBaseModelName(`${cleanRel} ${fileName}`, []).baseModel;
       }
 
+      const hasNsfwTag = Array.isArray(meta.tags)
+        ? meta.tags.some((t) => detectNsfwPathHint(String(t || '')))
+        : false;
+      const autoDetectedNsfw =
+        detectNsfwPathHint(cleanRel) || detectNsfwPathHint(subfolder) || hasNsfwTag;
+
       items.push({
         id: fullPath,
         name: fileName,
@@ -576,7 +583,8 @@ export function scanModels(
         license: meta.license,
         description: meta.description,
         tags: meta.tags,
-        subfolder
+        subfolder,
+        autoDetectedNsfw
       });
 
       totalBytes += st.size;

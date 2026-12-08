@@ -69,6 +69,7 @@ export function buildDshSkillMarkdown(port: number): string {
     '3. **查 LoRA 与母题模板**：',
     '   - 调用 `list_loras_and_recipes` 查看所有可用 LoRA 的编号（`#index`）、相对路径、推荐权重区间（`minWeight`–`maxWeight`）、触发词（`triggerWords`）、注意事项（`warning`）与互斥组（`exclusiveGroup`），以及已沉淀的完整配方（`recipeId`）。',
     '   - 调用 `search_prompt_forge({ kind: "templates" })` 获取 33 套内置模板（含 21 套版面志 F 式、海报合并式、P 族、双人拼心、构图参数法结构化模板与 12 套经典配方），或按 `tags` / `characters` / `presets` 检索词条。',
+    '   - 也可调用 `k2_search_editorial` 与 `k2_build_prompt` 检索角色/母题/服装并装配原味 K2 长文；`generate_image` 与 `ui_push_state` 均支持传入 `k2Editorial` 对象参数。',
     '4. **单变量出图调试（固定 seed）**：',
     '   - 调用 `generate_image`，可直接传入：`presetId`、`templateId`（支持 `templateMode: "prepend" | "append" | "replace"`）、`positivePrompt`、`loras`（支持 `#编号`、文件名关键词或完整路径）、`loraMode: "merge" | "replace"`、`autoTriggerWords: true`、`seed`、`steps`、`cfg`、`syncToUi: true`。',
     '   - **铁律**：每轮微调只改一个变量（只调某一支 LoRA 权重、只换一个模板或只改一处构图/光影描写），保持 `seed` 不变，方便对比效果。',

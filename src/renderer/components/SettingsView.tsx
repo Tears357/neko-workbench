@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Bot, CheckCircle2, Copy, Download, ExternalLink, FolderOpen, PackagePlus, Palette, Play, Plug, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, Bot, CheckCircle2, Copy, Download, ExternalLink, EyeOff, FolderOpen, Globe, PackagePlus, Palette, Play, Plug, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { clearAllWorkflowDrafts } from '../../core/draftStore';
 import type {
   AgentClientId,
@@ -14,6 +14,8 @@ import type {
   K2PluginStatus,
   McpServerInfo,
   ModelScanResult,
+  PrivacyConfig,
+  PrivacyMaskMode,
   PrivateAddonState,
   SplashConfig,
   UpscaleConfig
@@ -54,7 +56,7 @@ export const SettingsView: React.FC<Props> = ({
   const [k2CheckingUpdate, setK2CheckingUpdate] = useState(false);
   const [k2Progress, setK2Progress] = useState<K2PluginInstallProgress | null>(null);
   const [k2Busy, setK2Busy] = useState(false);
-  const [appVersion, setAppVersion] = useState('1.0.1');
+  const [appVersion, setAppVersion] = useState('');
   const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [appCheckingUpdate, setAppCheckingUpdate] = useState(false);
   const [appDownloadingUpdate, setAppDownloadingUpdate] = useState(false);
@@ -174,6 +176,21 @@ export const SettingsView: React.FC<Props> = ({
     }
   };
 
+  const persistImmediatePatch = async (patch: Partial<ComfyConfig>, toastMsg?: string) => {
+    const nextConfig: ComfyConfig = {
+      ...draft,
+      ...patch
+    };
+    setDraft(nextConfig);
+    try {
+      const saved = await window.workbench.saveConfig(nextConfig);
+      onConfigSaved(saved);
+      if (toastMsg) onNotify(toastMsg);
+    } catch (err) {
+      onNotify(`保存设置失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const handleSave = async () => {
     const saved = await window.workbench.saveConfig(draft);
     onConfigSaved(saved);
@@ -188,7 +205,8 @@ export const SettingsView: React.FC<Props> = ({
   };
 
   return (
-    <div className="pane-scroll" style={{ flex: 1, maxWidth: 940 }}>
+    <div className="pane-scroll" style={{ flex: 1 }}>
+      <div style={{ maxWidth: 1020, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="card">
         <div className="card-title">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -214,7 +232,7 @@ export const SettingsView: React.FC<Props> = ({
           <ToggleSwitch
             checked={draft.minimizeToTrayOnClose}
             label="最小化到托盘"
-            onChange={(next) => setDraft({ ...draft, minimizeToTrayOnClose: next })}
+            onChange={(next) => void persistImmediatePatch({ minimizeToTrayOnClose: next })}
           />
         </div>
         <div className="switch-row">
@@ -227,7 +245,7 @@ export const SettingsView: React.FC<Props> = ({
           <ToggleSwitch
             checked={draft.showMascot !== false}
             label="显示猫猫挂件"
-            onChange={(next) => setDraft({ ...draft, showMascot: next })}
+            onChange={(next) => void persistImmediatePatch({ showMascot: next })}
           />
         </div>
         <div className="switch-row">
@@ -312,7 +330,12 @@ export const SettingsView: React.FC<Props> = ({
           <ToggleSwitch
             checked={Boolean(draft.showNsfwPromptTags)}
             label="解锁 NSFW 板块"
-            onChange={(next) => setDraft({ ...draft, showNsfwPromptTags: next })}
+            onChange={(next) =>
+              void persistImmediatePatch(
+                { showNsfwPromptTags: next },
+                next ? '已解锁 Prompt Forge NSFW 板块' : '已重新锁定 NSFW 板块'
+              )
+            }
           />
         </div>
         <div className="switch-row">
@@ -332,6 +355,146 @@ export const SettingsView: React.FC<Props> = ({
           >
             <Trash2 size={12} /> 清空缓存草稿
           </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <EyeOff size={15} color="#ec4899" />
+            隐私防护与 R18 私密板块（红C站模式）
+          </span>
+          <span className="pill pill-violet">隐私模式 Ctrl+Shift+H</span>
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>启用本地 R18 模型与 LoRA 私密板块</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              开启后将在「模型」页显示独立的 R18 私密板块，不改动本地磁盘目录；常规列表与下拉框会按开关逻辑隔离
+            </div>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(draft.privacy?.nsfwVaultEnabled)}
+            label="启用 R18 板块"
+            onChange={(next) => {
+              const cur: PrivacyConfig = draft.privacy || {
+                nsfwVaultEnabled: false,
+                maskMode: 'off',
+                autoMaskR18Outputs: true,
+                nsfwModelIds: [],
+                excludedNsfwModelIds: [],
+                nsfwGalleryPaths: []
+              };
+              void persistImmediatePatch(
+                { privacy: { ...cur, nsfwVaultEnabled: next } },
+                next ? '已开启 R18 私密模型板块' : '已关闭 R18 私密模型板块'
+              );
+            }}
+          />
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>出图与画廊防社死遮罩模式</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              零显存开销方案：支持纯色安全幕布或极小尺寸 CPU Canvas 像素马赛克（单图仍可点临时查看，顶栏隐私模式可全部强锁）
+            </div>
+          </div>
+          <div style={{ display: 'inline-flex', gap: 5 }}>
+            {(
+              [
+                { id: 'off', label: '关闭' },
+                { id: 'veil', label: '纯色幕布' },
+                { id: 'mosaic', label: '像素马赛克' }
+              ] as Array<{ id: PrivacyMaskMode; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`chip-btn ${(draft.privacy?.maskMode || 'off') === opt.id ? 'active' : ''}`}
+                onClick={() => {
+                  const cur: PrivacyConfig = draft.privacy || {
+                    nsfwVaultEnabled: false,
+                    maskMode: 'off',
+                    autoMaskR18Outputs: true,
+                    nsfwModelIds: [],
+                    excludedNsfwModelIds: [],
+                    nsfwGalleryPaths: []
+                  };
+                  void persistImmediatePatch({ privacy: { ...cur, maskMode: opt.id } });
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 12 }}>使用 R18 模型或词条出图时自动标记并遮罩成片</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              即使总遮罩关闭，用 R18 板块模型/LoRA 或显式词条生成的成片也会自动标记为私密并保护预览
+            </div>
+          </div>
+          <ToggleSwitch
+            checked={draft.privacy?.autoMaskR18Outputs !== false}
+            label="自动保护 R18 成片"
+            onChange={(next) => {
+              const cur: PrivacyConfig = draft.privacy || {
+                nsfwVaultEnabled: false,
+                maskMode: 'off',
+                autoMaskR18Outputs: true,
+                nsfwModelIds: [],
+                excludedNsfwModelIds: [],
+                nsfwGalleryPaths: []
+              };
+              void persistImmediatePatch({ privacy: { ...cur, autoMaskR18Outputs: next } });
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Globe size={15} color="#0ea5e9" />
+            社区方案大厅数据源（双源配置）
+          </span>
+          <span className="pill pill-cyan">
+            {draft.recipeHallApiUrl?.trim() ? '自定义社区 API' : 'GitHub 零服务器'}
+          </span>
+        </div>
+        <div className="field-row">
+          <div className="field">
+            <label>GitHub 社区方案仓库 (owner/repo)</label>
+            <input
+              className="input"
+              value={draft.recipeHallRepo || ''}
+              placeholder="Tears357/neko-workbench"
+              onChange={(e) => setDraft({ ...draft, recipeHallRepo: e.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label>自定义社区 API 地址（留空则走 GitHub 仓库）</label>
+            <input
+              className="input"
+              value={draft.recipeHallApiUrl || ''}
+              placeholder="https://hall.your-domain.com"
+              onChange={(e) => setDraft({ ...draft, recipeHallApiUrl: e.target.value })}
+            />
+          </div>
+        </div>
+        <div className="field">
+          <label>投稿鉴权 Token（可选：GitHub PAT 或自建 API 密钥）</label>
+          <input
+            type="password"
+            className="input"
+            value={draft.recipeHallToken || ''}
+            placeholder="留空时社区 API 支持免登录直传，GitHub 模式会打开浏览器预填 Issue"
+            onChange={(e) => setDraft({ ...draft, recipeHallToken: e.target.value })}
+          />
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+          提示：开源仓库已内置 <code>.github/workflows/recipe-hall-publish.yml</code>（GitHub 审核加 <code>approved</code> 标签自动入库）与 <code>community-backend/cloudflare-worker</code> 自建后端模板，记得点击页面顶部或底部的「保存配置」生效。
         </div>
       </div>
 
@@ -636,7 +799,7 @@ export const SettingsView: React.FC<Props> = ({
             工作台版本与 GitHub 自动更新
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.0.1'}</span>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.2.1'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
           </div>
         </div>
@@ -1447,6 +1610,7 @@ export const SettingsView: React.FC<Props> = ({
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
           魔搭 ModelScope 与 HF 国内镜像默认直连免代理；Hugging Face、GitHub 与 Civitai 站点可在左侧「模型」页的「代理节点与下载队列」子标签一键配置 Clash (7890) / Mihomo (7897) / v2rayN (10809) 本地代理并测速，下载的权重会自动归位到对应模型目录。
         </div>
+      </div>
       </div>
     </div>
   );

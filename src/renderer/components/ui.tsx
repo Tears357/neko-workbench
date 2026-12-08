@@ -146,6 +146,12 @@ const PRESET_SWATCHES: Array<{
     name: '极光深海',
     tone: 'dark',
     gradient: 'linear-gradient(135deg, #0d192b 0%, #172748 52%, #14363c 100%)'
+  },
+  {
+    id: 'charcoal-dark',
+    name: '静谧炭灰 (护眼低饱和)',
+    tone: 'dark',
+    gradient: 'linear-gradient(135deg, #18191c 0%, #202226 52%, #282b30 100%)'
   }
 ];
 
@@ -201,7 +207,9 @@ export const AppearanceModal: React.FC<{
                   if (next) {
                     const sysTone = await window.workbench.getSystemTheme();
                     const isDarkPreset =
-                      appearance.preset === 'nebula-dark' || appearance.preset === 'aurora-dark';
+                      appearance.preset === 'nebula-dark' ||
+                      appearance.preset === 'aurora-dark' ||
+                      appearance.preset === 'charcoal-dark';
                     let nextPreset = appearance.preset;
                     if (appearance.mode !== 'image') {
                       if (sysTone === 'dark' && !isDarkPreset) nextPreset = 'nebula-dark';

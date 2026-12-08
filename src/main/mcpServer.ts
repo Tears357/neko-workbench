@@ -33,6 +33,7 @@ import type {
   InterrogateResult,
   LoraCatalogEntry,
   LoraRecipe,
+  McpK2EditorialInput,
   McpServerInfo,
   McpUiCommand,
   PowerLoraSlot,
@@ -40,9 +41,16 @@ import type {
   WorkflowOverrides,
   WorkflowPreset
 } from '../shared/types';
+import { getCurrentAppVersion } from './appUpdater';
 import type { ComfyManager } from './comfyManager';
 import { listBuiltinPresets } from './builtinPresetStore';
 import { readGalleryMetadata, scanGallery } from './galleryScanner';
+import {
+  buildK2Prompt,
+  getK2Catalog,
+  getK2CharOutfits,
+  queryK2Chars
+} from './k2EditorialService';
 import { scanModels } from './modelScanner';
 import { listCustomRecipes, saveCustomRecipe } from './recipeStore';
 import { listUserPresets } from './userPresetStore';
@@ -189,6 +197,19 @@ const MCP_TOOLS: McpToolDef[] = [
         imagePath: { type: 'string', description: 'Local image file path to upload for img2img/edit' },
         videoPath: { type: 'string', description: 'Local video file path for video workflows' },
         overrides: { type: 'object', description: 'Raw nodeId -> field override map' },
+        k2Editorial: {
+          type: 'object',
+          description: 'Optional K2-Editorial prompt parameters (character, motif, aspect, costume, item, noText) to assemble authentic long prompt via Comfyui-K2-Editorial.',
+          properties: {
+            charId: { type: 'string', description: 'Character ID (e.g. miku) or "__custom__" for original character' },
+            customCharacter: { type: 'string', description: 'Original character appearance description when charId is "__custom__"' },
+            motifId: { type: 'string', description: 'Motif ID from k2_search_editorial(kind="motifs")' },
+            aspect: { type: 'string', description: 'Aspect ratio such as "3:4", "1:1", "16:9"' },
+            costume: { type: 'string', description: '"auto", "keep", or costume template ID' },
+            item: { type: 'string', description: 'Optional outfit item like "char:<outfit_id>" or "lib:<id>"' },
+            noText: { type: 'boolean', description: 'Whether to suppress English text in poster/scene' }
+          }
+        },
         syncToUi: {
           type: 'boolean',
           description: 'Push applied prompt and LoRA stack to the visible desktop UI (default false)'
@@ -275,6 +296,19 @@ const MCP_TOOLS: McpToolDef[] = [
         negativePrompt: { type: 'string' },
         promptMode: { type: 'string', enum: ['replace', 'append', 'style'] },
         recipeId: { type: 'string' },
+        k2Editorial: {
+          type: 'object',
+          description: 'Optional K2-Editorial parameters to apply to K2EditorialBuilder node or positive prompt box',
+          properties: {
+            charId: { type: 'string' },
+            customCharacter: { type: 'string' },
+            motifId: { type: 'string' },
+            aspect: { type: 'string' },
+            costume: { type: 'string' },
+            item: { type: 'string' },
+            noText: { type: 'boolean' }
+          }
+        },
         loras: {
           type: 'array',
           items: {
@@ -347,6 +381,46 @@ const MCP_TOOLS: McpToolDef[] = [
         }
       }
     }
+  },
+  {
+    name: 'k2_search_editorial',
+    description:
+      'Search Comfyui-K2-Editorial catalog: characters (2,432+), works, motifs (558+ across scene/poster/short branches), costume templates, or character official outfits.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: {
+          type: 'string',
+          enum: ['catalog', 'characters', 'motifs', 'outfits'],
+          description: 'Query target: catalog summary+branches+costumeTemplates, characters, motifs, or outfits for charId'
+        },
+        query: { type: 'string', description: 'Keyword filter on id/zh/name/tags/work' },
+        work: { type: 'string', description: 'Filter characters by work/series name' },
+        branch: { type: 'string', description: 'Filter motifs by branch (e.g. scene, poster, short)' },
+        charId: { type: 'string', description: 'Character ID required when kind="outfits"' },
+        limit: { type: 'number', description: 'Max results to return (default 40)' }
+      }
+    }
+  },
+  {
+    name: 'k2_build_prompt',
+    description:
+      'Assemble an authentic Comfyui-K2-Editorial long prompt from charId (or "__custom__" original character), motifId, aspect, costume, item, and optionally push it to the desktop UI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        charId: { type: 'string', description: 'Character ID (e.g. miku) or "__custom__"' },
+        customCharacter: { type: 'string', description: 'Optional original character description when charId is "__custom__"' },
+        motifId: { type: 'string', description: 'Motif ID from k2_search_editorial(kind="motifs")' },
+        aspect: { type: 'string', description: 'Aspect ratio (default "3:4")' },
+        costume: { type: 'string', description: '"auto", "keep", or template ID' },
+        item: { type: 'string', description: 'Optional "char:<id>" or "lib:<id>" outfit item' },
+        noText: { type: 'boolean', description: 'Suppress English text in output' },
+        applyToUi: { type: 'boolean', description: 'Push assembled K2 params & prompt to the desktop UI (default false)' },
+        presetId: { type: 'string', description: 'Optional presetId to switch to when applyToUi is true' }
+      },
+      required: ['motifId']
+    }
   }
 ];
 
@@ -396,8 +470,8 @@ function sendJson(
 const WORKBENCH_MCP_INSTRUCTIONS = [
   '猫猫工作台 MCP 闭环调试说明：',
   '1) 先调 workbench_status 与 list_presets 确认 ComfyUI 状态和可用工作流；未启动时先调 comfy_control(action="start" 或 "attach")。',
-  '2) 调 list_loras_and_recipes 查看各 LoRA 编号/权重范围/触发词/互斥组及已有配方，调 search_prompt_forge(kind="templates"|"tags"|"characters"|"presets") 获取母题模板与词条。',
-  '3) 调 inspect_workflow 检查节点结构与缺失模型，再用 generate_image(presetId, templateId, positivePrompt, loras, loraMode, seed, syncToUi) 出图；每次调试建议固定 seed 并只改一个变量。',
+  '2) 调 list_loras_and_recipes 查看各 LoRA 编号/权重范围/触发词/互斥组及已有配方，调 search_prompt_forge 获取词库与母题模板；使用 K2 出题时调 k2_search_editorial 与 k2_build_prompt 选角色和母题。',
+  '3) 调 inspect_workflow 检查节点结构与缺失模型，再用 generate_image(presetId, k2Editorial, templateId, positivePrompt, loras, loraMode, seed, syncToUi) 出图；每次调试建议固定 seed 并只改一个变量。',
   '4) 若客户端超时或跑 4K/视频长任务，推荐传入 wait=false 并随后调用 get_generation_status(promptId) 查看队列进度与输出文件，切勿重复排队同一任务。',
   '5) 出图后用视觉能力查看 outputs[0].fullPath 或调 interrogate_image 复盘，满意后调 save_lora_recipe 沉淀为自定义配方。'
 ].join('\n');
@@ -663,7 +737,7 @@ export class WorkbenchMcpServer {
       sendJson(res, 200, {
         ok: true,
         app: '猫猫工作台',
-        version: '1.0.1',
+        version: getCurrentAppVersion(),
         mcpUrl: `http://127.0.0.1:${this.currentPort}/mcp`,
         comfyStatus,
         presetCount: this.getAllPresets().length
@@ -742,7 +816,7 @@ export class WorkbenchMcpServer {
               },
               serverInfo: {
                 name: 'neko-workbench',
-                version: '1.0.1'
+                version: getCurrentAppVersion()
               },
               instructions: WORKBENCH_MCP_INSTRUCTIONS
             }
@@ -971,7 +1045,7 @@ export class WorkbenchMcpServer {
         }
         return {
           app: '猫猫工作台',
-          version: '1.0.1',
+          version: getCurrentAppVersion(),
           mcpUrl: `http://127.0.0.1:${this.currentPort}/mcp`,
           addonLoaded: addon.loaded,
           addonName: addon.name || null,
@@ -1089,9 +1163,94 @@ export class WorkbenchMcpServer {
           mergedOverrides[nodeId] = { ...(mergedOverrides[nodeId] || {}), [field]: value };
         };
 
-        // 1. Resolve templateId + positivePrompt
+        // 1. Resolve k2Editorial + templateId + positivePrompt
         let finalPositive: string | undefined =
           typeof args.positivePrompt === 'string' ? args.positivePrompt : undefined;
+        let resolvedK2Info: {
+          charId: string;
+          motifId: string;
+          aspect: string;
+          costume: string;
+          item: string;
+          noText: boolean;
+          text: string;
+          appliedToK2Node: boolean;
+        } | null = null;
+        let k2UiPatch: McpK2EditorialInput | undefined;
+
+        if (args.k2Editorial && typeof args.k2Editorial === 'object') {
+          const ke = args.k2Editorial as Record<string, unknown>;
+          const motifId = String(ke.motifId || '').trim();
+          if (!motifId) {
+            throw new Error('k2Editorial.motifId is required');
+          }
+          const rawCharId = String(ke.charId || 'miku').trim() || 'miku';
+          const customCharacter = ke.customCharacter ? String(ke.customCharacter).trim() : '';
+          const aspect = String(ke.aspect || '3:4').trim() || '3:4';
+          const costume = String(ke.costume || 'auto').trim() || 'auto';
+          const item = String(ke.item || '').trim();
+          const noText = Boolean(ke.noText);
+
+          const built = await buildK2Prompt(cfg, st.port, {
+            charId: rawCharId,
+            customCharacter: customCharacter || undefined,
+            motifId,
+            aspect,
+            costume,
+            item,
+            noText
+          });
+          if (!built.ok || !built.text) {
+            throw new Error(`K2 prompt build failed: ${built.error || 'unknown error'}`);
+          }
+
+          const k2NodeCtrl = controls.find(
+            (c): c is Extract<typeof c, { kind: 'dynamic_node' }> =>
+              c.kind === 'dynamic_node' && c.nodeType === 'K2EditorialBuilder'
+          );
+          const isNoChar = rawCharId === '__custom__' || rawCharId === 'none';
+          const costumeNode =
+            costume === 'keep'
+              ? '保持母题原样'
+              : costume !== 'auto'
+                ? costume
+                : '自动（跟随母题）';
+
+          if (k2NodeCtrl) {
+            setField(k2NodeCtrl.nodeId, '角色', isNoChar ? 'miku' : rawCharId);
+            setField(k2NodeCtrl.nodeId, '母题', motifId);
+            setField(k2NodeCtrl.nodeId, '画幅', aspect);
+            setField(k2NodeCtrl.nodeId, '服装', costumeNode);
+            setField(k2NodeCtrl.nodeId, '单品', item);
+            setField(k2NodeCtrl.nodeId, '画面不显示英文', noText);
+            setField(k2NodeCtrl.nodeId, '覆盖提示词', isNoChar ? built.text : '');
+            setField(k2NodeCtrl.nodeId, '每次重随机', false);
+          } else if (finalPositive === undefined) {
+            finalPositive = built.text;
+          }
+
+          k2UiPatch = {
+            charId: rawCharId,
+            customCharacter: customCharacter || undefined,
+            motifId,
+            aspect,
+            costume,
+            item,
+            noText,
+            builtPrompt: built.text
+          };
+          resolvedK2Info = {
+            charId: rawCharId,
+            motifId,
+            aspect,
+            costume,
+            item,
+            noText,
+            text: built.text,
+            appliedToK2Node: Boolean(k2NodeCtrl)
+          };
+        }
+
         let resolvedTemplateMeta: { id: string; name: string } | null = null;
         if (typeof args.templateId === 'string' && args.templateId.trim()) {
           const tpl = this.resolveTemplateText(args.templateId);
@@ -1343,16 +1502,21 @@ export class WorkbenchMcpServer {
           this.hooks.sendUiCommand({
             tab: preset?.category === 'video' ? 'video' : 'create',
             presetId: preset?.id,
-            positivePrompt: effectivePositive || undefined,
+            positivePrompt: resolvedK2Info?.appliedToK2Node ? undefined : effectivePositive || undefined,
             negativePrompt: typeof args.negativePrompt === 'string' ? args.negativePrompt : undefined,
             promptMode: 'replace',
             recipe: uiRecipe,
+            k2Editorial: k2UiPatch,
             notice: 'Agent 已同步调试参数到工作台'
           });
         }
 
         this.hooks.ensureWebSocket(st.port);
-        const apiPrompt = compileLiteGraphToApiPrompt(rawWorkflow, objectInfo, mergedOverrides);
+        const skippedLoras: string[] = [];
+        const apiPrompt = compileLiteGraphToApiPrompt(rawWorkflow, objectInfo, mergedOverrides, {
+          skipMissingLoras: true,
+          skippedLorasOut: skippedLoras
+        });
         const nodeTitles: Record<string, string> = {};
         for (const [id, node] of Object.entries(apiPrompt)) {
           nodeTitles[id] = node._meta?.title || node.class_type;
@@ -1382,6 +1546,17 @@ export class WorkbenchMcpServer {
           const debugSummary = {
             presetId: preset?.id || null,
             template: resolvedTemplateMeta,
+            skippedLoras,
+            k2Editorial: resolvedK2Info
+              ? {
+                  charId: resolvedK2Info.charId,
+                  motifId: resolvedK2Info.motifId,
+                  aspect: resolvedK2Info.aspect,
+                  appliedToK2Node: resolvedK2Info.appliedToK2Node,
+                  promptLength: resolvedK2Info.text.length,
+                  builtPrompt: resolvedK2Info.text
+                }
+              : null,
             appliedPrompt: effectivePositive,
             appliedNegative: typeof args.negativePrompt === 'string' ? args.negativePrompt : undefined,
             appliedLoras,
@@ -1717,6 +1892,45 @@ export class WorkbenchMcpServer {
           };
         }
 
+        let k2EditorialCmd: McpK2EditorialInput | undefined;
+        if (args.k2Editorial && typeof args.k2Editorial === 'object') {
+          const ke = args.k2Editorial as Record<string, unknown>;
+          const motifId = String(ke.motifId || '').trim();
+          const rawCharId = String(ke.charId || 'miku').trim() || 'miku';
+          const customCharacter = ke.customCharacter ? String(ke.customCharacter).trim() : '';
+          const aspect = String(ke.aspect || '3:4').trim() || '3:4';
+          const costume = String(ke.costume || 'auto').trim() || 'auto';
+          const item = String(ke.item || '').trim();
+          const noText = Boolean(ke.noText);
+          let builtPrompt = '';
+          if (motifId) {
+            const st = mgr.getStatus();
+            const port = st.state === 'running' || st.state === 'attached' ? st.port : 0;
+            const built = await buildK2Prompt(cfg, port, {
+              charId: rawCharId,
+              customCharacter: customCharacter || undefined,
+              motifId,
+              aspect,
+              costume,
+              item,
+              noText
+            });
+            if (built.ok && built.text) {
+              builtPrompt = built.text;
+            }
+          }
+          k2EditorialCmd = {
+            charId: rawCharId,
+            customCharacter: customCharacter || undefined,
+            motifId: motifId || undefined,
+            aspect,
+            costume,
+            item: item || undefined,
+            noText,
+            builtPrompt: builtPrompt || undefined
+          };
+        }
+
         const cmd: McpUiCommand = {
           tab: args.tab,
           presetId: args.presetId,
@@ -1725,6 +1939,7 @@ export class WorkbenchMcpServer {
           negativePrompt: args.negativePrompt,
           promptMode: args.promptMode,
           recipe,
+          k2Editorial: k2EditorialCmd,
           notice: args.notice
         };
         this.hooks.sendUiCommand(cmd);
@@ -1823,6 +2038,108 @@ export class WorkbenchMcpServer {
           promptId: promptId || null,
           ...info
         };
+      }
+
+      case 'k2_search_editorial': {
+        const kind = String(args.kind || 'catalog');
+        const q = String(args.query || '').trim().toLowerCase();
+        const limit = Math.min(120, Math.max(1, Number(args.limit) || 40));
+
+        if (kind === 'characters') {
+          return queryK2Chars(cfg, {
+            q: args.query ? String(args.query) : undefined,
+            work: args.work ? String(args.work) : undefined,
+            offset: 0,
+            limit
+          });
+        }
+        if (kind === 'outfits') {
+          const charId = String(args.charId || '').trim();
+          if (!charId) throw new Error('charId is required when kind="outfits"');
+          return {
+            charId,
+            outfits: getK2CharOutfits(cfg, charId)
+          };
+        }
+
+        const cat = getK2Catalog(cfg);
+        if (!cat.installed) {
+          return {
+            installed: false,
+            error: 'Comfyui-K2-Editorial plugin is not installed'
+          };
+        }
+        if (kind === 'motifs') {
+          const branch = String(args.branch || '').trim().toLowerCase();
+          const filtered = cat.motifs.filter((m) => {
+            if (branch && m.branch.toLowerCase() !== branch) return false;
+            if (q && !`${m.id} ${m.title} ${m.zh} ${m.tags.join(' ')}`.toLowerCase().includes(q)) {
+              return false;
+            }
+            return true;
+          });
+          return {
+            totalMatched: filtered.length,
+            branches: cat.branches,
+            aspects: cat.aspects,
+            motifs: filtered.slice(0, limit).map(({ thumb: _thumb, ...rest }) => rest)
+          };
+        }
+
+        return {
+          installed: true,
+          version: cat.version,
+          totalMotifs: cat.totalMotifs,
+          totalChars: cat.totalChars,
+          branches: cat.branches,
+          aspects: cat.aspects,
+          costumeTemplates: cat.costumeTemplates,
+          works: cat.works.slice(0, limit)
+        };
+      }
+
+      case 'k2_build_prompt': {
+        const motifId = String(args.motifId || '').trim();
+        if (!motifId) throw new Error('motifId is required');
+        const charId = String(args.charId || 'miku').trim() || 'miku';
+        const customCharacter = args.customCharacter ? String(args.customCharacter).trim() : undefined;
+        const aspect = String(args.aspect || '3:4').trim() || '3:4';
+        const costume = String(args.costume || 'auto').trim() || 'auto';
+        const item = String(args.item || '').trim();
+        const noText = Boolean(args.noText);
+
+        const st = mgr.getStatus();
+        const port = st.state === 'running' || st.state === 'attached' ? st.port : 0;
+        const built = await buildK2Prompt(cfg, port, {
+          charId,
+          customCharacter,
+          motifId,
+          aspect,
+          costume,
+          item,
+          noText
+        });
+        if (!built.ok || !built.text) {
+          throw new Error(built.error || 'Failed to build K2 prompt');
+        }
+        if (args.applyToUi) {
+          this.hooks.sendUiCommand({
+            tab: 'create',
+            presetId: args.presetId ? String(args.presetId) : undefined,
+            k2Editorial: {
+              charId,
+              customCharacter,
+              motifId,
+              aspect,
+              costume,
+              item: item || undefined,
+              noText,
+              builtPrompt: built.text
+            },
+            notice: `已将 K2 出题 (${charId} × ${motifId}) 推送到工作台`
+          });
+        }
+        return built;
       }
 
       default:

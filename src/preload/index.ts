@@ -46,8 +46,11 @@ import type {
   ModelScanResult,
   OnlineRecipeHallEntry,
   OnlineRecipeHallResult,
+  PendingHallSubmission,
   PresetCoverMap,
   PrivateAddonState,
+  RecipeHallSubmissionPayload,
+  RecipeHallSubmitResult,
   RecipeImportResult,
   SanitizeReport,
   SplashVideoItem,
@@ -141,6 +144,8 @@ const workbenchApi = {
   openOutputFolder: (): Promise<string> => ipcRenderer.invoke('gallery:openFolder'),
   revealGalleryFile: (filePath: string): Promise<boolean> =>
     ipcRenderer.invoke('gallery:revealFile', filePath),
+  deleteGalleryItem: (filePath: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('gallery:deleteItem', filePath),
 
   setTitleBarTheme: (tone: ThemeTone): Promise<boolean> =>
     ipcRenderer.invoke('window:setTitleBarTheme', tone),
@@ -247,14 +252,81 @@ const workbenchApi = {
     ipcRenderer.invoke('recipes:exportShareJson', payload),
   fetchOnlineRecipeHall: (
     repoOverride?: string,
-    forceRefresh?: boolean
+    forceRefresh?: boolean,
+    apiUrlOverride?: string
   ): Promise<OnlineRecipeHallResult> =>
-    ipcRenderer.invoke('recipes:fetchHall', repoOverride, forceRefresh),
+    ipcRenderer.invoke('recipes:fetchHall', repoOverride, forceRefresh, apiUrlOverride),
   installHallRecipe: (
     entry: OnlineRecipeHallEntry,
     targetGroup?: string
   ): Promise<{ recipes: CustomRecipe[]; groups: string[]; saved: CustomRecipe }> =>
     ipcRenderer.invoke('recipes:installHallEntry', entry, targetGroup),
+  submitHallRecipe: (
+    payload: RecipeHallSubmissionPayload,
+    repoOverride?: string,
+    apiUrlOverride?: string
+  ): Promise<RecipeHallSubmitResult> =>
+    ipcRenderer.invoke('recipes:submitHall', payload, repoOverride, apiUrlOverride),
+  likeHallRecipe: (
+    entryId: string,
+    apiUrlOverride?: string
+  ): Promise<{ ok: boolean; liked: boolean; likes?: number; message?: string }> =>
+    ipcRenderer.invoke('recipes:likeHall', entryId, apiUrlOverride),
+  listPendingHallSubmissions: (
+    repoOverride?: string,
+    apiUrlOverride?: string,
+    tokenOverride?: string
+  ): Promise<{
+    ok: boolean;
+    items: PendingHallSubmission[];
+    canModerate?: boolean;
+    canDirectPublish?: boolean;
+    viewerRoleHint?: string;
+    message?: string;
+  }> =>
+    ipcRenderer.invoke('recipes:listPendingHall', repoOverride, apiUrlOverride, tokenOverride),
+  approveHallSubmission: (
+    target: { id: string; issueNumber?: number; sourceMode: 'github' | 'api' },
+    repoOverride?: string,
+    apiUrlOverride?: string,
+    tokenOverride?: string
+  ): Promise<{ ok: boolean; directPublished?: boolean; message: string }> =>
+    ipcRenderer.invoke('recipes:approveHall', target, repoOverride, apiUrlOverride, tokenOverride),
+  rejectHallSubmission: (
+    target: { id: string; issueNumber?: number; sourceMode: 'github' | 'api'; reason?: string },
+    repoOverride?: string,
+    apiUrlOverride?: string,
+    tokenOverride?: string
+  ): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('recipes:rejectHall', target, repoOverride, apiUrlOverride, tokenOverride),
+  checkHallAdminPermission: (
+    repoOverride?: string,
+    apiUrlOverride?: string,
+    tokenOverride?: string
+  ): Promise<{ canModerate: boolean; canDirectPublish: boolean; roleHint: string }> =>
+    ipcRenderer.invoke('recipes:checkHallAdmin', repoOverride, apiUrlOverride, tokenOverride),
+  deleteHallRecipe: (
+    entryId: string,
+    repoOverride?: string,
+    apiUrlOverride?: string,
+    tokenOverride?: string
+  ): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('recipes:deleteHall', entryId, repoOverride, apiUrlOverride, tokenOverride),
+  setHallRecipePreview: (
+    entryId: string,
+    imagePath: string,
+    repoOverride?: string,
+    apiUrlOverride?: string,
+    tokenOverride?: string
+  ): Promise<{ ok: boolean; previewUrl?: string; message: string }> =>
+    ipcRenderer.invoke(
+      'recipes:setHallPreview',
+      entryId,
+      imagePath,
+      repoOverride,
+      apiUrlOverride,
+      tokenOverride
+    ),
   exportRecipe: (payload: {
     name: string;
     content: string;
@@ -347,6 +419,32 @@ const workbenchApi = {
   }): Promise<WorkflowPreset[]> => ipcRenderer.invoke('presets:saveUser', input),
   deleteUserPreset: (id: string): Promise<WorkflowPreset[]> =>
     ipcRenderer.invoke('presets:deleteUser', id),
+  getRecentImported: (): Promise<
+    Array<{
+      filePath: string;
+      name: string;
+      openedAt: number;
+      baseModel?: string;
+      category?: WorkflowCategory;
+    }>
+  > => ipcRenderer.invoke('presets:getRecentImported'),
+  saveRecentImported: (
+    items: Array<{
+      filePath: string;
+      name: string;
+      openedAt: number;
+      baseModel?: string;
+      category?: WorkflowCategory;
+    }>
+  ): Promise<
+    Array<{
+      filePath: string;
+      name: string;
+      openedAt: number;
+      baseModel?: string;
+      category?: WorkflowCategory;
+    }>
+  > => ipcRenderer.invoke('presets:saveRecentImported', items),
 
   listUserPrompts: (): Promise<UserPromptEntry[]> => ipcRenderer.invoke('prompts:listUser'),
   saveUserPrompt: (

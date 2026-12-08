@@ -15,6 +15,7 @@ import type {
   ModelHubSourceId
 } from '../shared/types';
 import { DEFAULT_MODEL_HUB } from './configStore';
+import { getCurrentAppVersion } from './appUpdater';
 import { civitaiCatalogService } from './civitaiCatalogService';
 import { resolveEffectiveModelsRoot } from './modelScanner';
 
@@ -31,7 +32,11 @@ const IMAGE_ALLOWLIST_HOSTS = [
   'modelscope.cn',
   'aliyuncs.com',
   'githubusercontent.com',
-  'github.com'
+  'github.com',
+  'jsdelivr.net',
+  'ghfast.top',
+  'gh-proxy.com',
+  'workers.dev'
 ];
 
 export interface HubSourceMeta {
@@ -197,12 +202,33 @@ function isDomesticHost(rawUrl: string): boolean {
   }
 }
 
-function isAllowedImageHost(rawUrl: string): boolean {
+function isPrivateOrLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase();
+  if (h === 'localhost' || h === '::1' || h === '[::1]') return true;
+  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) {
+    return true;
+  }
+  const m172 = /^172\.(\d+)\./.exec(h);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+function isAllowedImageHost(rawUrl: string, extraHosts: string[] = []): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
     const host = parsed.hostname.toLowerCase();
-    return IMAGE_ALLOWLIST_HOSTS.some((d) => host === d || host.endsWith(`.${d}`));
+    if (isPrivateOrLoopbackHost(host)) return false;
+    if (IMAGE_ALLOWLIST_HOSTS.some((d) => host === d || host.endsWith(`.${d}`))) {
+      return true;
+    }
+    if (parsed.protocol === 'https:') {
+      return extraHosts.some((d) => host === d || host.endsWith(`.${d}`));
+    }
+    return false;
   } catch {
     return false;
   }
@@ -314,7 +340,7 @@ export class ModelHubService {
     try {
       const headers = new Headers(rest.headers || {});
       if (!headers.has('User-Agent')) {
-        headers.set('User-Agent', 'NekoWorkbench/1.0.1');
+        headers.set('User-Agent', `NekoWorkbench/${getCurrentAppVersion()}`);
       }
       return await sess.fetch(rawUrl, {
         ...rest,
@@ -1087,7 +1113,18 @@ export class ModelHubService {
     contentType: string;
     body: Buffer;
   }> {
-    if (!isAllowedImageHost(rawUrl)) {
+    const cfg = this.getConfigFn();
+    const extraHosts: string[] = [];
+    for (const urlStr of [cfg.recipeHallApiUrl, cfg.modelHub?.githubMirrorPrefix]) {
+      if (!urlStr) continue;
+      try {
+        const u = new URL(urlStr.trim());
+        if (u.hostname) extraHosts.push(u.hostname.toLowerCase());
+      } catch {
+        // ignore invalid user URL
+      }
+    }
+    if (!isAllowedImageHost(rawUrl, extraHosts)) {
       return { status: 403, contentType: 'text/plain', body: Buffer.from('Disallowed host') };
     }
     const res = await this.hubFetch(rawUrl, { timeoutMs: 10000 });

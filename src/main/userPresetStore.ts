@@ -115,6 +115,48 @@ export function saveUserPreset(
   return next;
 }
 
+export interface RecentImportedWorkflowDiskItem {
+  filePath: string;
+  name: string;
+  openedAt: number;
+  baseModel?: string;
+  category?: WorkflowCategory;
+}
+
+function getRecentImportedPath(): string {
+  return path.join(app.getPath('userData'), 'recent-imported.json');
+}
+
+export function listRecentImported(): RecentImportedWorkflowDiskItem[] {
+  const filePath = getRecentImportedPath();
+  if (!fs.existsSync(filePath)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as RecentImportedWorkflowDiskItem[]).filter(
+      (item) => item && typeof item.filePath === 'string' && item.filePath.trim().length > 0
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentImported(
+  items: RecentImportedWorkflowDiskItem[]
+): RecentImportedWorkflowDiskItem[] {
+  const clean = (Array.isArray(items) ? items : [])
+    .filter((item) => item && typeof item.filePath === 'string' && item.filePath.trim().length > 0)
+    .slice(0, 12);
+  const filePath = getRecentImportedPath();
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(clean, null, 2), 'utf8');
+  } catch {
+    // ignore write failure
+  }
+  return clean;
+}
+
 export function deleteUserPreset(id: string): WorkflowPreset[] {
   const current = listUserPresets();
   const target = current.find((p) => p.id === id);

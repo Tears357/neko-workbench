@@ -7,6 +7,8 @@ import type {
   BaseModelRule,
   ComfyConfig,
   ModelHubConfig,
+  PrivacyConfig,
+  PrivacyMaskMode,
   ProxyMode,
   SplashConfig,
   ThemeTone,
@@ -78,6 +80,44 @@ export const DEFAULT_APP_UPDATE: AppUpdateConfig = {
   repo: DEFAULT_APP_UPDATE_REPO
 };
 
+export const DEFAULT_PRIVACY: PrivacyConfig = {
+  nsfwVaultEnabled: false,
+  maskMode: 'off',
+  autoMaskR18Outputs: true,
+  nsfwModelIds: [],
+  excludedNsfwModelIds: [],
+  nsfwGalleryPaths: []
+};
+
+function dedupeStringList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item || '').trim();
+    if (!clean) continue;
+    const norm = clean.replace(/\\/g, '/').toLowerCase();
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function normalizePrivacyConfig(raw?: Partial<PrivacyConfig>): PrivacyConfig {
+  const maskMode: PrivacyMaskMode =
+    raw?.maskMode === 'veil' || raw?.maskMode === 'mosaic' ? raw.maskMode : 'off';
+  return {
+    nsfwVaultEnabled: Boolean(raw?.nsfwVaultEnabled),
+    maskMode,
+    autoMaskR18Outputs:
+      raw?.autoMaskR18Outputs !== undefined ? Boolean(raw.autoMaskR18Outputs) : true,
+    nsfwModelIds: dedupeStringList(raw?.nsfwModelIds),
+    excludedNsfwModelIds: dedupeStringList(raw?.excludedNsfwModelIds),
+    nsfwGalleryPaths: dedupeStringList(raw?.nsfwGalleryPaths)
+  };
+}
+
 export function normalizeAppUpdateConfig(raw?: Partial<AppUpdateConfig>): AppUpdateConfig {
   return {
     autoCheckOnStartup: raw?.autoCheckOnStartup !== undefined ? Boolean(raw.autoCheckOnStartup) : true,
@@ -114,8 +154,13 @@ const VALID_PRESETS = new Set([
   'pastel-lavender',
   'pastel-cloud',
   'nebula-dark',
-  'aurora-dark'
+  'aurora-dark',
+  'charcoal-dark'
 ]);
+
+function isDarkBgPreset(preset: string): boolean {
+  return preset === 'nebula-dark' || preset === 'aurora-dark' || preset === 'charcoal-dark';
+}
 
 function normalizeAppearance(
   raw?: Partial<AppearanceConfig> & { mode?: string; blurPx?: unknown }
@@ -137,7 +182,7 @@ function normalizeAppearance(
   let inferredTone: ThemeTone =
     raw.themeTone === 'dark' || raw.themeTone === 'light'
       ? raw.themeTone
-      : preset === 'nebula-dark' || preset === 'aurora-dark'
+      : isDarkBgPreset(preset)
         ? 'dark'
         : 'light';
 
@@ -145,7 +190,7 @@ function normalizeAppearance(
     const sysTone: ThemeTone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
     inferredTone = sysTone;
     if (raw.mode !== 'image') {
-      const presetIsDark = preset === 'nebula-dark' || preset === 'aurora-dark';
+      const presetIsDark = isDarkBgPreset(preset);
       if (sysTone === 'dark' && !presetIsDark) {
         preset = 'nebula-dark';
       } else if (sysTone === 'light' && presetIsDark) {
@@ -175,6 +220,33 @@ function normalizeAppearance(
 
 let legacyUserDataMigrated = false;
 
+function rewriteLegacyUserPresetPaths(
+  metaPath: string,
+  legacyDir: string,
+  currentUserData: string
+): void {
+  try {
+    if (!fs.existsSync(metaPath)) return;
+    const raw = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    if (!Array.isArray(raw)) return;
+    const oldRoot = path.resolve(legacyDir);
+    const next = raw.map((item) => {
+      if (!item || typeof item !== 'object') return item;
+      const fp = String((item as { filePath?: unknown }).filePath || '').trim();
+      if (!fp) return item;
+      const resolvedFp = path.resolve(fp);
+      if (resolvedFp.toLowerCase().startsWith((oldRoot + path.sep).toLowerCase())) {
+        const rel = path.relative(oldRoot, resolvedFp);
+        return { ...item, filePath: path.join(currentUserData, rel) };
+      }
+      return item;
+    });
+    fs.writeFileSync(metaPath, JSON.stringify(next, null, 2), 'utf8');
+  } catch {
+    // ignore rewrite failures
+  }
+}
+
 function migrateLegacyUserDataIfNeeded(): void {
   if (legacyUserDataMigrated) return;
   legacyUserDataMigrated = true;
@@ -203,7 +275,10 @@ function migrateLegacyUserDataIfNeeded(): void {
         'workbench-config.json',
         'custom-recipes.json',
         'recipe-groups.json',
-        'preset-covers.json'
+        'preset-covers.json',
+        'user-presets.json',
+        'user-prompt-library.json',
+        'recent-imported.json'
       ]) {
         const srcFile = path.join(legacyDir, file);
         const dstFile = path.join(currentUserData, file);
@@ -211,13 +286,18 @@ function migrateLegacyUserDataIfNeeded(): void {
           fs.copyFileSync(srcFile, dstFile);
         }
       }
-      for (const folder of ['user-presets', 'recipe-previews']) {
+      for (const folder of ['user-workflows', 'user-presets', 'recipe-previews']) {
         const srcSubDir = path.join(legacyDir, folder);
         const dstSubDir = path.join(currentUserData, folder);
         if (fs.existsSync(srcSubDir) && !fs.existsSync(dstSubDir)) {
           fs.cpSync(srcSubDir, dstSubDir, { recursive: true });
         }
       }
+      rewriteLegacyUserPresetPaths(
+        path.join(currentUserData, 'user-presets.json'),
+        legacyDir,
+        currentUserData
+      );
       break;
     }
   } catch {
@@ -378,6 +458,40 @@ export function detectComfyDesktop(): Partial<ComfyConfig> {
   return {};
 }
 
+function getPresetPackBackupDir(): string {
+  return path.join(app.getPath('userData'), 'preset-pack-backup');
+}
+
+function copyDirRecursiveSafe(src: string, dest: string): boolean {
+  try {
+    if (!fs.existsSync(src)) return false;
+    fs.mkdirSync(dest, { recursive: true });
+    for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+      const s = path.join(src, ent.name);
+      const d = path.join(dest, ent.name);
+      if (ent.isDirectory()) {
+        copyDirRecursiveSafe(s, d);
+      } else if (ent.isFile()) {
+        fs.copyFileSync(s, d);
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function syncPresetPackBackup(dirPath: string): void {
+  try {
+    if (!dirPath || !fs.existsSync(path.join(dirPath, 'manifest.json'))) return;
+    const backupDir = getPresetPackBackupDir();
+    if (path.resolve(dirPath).toLowerCase() === path.resolve(backupDir).toLowerCase()) return;
+    copyDirRecursiveSafe(dirPath, backupDir);
+  } catch {
+    // non-fatal backup sync
+  }
+}
+
 export function resolvePrivateAddonDir(savedDir?: string): string {
   if (process.env.NEKO_WORKBENCH_PUBLIC_MODE === '1') {
     return '';
@@ -385,17 +499,34 @@ export function resolvePrivateAddonDir(savedDir?: string): string {
 
   const envDir = process.env.NEKO_WORKBENCH_ADDON_DIR || process.env.NEKO_WORKBENCH_PRIVATE_ADDON;
   if (envDir && fs.existsSync(path.join(envDir, 'manifest.json'))) {
+    syncPresetPackBackup(envDir);
     return envDir;
   }
 
   if (savedDir && fs.existsSync(path.join(savedDir, 'manifest.json'))) {
+    syncPresetPackBackup(savedDir);
     return savedDir;
+  }
+
+  const userDataPack = path.join(app.getPath('userData'), 'preset-pack');
+  if (fs.existsSync(path.join(userDataPack, 'manifest.json'))) {
+    syncPresetPackBackup(userDataPack);
+    return userDataPack;
   }
 
   if (app.isPackaged) {
     const packagedPack = path.join(path.dirname(process.execPath), 'preset-pack');
     if (fs.existsSync(path.join(packagedPack, 'manifest.json'))) {
+      syncPresetPackBackup(packagedPack);
       return packagedPack;
+    }
+
+    const backupDir = getPresetPackBackupDir();
+    if (fs.existsSync(path.join(backupDir, 'manifest.json'))) {
+      if (copyDirRecursiveSafe(backupDir, packagedPack) && fs.existsSync(path.join(packagedPack, 'manifest.json'))) {
+        return packagedPack;
+      }
+      return backupDir;
     }
   }
 
@@ -501,7 +632,10 @@ export function loadConfig(): ComfyConfig {
     showMascot: true,
     favoriteLoras: [],
     recipeHallRepo: '',
+    recipeHallApiUrl: '',
+    recipeHallToken: '',
     baseModelRules: [],
+    privacy: { ...DEFAULT_PRIVACY },
     visionApi: {
       enabled: false,
       baseUrl: '',
@@ -549,7 +683,10 @@ export function loadConfig(): ComfyConfig {
     showMascot: saved.showMascot !== undefined ? Boolean(saved.showMascot) : true,
     favoriteLoras: normalizeFavoriteLoras(saved.favoriteLoras),
     recipeHallRepo: String(saved.recipeHallRepo || '').trim(),
+    recipeHallApiUrl: String(saved.recipeHallApiUrl || '').trim(),
+    recipeHallToken: String(saved.recipeHallToken || '').trim(),
     baseModelRules: normalizeBaseModelRules(saved.baseModelRules),
+    privacy: normalizePrivacyConfig(saved.privacy),
     visionApi: {
       enabled: Boolean(saved.visionApi?.enabled),
       baseUrl: String(saved.visionApi?.baseUrl || ''),
@@ -581,7 +718,10 @@ export function saveConfig(next: ComfyConfig): ComfyConfig {
     showMascot: next.showMascot !== undefined ? Boolean(next.showMascot) : true,
     favoriteLoras: normalizeFavoriteLoras(next.favoriteLoras),
     recipeHallRepo: String(next.recipeHallRepo || '').trim(),
+    recipeHallApiUrl: String(next.recipeHallApiUrl || '').trim(),
+    recipeHallToken: String(next.recipeHallToken || '').trim(),
     baseModelRules: normalizeBaseModelRules(next.baseModelRules),
+    privacy: normalizePrivacyConfig(next.privacy),
     visionApi: {
       enabled: Boolean(next.visionApi?.enabled),
       baseUrl: String(next.visionApi?.baseUrl || '').trim(),

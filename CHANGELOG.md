@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.2.5
+- **NSIS Installer Fix (`build/installer.nsh`), Image Mirror Allowlist (`modelHubService.ts`) & Multi-Mirror Recipe Hall (`recipeHallService.ts`, `RecipesView.tsx`)**:
+  - Replaced numeric relative jumps over `nsExec::ExecToLog` in `build/installer.nsh` with pure `LogicLib` `${If} ${FileExists}` and native recursive `CopyFiles /SILENT`, resolving `Installer corrupted: invalid opcode` on setup launch.
+  - Added `jsdelivr.net`, `ghfast.top`, `gh-proxy.com`, `workers.dev`, and user-configured `recipeHallApiUrl` / `githubMirrorPrefix` HTTPS hosts to `IMAGE_ALLOWLIST_HOSTS` so preview images load reliably through China-accessible mirrors without HTTP 403 rejections.
+  - Hardened Community Recipe Hall fetching (`ghfast -> gh-proxy -> fastly.jsdelivr.net -> cdn.jsdelivr.net -> GitHub Raw`) with 6.5s per-mirror timeout and added an explicit retry UI when all mirrors fail.
+
+## v1.2.4
+- **Community Recipe Hall Instant Sync, Admin Moderation & Cover Previews (`recipeHallService.ts`, `RecipesView.tsx`, `cloudflare-worker/`)**:
+  - Prioritized `ghfast -> GitHub Raw -> jsDelivr` fallback order, shortened hall cache TTL to 3 minutes, avoided unauthenticated GitHub REST rate limits during routine refreshes, and added automatic `purge.jsdelivr.net` cache invalidation when recipes or cover images are published, updated, or removed.
+  - Added GitHub repo permission verification (`checkHallAdminPermission`), admin-only visibility gating for the Local Review Desk, and direct GitHub Contents API publishing fallback when Actions are not yet deployed, plus fail-closed `ADMIN_TOKEN` protection in the Cloudflare Worker backend template.
+  - Added admin-only Hall deletion (`deleteHallRecipe`) and universal cover preview upload/replacement (`setHallRecipePreview`) for both official starter and third-party recipes using versioned filenames, 1280px JPEG compression, multi-mirror `neko-media://hub-img/` loading, clipboard image prefill for browser submissions, and optimistic UI state updates.
+
+## v1.2.0 – v1.2.3
+- **Dual-Source Community Hall & Privacy Vault**: Added zero-server GitHub + Cloudflare Workers (D1 + R2) dual-source Community Recipe Hall, local issue review & trial workflow, Privacy Mode (`Ctrl+Shift+H`), zero-VRAM solid veil / CPU pixel-mosaic masking (`PrivacyMedia` with `fit="contain"|"cover"`), and right-click Recycle Bin deletion in Studio previews.
+- **Upgrade & Robustness Fixes**: Added NSIS `preset-pack` preservation (`build/installer.nsh`) and `userData/preset-pack-backup`, responsive topbar with persistent version badge, flexible `Comfyui-K2-Editorial` directory detection, and automatic skipping for missing optional LoRAs at queue time.
+
+## v1.1.1
+- **Dynamic Versioning, Charcoal Dark Theme & Workflow Persistence**: Unified dynamic `app.getVersion()` reporting, transparent `titleBarOverlay`, low-glare `charcoal-dark` theme, full `userData` backup/migration across upgrades, model family cross-contamination guard + local model swapper, and native MCP K2-Editorial prompt assembly tools.
+
 ## v1.1.0
 - **Recipe Library Upgrade (Custom Groups, Drag-and-Drop Reorder, Cover Previews & Community Recipe Hall)**: Added persistent custom recipe groups (`recipe-groups.json`) with create/rename/delete and one-click `【tag】` auto-grouping, HTML5 drag-and-drop reordering plus pin/move-to-front actions, managed preview cover images (`userData/recipe-previews/`), recipe editor modal, shareable `.recipe.json` import/export (stripping local paths and optionally embedding preview data), and a new **Community Recipe Hall** tab pulling `recipes/index.json` from GitHub with local LoRA availability indicators.
 - **LoRA Chain Order Control, Search-to-Add & Favorite Pinning**: Added drag-and-drop handles and left/right arrow controls on Studio LoRA cards to directly adjust true execution chain order (`overrides.loraPanels` + compiler `LoraLoader` chain), a multi-keyword search box inside `+ Add LoRA`, persistent LoRA favorites (`favoriteLoras`) with a "Favorites Only" filter and favorite-first dropdown sorting, plus an explicit "Favorites Priority View" toggle that keeps visual pinning separate from actual execution order unless dragged in chain order mode.

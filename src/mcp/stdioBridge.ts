@@ -1,5 +1,26 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import readline from 'node:readline';
+
+function readPackageVersion(): string {
+  const candidates = [
+    path.resolve(__dirname, '../package.json'),
+    path.resolve(process.cwd(), 'package.json')
+  ];
+  for (const p of candidates) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as { version?: string };
+      if (parsed.version) return String(parsed.version).trim();
+    } catch {
+      // ignore
+    }
+  }
+  return '1.1.1';
+}
+
+const APP_VERSION = readPackageVersion();
 
 function resolvePort(): number {
   const idx = process.argv.indexOf('--port');
@@ -98,7 +119,7 @@ async function handleLine(line: string): Promise<void> {
         result: {
           protocolVersion: '2025-03-26',
           capabilities: { tools: {} },
-          serverInfo: { name: 'neko-workbench-offline', version: '1.0.1' }
+          serverInfo: { name: 'neko-workbench-offline', version: APP_VERSION }
         }
       });
       return;

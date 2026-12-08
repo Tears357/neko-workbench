@@ -1273,6 +1273,57 @@ export const PromptAssistDrawer: React.FC<Props> = ({
 
             {tab === 'presets' && (
               <>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '6px 10px',
+                    marginBottom: 8,
+                    borderRadius: 9,
+                    background: 'var(--glass-well)',
+                    border: '1px solid var(--border-glow)',
+                    fontSize: 11.5,
+                    color: 'var(--text-secondary)'
+                  }}
+                >
+                  <span>找群友动作细节 / 结构化长文话术？它们收纳在「模板」与「NSFW」页签内</span>
+                  <div style={{ display: 'inline-flex', gap: 5, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => {
+                        setTab('templates');
+                        setTemplateCat('群友精选·结构化');
+                      }}
+                    >
+                      看群友结构化
+                    </button>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => {
+                        setTab('templates');
+                        setTemplateCat('群友精选·Tag');
+                      }}
+                    >
+                      看群友Tag
+                    </button>
+                    {showNsfw && (
+                      <button
+                        type="button"
+                        className="chip-btn"
+                        onClick={() => {
+                          setTab('nsfw');
+                          setNsfwSubTab('templates');
+                        }}
+                      >
+                        看 NSFW 模板
+                      </button>
+                    )}
+                  </div>
+                </div>
                 {renderActionBar()}
                 {renderInlineForms()}
                 <div className="chip-scroll-row">

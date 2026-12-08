@@ -5,6 +5,7 @@ import {
   Box,
   Download,
   ExternalLink,
+  EyeOff,
   Film,
   HelpCircle,
   Image as ImageIcon,
@@ -14,6 +15,7 @@ import {
   PlugZap,
   ScanEye,
   Settings,
+  ShieldAlert,
   Square,
   Sun,
   Terminal,
@@ -31,8 +33,10 @@ import type {
   GpuTelemetry,
   LogEntry,
   LoraRecipe,
+  McpK2EditorialInput,
   McpServerInfo,
   ModelScanResult,
+  PrivacyConfig,
   PrivateAddonState,
   SplashVideoItem,
   WorkflowCategory,
@@ -105,6 +109,7 @@ export default function App() {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [systemTone, setSystemTone] = useState<'light' | 'dark'>('light');
+  const [appVersion, setAppVersion] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
   const [comfyStatus, setComfyStatus] = useState<ComfyStatus>({
@@ -142,9 +147,12 @@ export default function App() {
   const updateCheckedRef = useRef(false);
   const [appUpdateBanner, setAppUpdateBanner] = useState<AppUpdateInfo | null>(null);
   const [studioIsGenerating, setStudioIsGenerating] = useState(false);
+  const [bossKeyActive, setBossKeyActive] = useState(false);
   const [mascotPoppedOut, setMascotPoppedOut] = useState(false);
   const [mcpInfo, setMcpInfo] = useState<McpServerInfo | null>(null);
   const [pendingRecipe, setPendingRecipe] = useState<LoraRecipe | null>(null);
+  const [pendingPresetId, setPendingPresetId] = useState<string | null>(null);
+  const [pendingK2Patch, setPendingK2Patch] = useState<McpK2EditorialInput | null>(null);
   const [pendingPromptPatch, setPendingPromptPatch] = useState<{
     mode: 'replace' | 'append' | 'style';
     positive: string;
@@ -189,7 +197,7 @@ export default function App() {
 
   useEffect(() => {
     void (async () => {
-      const [cfg, add, st, tel, initialLogs, recipes, groups, models, savedPresets, builtins, mcp, splashInfo, sysTone] =
+      const [cfg, add, st, tel, initialLogs, recipes, groups, models, savedPresets, builtins, mcp, splashInfo, sysTone, currentVer] =
         await Promise.all([
           window.workbench.getConfig(),
           window.workbench.getAddon(),
@@ -203,8 +211,10 @@ export default function App() {
           window.workbench.listBuiltinPresets(),
           window.workbench.getMcpInfo(),
           window.workbench.getSplashStartupInfo(),
-          window.workbench.getSystemTheme()
+          window.workbench.getSystemTheme(),
+          window.workbench.getAppVersion().catch(() => '1.2.1')
         ]);
+      if (currentVer) setAppVersion(currentVer);
       setSystemTone(sysTone);
       setConfig(cfg);
       setAddon(add);
@@ -249,11 +259,19 @@ export default function App() {
     const offGen = window.workbench.onGenerationEvent((ev) => setGenEvent(ev));
     const offMcpUi = window.workbench.onMcpUiCommand((cmd) => {
       if (cmd.tab) setTab(cmd.tab);
+      if (cmd.presetId) {
+        setPendingPresetId(cmd.presetId);
+        if (!cmd.tab) setTab('create');
+      }
       if (cmd.workflowPath) {
         void window.workbench.loadWorkflowFile(cmd.workflowPath).then((loaded) => {
           setImportedWorkflow({ filePath: loaded.filePath, raw: loaded.raw });
           if (!cmd.tab) setTab('create');
         });
+      }
+      if (cmd.k2Editorial) {
+        setPendingK2Patch(cmd.k2Editorial);
+        if (!cmd.tab) setTab('create');
       }
       if (cmd.positivePrompt || cmd.negativePrompt) {
         setPendingPromptPatch({
@@ -290,10 +308,13 @@ export default function App() {
   const appearance = config?.appearance ?? DEFAULT_APPEARANCE;
   const effectiveAppearance: AppearanceConfig = React.useMemo(() => {
     if (!appearance.followSystemTheme) return appearance;
-    const isDarkPreset = appearance.preset === 'nebula-dark' || appearance.preset === 'aurora-dark';
+    const isDarkPreset =
+      appearance.preset === 'nebula-dark' ||
+      appearance.preset === 'aurora-dark' ||
+      appearance.preset === 'charcoal-dark';
     let nextPreset = appearance.preset;
     if (appearance.mode !== 'image') {
-      if (systemTone === 'dark' && !isDarkPreset) nextPreset = 'nebula-dark';
+      if (systemTone === 'dark' && !isDarkPreset) nextPreset = 'charcoal-dark';
       if (systemTone === 'light' && isDarkPreset) nextPreset = 'pastel-sakura';
     }
     return {
@@ -312,6 +333,25 @@ export default function App() {
   useEffect(() => {
     void window.workbench.setTitleBarTheme(effectiveAppearance.themeTone || 'light');
   }, [effectiveAppearance.themeTone]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        setBossKeyActive((prev) => {
+          const next = !prev;
+          notify(
+            next
+              ? '已开启隐私模式：全画面已遮罩且隐藏 R18 板块（Ctrl+Shift+H 解除）'
+              : '已退出隐私模式'
+          );
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notify]);
 
   const isRunning = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
   const vramPct = telemetry.vramTotalMiB
@@ -452,6 +492,83 @@ export default function App() {
     [config]
   );
 
+  const handleSaveHallConfig = useCallback(
+    async (patch: {
+      recipeHallRepo?: string;
+      recipeHallApiUrl?: string;
+      recipeHallToken?: string;
+    }) => {
+      if (!config) return;
+      const saved = await window.workbench.saveConfig({
+        ...config,
+        ...(patch.recipeHallRepo !== undefined
+          ? { recipeHallRepo: patch.recipeHallRepo.trim() }
+          : {}),
+        ...(patch.recipeHallApiUrl !== undefined
+          ? { recipeHallApiUrl: patch.recipeHallApiUrl.trim() }
+          : {}),
+        ...(patch.recipeHallToken !== undefined
+          ? { recipeHallToken: patch.recipeHallToken.trim() }
+          : {})
+      });
+      setConfig(saved);
+    },
+    [config]
+  );
+
+  const handleUpdatePrivacy = useCallback(
+    async (patch: Partial<PrivacyConfig>) => {
+      if (!config) return;
+      const currentPrivacy: PrivacyConfig = config.privacy || {
+        nsfwVaultEnabled: false,
+        maskMode: 'off',
+        autoMaskR18Outputs: true,
+        nsfwModelIds: [],
+        excludedNsfwModelIds: [],
+        nsfwGalleryPaths: []
+      };
+      const saved = await window.workbench.saveConfig({
+        ...config,
+        privacy: {
+          ...currentPrivacy,
+          ...patch
+        }
+      });
+      setConfig(saved);
+    },
+    [config]
+  );
+
+  const handleAutoMarkNsfwPaths = useCallback(
+    async (paths: string[]) => {
+      if (!config || !paths || paths.length === 0) return;
+      const currentPrivacy: PrivacyConfig = config.privacy || {
+        nsfwVaultEnabled: false,
+        maskMode: 'off',
+        autoMaskR18Outputs: true,
+        nsfwModelIds: [],
+        excludedNsfwModelIds: [],
+        nsfwGalleryPaths: []
+      };
+      const existing = new Set(
+        (currentPrivacy.nsfwGalleryPaths || []).map((p) => p.replace(/\\/g, '/').toLowerCase())
+      );
+      const additions = paths.filter(
+        (p) => p && !existing.has(p.replace(/\\/g, '/').toLowerCase())
+      );
+      if (additions.length === 0) return;
+      const saved = await window.workbench.saveConfig({
+        ...config,
+        privacy: {
+          ...currentPrivacy,
+          nsfwGalleryPaths: [...(currentPrivacy.nsfwGalleryPaths || []), ...additions]
+        }
+      });
+      setConfig(saved);
+    },
+    [config]
+  );
+
   const handleSaveUserPreset = async (input: {
     name: string;
     category: WorkflowCategory;
@@ -522,10 +639,11 @@ export default function App() {
           <div className="brand-group">
             <BrandMark size={22} />
             <span className="brand-title">猫猫工作台</span>
-            {addon?.loaded ? (
-              <span className="pill pill-violet">扩展包 · {addon.presets.length} 预设</span>
-            ) : (
-              <span className="pill pill-cyan">v1.0.1 · 全功能</span>
+            <span className="pill pill-cyan">v{appVersion || '1.2.1'}</span>
+            {addon?.loaded && (
+              <span className="pill pill-violet brand-addon-pill">
+                扩展包 · {addon.presets.length} 预设
+              </span>
             )}
             {mcpInfo?.running && (
               <button
@@ -616,6 +734,33 @@ export default function App() {
 
           <div className="topbar-controls">
             <button
+              type="button"
+              className={`btn btn-sm ${bossKeyActive ? 'btn-danger' : ''}`}
+              onClick={() => {
+                setBossKeyActive((prev) => {
+                  const next = !prev;
+                  notify(
+                    next
+                      ? '已开启隐私模式：全画面已遮罩且隐藏 R18 板块（Ctrl+Shift+H 解除）'
+                      : '已退出隐私模式'
+                  );
+                  return next;
+                });
+              }}
+              title="隐私模式：一键遮罩预览与画廊并隐藏 R18 板块（快捷键 Ctrl+Shift+H）"
+            >
+              {bossKeyActive ? (
+                <>
+                  <ShieldAlert size={12} /> <span className="topbar-btn-label">隐私中</span>
+                </>
+              ) : (
+                <>
+                  <EyeOff size={12} /> <span className="topbar-btn-label">隐私模式</span>
+                </>
+              )}
+            </button>
+
+            <button
               className="btn btn-sm"
               onClick={() => {
                 const isDark = effectiveAppearance.themeTone === 'dark';
@@ -623,7 +768,7 @@ export default function App() {
                   ...appearance,
                   followSystemTheme: false,
                   mode: appearance.mode === 'image' ? 'image' : 'preset',
-                  preset: isDark ? 'pastel-sakura' : 'nebula-dark',
+                  preset: isDark ? 'pastel-sakura' : 'charcoal-dark',
                   themeTone: isDark ? 'light' : 'dark',
                   cardOpacity: isDark ? 0.86 : 0.88,
                   userCustomized: true
@@ -633,11 +778,11 @@ export default function App() {
             >
               {effectiveAppearance.themeTone === 'dark' ? (
                 <>
-                  <Sun size={12} color="#f59e0b" /> 浅色
+                  <Sun size={12} color="#f59e0b" /> <span className="topbar-btn-label">浅色</span>
                 </>
               ) : (
                 <>
-                  <Moon size={12} color="#8b5cf6" /> 暗黑
+                  <Moon size={12} color="#8b5cf6" /> <span className="topbar-btn-label">暗黑</span>
                 </>
               )}
             </button>
@@ -647,7 +792,7 @@ export default function App() {
               onClick={() => setAppearanceOpen(true)}
               title="切换主题配色与静态背景"
             >
-              <Palette size={12} color="#ec4899" /> 主题背景
+              <Palette size={12} color="#ec4899" /> <span className="topbar-btn-label">主题背景</span>
             </button>
 
             <button
@@ -655,7 +800,7 @@ export default function App() {
               onClick={() => setGuideOpen(true)}
               title="查看猫猫工作台使用说明与插件启用引导"
             >
-              <HelpCircle size={12} color="#8b5cf6" /> 使用说明
+              <HelpCircle size={12} color="#8b5cf6" /> <span className="topbar-btn-label">使用说明</span>
             </button>
 
             {appUpdateBanner?.hasUpdate && (
@@ -815,13 +960,21 @@ export default function App() {
                 customRecipes={customRecipes}
                 recipeGroups={recipeGroups}
                 favoriteLoras={config?.favoriteLoras || []}
+                privacy={config?.privacy}
+                bossKeyActive={bossKeyActive}
                 onToggleFavoriteLora={(loraName) => void handleToggleFavoriteLora(loraName)}
+                onUpdatePrivacy={(patch) => void handleUpdatePrivacy(patch)}
+                onAutoMarkNsfwPaths={(paths) => void handleAutoMarkNsfwPaths(paths)}
                 externalWorkflow={importedWorkflow}
                 pendingRecipe={pendingRecipe}
+                pendingPresetId={pendingPresetId}
+                pendingK2Patch={pendingK2Patch}
                 pendingPromptPatch={pendingPromptPatch}
                 onGeneratingChange={setStudioIsGenerating}
                 onClearExternalWorkflow={() => setImportedWorkflow(null)}
                 onClearPendingRecipe={() => setPendingRecipe(null)}
+                onClearPendingPresetId={() => setPendingPresetId(null)}
+                onClearPendingK2Patch={() => setPendingK2Patch(null)}
                 onClearPendingPromptPatch={() => setPendingPromptPatch(null)}
                 onOpenInterrogate={() => setTab('interrogate')}
                 onWorkflowSnapshotChange={handleSnapshotChange}
@@ -869,6 +1022,10 @@ export default function App() {
                 recipeHallRepo={
                   config?.recipeHallRepo || config?.appUpdate?.repo || 'Tears357/neko-workbench'
                 }
+                recipeHallApiUrl={config?.recipeHallApiUrl || ''}
+                recipeHallToken={config?.recipeHallToken || ''}
+                privacy={config?.privacy}
+                bossKeyActive={bossKeyActive}
                 activePreset={studioSnapshot.preset}
                 activeRawWorkflow={studioSnapshot.rawWorkflow}
                 activeOverrides={studioSnapshot.overrides}
@@ -879,6 +1036,7 @@ export default function App() {
                 onDeleteCustomRecipe={(id) => void handleDeleteCustomRecipe(id)}
                 onRecipesUpdated={handleRecipesUpdated}
                 onSaveHallRepo={(repo) => void handleSaveHallRepo(repo)}
+                onSaveHallConfig={(patch) => void handleSaveHallConfig(patch)}
                 onNotify={notify}
               />
             )}
@@ -889,12 +1047,14 @@ export default function App() {
                 scanResult={modelScan}
                 loading={modelsLoading}
                 depChecks={studioSnapshot.depChecks}
+                bossKeyActive={bossKeyActive}
                 onRefresh={() => void refreshModels()}
                 onConfigSaved={(next) => {
                   setConfig(next);
                   void refreshModels();
                   void window.workbench.listUserPresets().then(setUserPresets).catch(() => {});
                 }}
+                onUpdatePrivacy={(patch) => void handleUpdatePrivacy(patch)}
                 onApplyPromptToStudio={(patch) => {
                   setPendingPromptPatch({
                     mode: patch.mode || 'append',
@@ -910,6 +1070,9 @@ export default function App() {
               <GalleryView
                 upscaleConfig={config?.upscale}
                 comfyStatus={comfyStatus}
+                privacy={config?.privacy}
+                bossKeyActive={bossKeyActive}
+                onUpdatePrivacy={(patch) => void handleUpdatePrivacy(patch)}
                 onLoadWorkflowToStudio={(filePath, raw) => {
                   setImportedWorkflow({ filePath, raw });
                   setTab('create');
@@ -967,7 +1130,7 @@ export default function App() {
         onClose={() => setAppearanceOpen(false)}
       />
 
-      <GuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <GuideModal open={guideOpen} appVersion={appVersion} onClose={() => setGuideOpen(false)} />
 
       <NekoMascot
         visible={config?.showMascot !== false}

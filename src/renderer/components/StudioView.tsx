@@ -12,6 +12,8 @@ import {
   Dices,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileJson,
   Film,
   FolderOpen,
@@ -19,6 +21,7 @@ import {
   History,
   Image as ImageIcon,
   LayoutGrid,
+  Lock,
   Maximize2,
   Pin,
   Play,
@@ -32,10 +35,12 @@ import {
   Square,
   Star,
   Trash2,
+  Unlock,
   Upload,
   X
 } from 'lucide-react';
 import {
+  clearPromptHistory,
   clearRecentImported,
   deleteWorkflowDraft,
   getWorkflowDraftKey,
@@ -44,6 +49,7 @@ import {
   patchSessionDraft,
   pushPromptHistory,
   pushRecentImported,
+  removePromptHistory,
   removeRecentImported,
   saveWorkflowDraft,
   type RecentImportedWorkflow
@@ -55,8 +61,10 @@ import {
 } from '../../core/modelLookup';
 import {
   BUILTIN_BASE_MODEL_LABELS,
+  areModelFamiliesCompatible,
   classifyBaseModelName,
-  getTaskCategoryShortLabel
+  getTaskCategoryShortLabel,
+  inferModelFamilyKey
 } from '../../core/baseModelClassifier';
 import {
   buildMossLayoutPromptJson,
@@ -70,6 +78,13 @@ import {
   inferWorkflowTaskCategory,
   matchModelFilename
 } from '../../core/workflowCompiler';
+import { mergeTagsIntoPrompt } from '../../core/promptForgeEngine';
+import {
+  isModelInNsfwVault,
+  isPathInNsfwGallery,
+  isPromptLikelyNsfw,
+  normalizePrivacyKey
+} from '../../core/privacyHelper';
 import type {
   BaseModelRule,
   ComfyLiveObjectInfo,
@@ -82,10 +97,13 @@ import type {
   K2PluginStatus,
   LoraCatalogEntry,
   LoraRecipe,
+  McpK2EditorialInput,
   ModelScanResult,
   OutputImageRef,
   PowerLoraSlot,
   PresetCoverMap,
+  PrivacyConfig,
+  PrivacyMaskMode,
   PrivateAddonState,
   RunHistoryItem,
   UpscaleConfig,
@@ -98,8 +116,8 @@ import type {
 import { DynamicNodeCard, DynamicNodeModules } from './DynamicNodeModules';
 import { K2EditorialModal, NO_CHAR_ID } from './K2EditorialModal';
 import { MossLayoutCanvas } from './MossLayoutCanvas';
+import { PrivacyMedia } from './PrivacyMedia';
 import { PromptAssistDrawer } from './PromptAssistDrawer';
-import { mergeTagsIntoPrompt } from '../../core/promptForgeEngine';
 import { PrecisionSlider, SectionLabel, ToggleSwitch, toMediaUrl } from './ui';
 
 export type StudioWorkspaceMode = 'create' | 'video';
@@ -121,9 +139,15 @@ interface Props {
   customRecipes: CustomRecipe[];
   recipeGroups: string[];
   favoriteLoras: string[];
+  privacy?: PrivacyConfig;
+  bossKeyActive?: boolean;
   onToggleFavoriteLora: (loraName: string) => void;
+  onUpdatePrivacy?: (patch: Partial<PrivacyConfig>) => void;
+  onAutoMarkNsfwPaths?: (paths: string[]) => void;
   externalWorkflow: { filePath: string; raw: unknown } | null;
   pendingRecipe: LoraRecipe | null;
+  pendingPresetId?: string | null;
+  pendingK2Patch?: McpK2EditorialInput | null;
   pendingPromptPatch: {
     mode: 'replace' | 'append' | 'style';
     positive: string;
@@ -132,6 +156,8 @@ interface Props {
   onGeneratingChange?: (generating: boolean) => void;
   onClearExternalWorkflow: () => void;
   onClearPendingRecipe: () => void;
+  onClearPendingPresetId?: () => void;
+  onClearPendingK2Patch?: () => void;
   onClearPendingPromptPatch: () => void;
   onOpenInterrogate: () => void;
   onWorkflowSnapshotChange: (snapshot: {
@@ -260,13 +286,21 @@ export const StudioView: React.FC<Props> = ({
   customRecipes,
   recipeGroups,
   favoriteLoras,
+  privacy,
+  bossKeyActive = false,
   onToggleFavoriteLora,
+  onUpdatePrivacy,
+  onAutoMarkNsfwPaths,
   externalWorkflow,
   pendingRecipe,
+  pendingPresetId,
+  pendingK2Patch,
   pendingPromptPatch,
   onGeneratingChange,
   onClearExternalWorkflow,
   onClearPendingRecipe,
+  onClearPendingPresetId,
+  onClearPendingK2Patch,
   onClearPendingPromptPatch,
   onOpenInterrogate,
   onWorkflowSnapshotChange,
@@ -290,6 +324,7 @@ export const StudioView: React.FC<Props> = ({
     normalizeLegacySeriesFilter(initialSession.txtSeriesFilter)
   );
   const bootRestoredRef = useRef(false);
+  const lastRecipeBaseModelNodeRef = useRef<string | null>(null);
   const [selectedPreset, setSelectedPreset] = useState<WorkflowPreset | null>(null);
   const [rawWorkflow, setRawWorkflow] = useState<unknown>(null);
   const [controls, setControls] = useState<EditableControl[]>([]);
@@ -402,6 +437,13 @@ export const StudioView: React.FC<Props> = ({
   const [sidecarCovers, setSidecarCovers] = useState<PresetCoverMap>({});
   const [liveObjectInfo, setLiveObjectInfo] = useState<ComfyLiveObjectInfo | null>(null);
   const [selectedLocalPreviewPath, setSelectedLocalPreviewPath] = useState<string>('');
+  const [studioCtxMenu, setStudioCtxMenu] = useState<{
+    x: number;
+    y: number;
+    fullPath: string;
+    filename: string;
+    isVideo: boolean;
+  } | null>(null);
   const [dragTargetId, setDragTargetId] = useState<string | null>(null);
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
@@ -528,21 +570,47 @@ export const StudioView: React.FC<Props> = ({
     onNotify('已恢复全部被移除的预设');
   };
 
+  const showR18InStudio = Boolean(privacy?.nsfwVaultEnabled && !bossKeyActive);
+
+  const nsfwModelKeySet = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of modelScan?.items || []) {
+      if (isModelInNsfwVault(item, privacy)) {
+        for (const k of [item.relativePath, item.name, item.fullPath, item.id]) {
+          const nk = normalizePrivacyKey(k);
+          if (nk) set.add(nk);
+        }
+      }
+    }
+    return set;
+  }, [modelScan, privacy]);
+
+  const isStudioModelNsfw = (modelPathOrName: string): boolean => {
+    const nk = normalizePrivacyKey(modelPathOrName);
+    if (!nk) return false;
+    const stem = nk.split('/').pop() || nk;
+    if (nsfwModelKeySet.has(nk) || nsfwModelKeySet.has(stem)) return true;
+    return isModelInNsfwVault({ id: modelPathOrName, relativePath: modelPathOrName }, privacy);
+  };
+
   const localModelOptions = useMemo(() => {
-    const diffusion = (modelScan?.items || [])
+    const visibleModels = (modelScan?.items || []).filter(
+      (m) => showR18InStudio || !isModelInNsfwVault(m, privacy)
+    );
+    const diffusion = visibleModels
       .filter((m) => m.category === 'diffusion')
       .map((m) => m.relativePath);
-    const checkpoints = (modelScan?.items || [])
+    const checkpoints = visibleModels
       .filter((m) => m.category === 'checkpoints')
       .map((m) => m.relativePath);
-    const text_encoders = (modelScan?.items || [])
+    const text_encoders = visibleModels
       .filter((m) => m.category === 'text_encoders')
       .map((m) => m.relativePath);
-    const vae = (modelScan?.items || [])
+    const vae = visibleModels
       .filter((m) => m.category === 'vae')
       .map((m) => m.relativePath);
     return { diffusion, checkpoints, text_encoders, vae };
-  }, [modelScan]);
+  }, [modelScan, privacy, showR18InStudio]);
 
   const favoriteLoraSet = useMemo(
     () => new Set(favoriteLoras.map((f) => normalizeLoraFavKey(f)).filter(Boolean)),
@@ -561,6 +629,7 @@ export const StudioView: React.FC<Props> = ({
     const pushName = (name: string) => {
       const clean = name.trim();
       if (!clean) return;
+      if (!showR18InStudio && isStudioModelNsfw(clean)) return;
       const key = clean.replace(/\\/g, '/').toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
@@ -576,7 +645,7 @@ export const StudioView: React.FC<Props> = ({
       return aFav - bFav;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveObjectInfo?.loraNames, modelScan, favoriteLoraSet]);
+  }, [liveObjectInfo?.loraNames, modelScan, favoriteLoraSet, showR18InStudio, nsfwModelKeySet]);
 
   const filteredAddLoraOptions = useMemo(() => {
     const tokens = addLoraSearch
@@ -629,6 +698,35 @@ export const StudioView: React.FC<Props> = ({
     void refreshRecentGallery();
     void window.workbench.listPresetCovers().then(setPresetCovers).catch(() => {});
     void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
+    void window.workbench
+      .getRecentImported()
+      .then((diskList) => {
+        if (!Array.isArray(diskList) || diskList.length === 0) {
+          const curLocal = loadSessionDraft().recentImported || [];
+          if (curLocal.length > 0) {
+            void window.workbench.saveRecentImported(curLocal).catch(() => {});
+          }
+          return;
+        }
+        const localList = loadSessionDraft().recentImported || [];
+        const byPath = new Map<string, RecentImportedWorkflow>();
+        for (const item of [...localList, ...diskList]) {
+          if (!item?.filePath) continue;
+          const prev = byPath.get(item.filePath);
+          if (!prev || (item.openedAt || 0) > (prev.openedAt || 0)) {
+            byPath.set(item.filePath, item);
+          }
+        }
+        const merged = Array.from(byPath.values())
+          .sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))
+          .slice(0, 12);
+        patchSessionDraft({ recentImported: merged });
+        setRecentImported(merged);
+        if (merged.length !== diskList.length) {
+          void window.workbench.saveRecentImported(merged).catch(() => {});
+        }
+      })
+      .catch(() => {});
     const offK2 = window.workbench.onK2InstallProgress((p) => {
       setK2Progress(p);
       if (p.stage === 'done' || p.stage === 'error') {
@@ -691,11 +789,64 @@ export const StudioView: React.FC<Props> = ({
     const draftKey = getWorkflowDraftKey(preset);
     const cached = !options?.ignoreDraft ? loadWorkflowDraft(draftKey) : null;
 
-    const initialOverrides = cached?.overrides || {};
+    const rawOverrides = cached?.overrides
+      ? (JSON.parse(JSON.stringify(cached.overrides)) as WorkflowOverrides)
+      : {};
+    let rolledBackModels = 0;
+    for (const ctrl of parsedControls) {
+      if (ctrl.kind !== 'model') continue;
+      const nodeOv = rawOverrides[ctrl.nodeId];
+      if (!nodeOv) continue;
+      const isCkpt =
+        ctrl.modelBucket === 'checkpoints' ||
+        ctrl.nodeType.startsWith('CheckpointLoader') ||
+        ctrl.nodeType === 'ImageOnlyCheckpointLoader' ||
+        ctrl.nodeType === 'unCLIPCheckpointLoader';
+      const isClip =
+        ctrl.modelBucket === 'text_encoders' ||
+        ctrl.nodeType === 'CLIPLoader' ||
+        ctrl.nodeType === 'CLIPLoaderGGUF' ||
+        ctrl.nodeType === 'DualCLIPLoader' ||
+        ctrl.nodeType === 'DualCLIPLoaderGGUF';
+      const isVae = ctrl.modelBucket === 'vae' || ctrl.nodeType === 'VAELoader';
+      const fKey =
+        ctrl.fieldName ||
+        (isCkpt ? 'ckpt_name' : isClip ? 'clip_name' : isVae ? 'vae_name' : 'unet_name');
+      const ovVal = nodeOv[fKey];
+      if (
+        typeof ovVal === 'string' &&
+        ovVal.trim() &&
+        ctrl.modelName &&
+        !areModelFamiliesCompatible(ovVal, ctrl.modelName)
+      ) {
+        delete nodeOv[fKey];
+        rolledBackModels += 1;
+      }
+      if (
+        ctrl.secondaryFieldName &&
+        typeof nodeOv[ctrl.secondaryFieldName] === 'string' &&
+        ctrl.secondaryModelName &&
+        !areModelFamiliesCompatible(
+          String(nodeOv[ctrl.secondaryFieldName]),
+          ctrl.secondaryModelName
+        )
+      ) {
+        delete nodeOv[ctrl.secondaryFieldName];
+        rolledBackModels += 1;
+      }
+      if (Object.keys(nodeOv).length === 0) {
+        delete rawOverrides[ctrl.nodeId];
+      }
+    }
+    lastRecipeBaseModelNodeRef.current = null;
+    const initialOverrides = rawOverrides;
     setSelectedPreset(preset);
     setRawWorkflow(raw);
     setControls(parsedControls);
     setOverrides(initialOverrides);
+    if (rolledBackModels > 0) {
+      onNotify(`已自动回滚 ${rolledBackModels} 项与当前预设不兼容的残留底模覆盖`);
+    }
 
     const restoredImages: Record<string, { localPath: string; previewUrl: string }> = {};
     if (cached?.uploadedImages) {
@@ -728,12 +879,12 @@ export const StudioView: React.FC<Props> = ({
 
     if (preset.source === 'imported' && preset.filePath) {
       patchSessionDraft({ lastImportedPath: preset.filePath, lastPresetId: null });
-      setRecentImported(
-        pushRecentImported(preset.filePath, {
-          baseModel: preset.baseModel,
-          category: preset.category
-        })
-      );
+      const nextRecent = pushRecentImported(preset.filePath, {
+        baseModel: preset.baseModel,
+        category: preset.category
+      });
+      setRecentImported(nextRecent);
+      void window.workbench.saveRecentImported(nextRecent).catch(() => {});
     } else {
       patchSessionDraft({ lastPresetId: preset.id, lastImportedPath: null });
     }
@@ -888,6 +1039,16 @@ export const StudioView: React.FC<Props> = ({
   }, [addon, workspaceMode, createSubmode, txtSeriesFilter, allPresets.length]);
 
   useEffect(() => {
+    if (!pendingPresetId || allPresets.length === 0) return;
+    const target = allPresets.find((p) => p.id === pendingPresetId);
+    onClearPendingPresetId?.();
+    if (target) {
+      void handleSelectPreset(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPresetId, allPresets.length]);
+
+  useEffect(() => {
     if (pendingRecipe) {
       if (pendingRecipe.targetFamily === 'moss') {
         setCreateSubmode('txt2img');
@@ -900,6 +1061,75 @@ export const StudioView: React.FC<Props> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingRecipe, controls.length]);
+
+  useEffect(() => {
+    if (!pendingK2Patch || controls.length === 0) return;
+    const k2Ctrl = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'dynamic_node' }> =>
+        c.kind === 'dynamic_node' && c.nodeType === 'K2EditorialBuilder'
+    );
+    const dimTarget = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'dimensions' }> => c.kind === 'dimensions'
+    );
+    if (k2Ctrl) {
+      const isNoChar = !pendingK2Patch.charId || pendingK2Patch.charId === NO_CHAR_ID || pendingK2Patch.charId === 'none';
+      const costumeNode =
+        pendingK2Patch.costume === 'keep'
+          ? '保持母题原样'
+          : pendingK2Patch.costume && pendingK2Patch.costume !== 'auto'
+            ? pendingK2Patch.costume
+            : '自动（跟随母题）';
+      setOverrides((prev) => {
+        const next: WorkflowOverrides = {
+          ...prev,
+          [k2Ctrl.nodeId]: {
+            ...(prev[k2Ctrl.nodeId] || {}),
+            ...(pendingK2Patch.charId ? { 角色: isNoChar ? 'miku' : pendingK2Patch.charId } : {}),
+            ...(pendingK2Patch.motifId ? { 母题: pendingK2Patch.motifId } : {}),
+            ...(pendingK2Patch.aspect ? { 画幅: pendingK2Patch.aspect } : {}),
+            服装: costumeNode,
+            单品: pendingK2Patch.item || '',
+            ...(pendingK2Patch.noText !== undefined
+              ? { 画面不显示英文: Boolean(pendingK2Patch.noText) }
+              : {}),
+            覆盖提示词: isNoChar ? pendingK2Patch.builtPrompt || '' : '',
+            每次重随机: false
+          }
+        };
+        if (dimTarget && pendingK2Patch.aspect) {
+          const aspectDims: Record<string, [number, number]> = {
+            '3:4': [1248, 1664],
+            '1:1': [1536, 1536],
+            '2:3': [1152, 1728],
+            '3:2': [1728, 1152],
+            '4:3': [1664, 1248],
+            '4:5': [1344, 1664],
+            '16:9': [1664, 960],
+            '9:16': [960, 1664]
+          };
+          const mapped = aspectDims[pendingK2Patch.aspect];
+          if (mapped) {
+            next[dimTarget.nodeId] = {
+              ...(prev[dimTarget.nodeId] || {}),
+              width: mapped[0],
+              height: mapped[1]
+            };
+          }
+        }
+        return next;
+      });
+    } else if (pendingK2Patch.builtPrompt) {
+      const firstPos = controls.find(
+        (c): c is Extract<EditableControl, { kind: 'prompt' }> =>
+          c.kind === 'prompt' && !c.isNegative && !c.isTemplate
+      );
+      if (firstPos) {
+        setNodeOverride(firstPos.nodeId, firstPos.field || 'text', pendingK2Patch.builtPrompt);
+      }
+    }
+    onClearPendingK2Patch?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingK2Patch, controls.length]);
 
   useEffect(() => {
     if (!pendingPromptPatch || controls.length === 0) return;
@@ -973,6 +1203,12 @@ export const StudioView: React.FC<Props> = ({
         setLivePreviewIsVideo(isVid);
         setLivePreviewUrl(first.url);
         setSelectedLocalPreviewPath(first.fullPath || '');
+        if (isCurrentSessionR18Ref.current && autoMaskR18OutputsRef.current) {
+          const paths = ev.images.map((im) => im.fullPath).filter((p): p is string => Boolean(p));
+          if (paths.length > 0) {
+            onAutoMarkNsfwPaths?.(paths);
+          }
+        }
       } else if (ev.type === 'completed') {
         if (ev.promptId) completedPromptIdsRef.current.add(ev.promptId);
         activePromptIdRef.current = null;
@@ -1160,6 +1396,48 @@ export const StudioView: React.FC<Props> = ({
     );
     if (!loraCtrl) return;
 
+    const primaryModelCtrl = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'model' }> =>
+        c.kind === 'model' &&
+        c.modelBucket !== 'text_encoders' &&
+        c.modelBucket !== 'vae' &&
+        !c.nodeType.startsWith('CLIP') &&
+        !c.nodeType.startsWith('DualCLIP') &&
+        c.nodeType !== 'VAELoader'
+    );
+    const primaryFieldKey = primaryModelCtrl
+      ? primaryModelCtrl.fieldName ||
+        (primaryModelCtrl.modelBucket === 'checkpoints' ||
+        primaryModelCtrl.nodeType.startsWith('CheckpointLoader')
+          ? 'ckpt_name'
+          : 'unet_name')
+      : 'unet_name';
+    const workflowNativeFamily = primaryModelCtrl?.modelName
+      ? inferModelFamilyKey(primaryModelCtrl.modelName)
+      : selectedPreset?.family === 'moss'
+        ? 'moss'
+        : selectedPreset?.family === 'krea2'
+          ? 'krea2'
+          : 'unknown';
+    const recipeFamily = recipe.baseModel
+      ? inferModelFamilyKey(recipe.baseModel)
+      : recipe.targetFamily === 'moss'
+        ? 'moss'
+        : recipe.targetFamily === 'krea2'
+          ? 'krea2'
+          : 'unknown';
+
+    if (
+      workflowNativeFamily !== 'unknown' &&
+      recipeFamily !== 'unknown' &&
+      !areModelFamiliesCompatible(workflowNativeFamily, recipeFamily)
+    ) {
+      onNotify(
+        `方案「${recipe.name}」为 ${recipeFamily.toUpperCase()} 体系，与当前工作流底模不兼容，已阻止跨底模套用（请先切换对应底模工作流）`
+      );
+      return;
+    }
+
     const current = getEffectiveSlots(loraCtrl);
     const slotByKey = new Map<string, PowerLoraSlot>();
     for (const s of current) {
@@ -1197,22 +1475,34 @@ export const StudioView: React.FC<Props> = ({
       index: idx + 1
     }));
 
-    setOverrides((prev) => ({
-      ...prev,
-      loraPanels: {
-        ...(prev.loraPanels || {}),
-        [loraCtrl.nodeId]: nextSlots
+    setOverrides((prev) => {
+      const next: WorkflowOverrides = {
+        ...prev,
+        loraPanels: {
+          ...(prev.loraPanels || {}),
+          [loraCtrl.nodeId]: nextSlots
+        }
+      };
+      if (primaryModelCtrl) {
+        if (recipe.baseModel && areModelFamiliesCompatible(recipe.baseModel, workflowNativeFamily)) {
+          next[primaryModelCtrl.nodeId] = {
+            ...(prev[primaryModelCtrl.nodeId] || {}),
+            [primaryFieldKey]: recipe.baseModel
+          };
+          lastRecipeBaseModelNodeRef.current = primaryModelCtrl.nodeId;
+        } else if (!recipe.baseModel && lastRecipeBaseModelNodeRef.current === primaryModelCtrl.nodeId) {
+          const prevNodeOv = { ...(prev[primaryModelCtrl.nodeId] || {}) };
+          delete prevNodeOv[primaryFieldKey];
+          if (Object.keys(prevNodeOv).length > 0) {
+            next[primaryModelCtrl.nodeId] = prevNodeOv;
+          } else {
+            delete next[primaryModelCtrl.nodeId];
+          }
+          lastRecipeBaseModelNodeRef.current = null;
+        }
       }
-    }));
-
-    if (recipe.baseModel) {
-      const modelCtrl = controls.find(
-        (c): c is Extract<EditableControl, { kind: 'model' }> => c.kind === 'model'
-      );
-      if (modelCtrl && modelCtrl.nodeType === 'UNETLoader') {
-        setNodeOverride(modelCtrl.nodeId, 'unet_name', recipe.baseModel);
-      }
-    }
+      return next;
+    });
 
     setAppliedRecipeId(recipe.id);
     setTimeout(() => setAppliedRecipeId(null), 1600);
@@ -1625,6 +1915,122 @@ export const StudioView: React.FC<Props> = ({
     onNotify(`已改用本地同类模型：${nextFile}`);
   };
 
+  const getMissingDepLocalOptions = (dep: WorkflowDepCheckItem): string[] => {
+    const rawList =
+      dep.category === 'checkpoints'
+        ? [...(liveObjectInfo?.ckptNames || []), ...localModelOptions.checkpoints]
+        : dep.category === 'text_encoders'
+          ? [...(liveObjectInfo?.clipNames || []), ...localModelOptions.text_encoders]
+          : dep.category === 'vae'
+            ? [...(liveObjectInfo?.vaeNames || []), ...localModelOptions.vae]
+            : dep.category === 'diffusion'
+              ? [...(liveObjectInfo?.unetNames || []), ...localModelOptions.diffusion]
+              : [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const r of rawList) {
+      const clean = String(r || '').trim();
+      if (!clean) continue;
+      const key = clean.replace(/\\/g, '/').toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+    return out;
+  };
+
+  const handleReplaceMissingDepModel = (dep: WorkflowDepCheckItem, chosenFile: string) => {
+    if (!chosenFile) return;
+    const modelCtrl = modelControls.find((c) => c.nodeId === dep.nodeId);
+    const fieldKey =
+      modelCtrl?.fieldName ||
+      (dep.nodeType === 'UNETLoader' || dep.nodeType === 'UnetLoaderGGUF'
+        ? 'unet_name'
+        : dep.category === 'checkpoints'
+          ? 'ckpt_name'
+          : dep.category === 'vae'
+            ? 'vae_name'
+            : dep.category === 'text_encoders'
+              ? 'clip_name'
+              : 'model_name');
+    setNodeOverride(dep.nodeId, fieldKey, chosenFile);
+    onNotify(`已将底模替换为本地模型：${chosenFile}（点顶部「存为预设」可永久保存）`);
+  };
+
+  const modelClipMismatch = useMemo(() => {
+    const primary = modelControls.find(
+      (c) =>
+        c.modelBucket !== 'text_encoders' &&
+        c.modelBucket !== 'vae' &&
+        !c.nodeType.startsWith('CLIP') &&
+        !c.nodeType.startsWith('DualCLIP') &&
+        c.nodeType !== 'VAELoader'
+    );
+    const clipCtrl = modelControls.find(
+      (c) =>
+        c.modelBucket === 'text_encoders' ||
+        c.nodeType === 'CLIPLoader' ||
+        c.nodeType === 'CLIPLoaderGGUF' ||
+        c.nodeType === 'DualCLIPLoader' ||
+        c.nodeType === 'DualCLIPLoaderGGUF'
+    );
+    if (!primary || !clipCtrl) return null;
+    const pField =
+      primary.fieldName ||
+      (primary.modelBucket === 'checkpoints' || primary.nodeType.startsWith('CheckpointLoader')
+        ? 'ckpt_name'
+        : 'unet_name');
+    const cField = clipCtrl.fieldName || 'clip_name';
+    const activePrimary = String(overrides[primary.nodeId]?.[pField] ?? primary.modelName ?? '');
+    const activeClip = String(overrides[clipCtrl.nodeId]?.[cField] ?? clipCtrl.modelName ?? '');
+    if (!activePrimary || !activeClip) return null;
+    const pf = inferModelFamilyKey(activePrimary);
+    const cf = inferModelFamilyKey(activeClip);
+    if (pf !== 'unknown' && cf !== 'unknown' && pf !== cf) {
+      return {
+        primaryName: activePrimary,
+        clipName: activeClip,
+        primaryFamily: pf,
+        clipFamily: cf
+      };
+    }
+    return null;
+  }, [modelControls, overrides]);
+
+  const handleRestoreWorkflowModels = () => {
+    if (modelControls.length === 0) return;
+    setOverrides((prev) => {
+      const next: WorkflowOverrides = { ...prev };
+      for (const ctrl of modelControls) {
+        const cur = next[ctrl.nodeId];
+        if (!cur) continue;
+        const copy = { ...cur };
+        const isCkpt =
+          ctrl.modelBucket === 'checkpoints' ||
+          ctrl.nodeType.startsWith('CheckpointLoader') ||
+          ctrl.nodeType === 'ImageOnlyCheckpointLoader' ||
+          ctrl.nodeType === 'unCLIPCheckpointLoader';
+        const isClip =
+          ctrl.modelBucket === 'text_encoders' ||
+          ctrl.nodeType === 'CLIPLoader' ||
+          ctrl.nodeType === 'CLIPLoaderGGUF' ||
+          ctrl.nodeType === 'DualCLIPLoader' ||
+          ctrl.nodeType === 'DualCLIPLoaderGGUF';
+        const isVae = ctrl.modelBucket === 'vae' || ctrl.nodeType === 'VAELoader';
+        const fKey =
+          ctrl.fieldName ||
+          (isCkpt ? 'ckpt_name' : isClip ? 'clip_name' : isVae ? 'vae_name' : 'unet_name');
+        delete copy[fKey];
+        if (ctrl.secondaryFieldName) delete copy[ctrl.secondaryFieldName];
+        if (Object.keys(copy).length === 0) delete next[ctrl.nodeId];
+        else next[ctrl.nodeId] = copy;
+      }
+      return next;
+    });
+    lastRecipeBaseModelNodeRef.current = null;
+    onNotify('已恢复当前工作流原配底模与 CLIP/VAE 组件');
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -1795,6 +2201,168 @@ export const StudioView: React.FC<Props> = ({
     return count > 0 || c || singleLoraControls.length > 0 ? { count, sum } : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loraControls, singleLoraControls, overrides]);
+
+  const studioPrivacyMaskMode: PrivacyMaskMode = privacy?.maskMode || 'off';
+  const studioResolvedMaskMode: 'veil' | 'mosaic' =
+    studioPrivacyMaskMode === 'mosaic' ? 'mosaic' : 'veil';
+
+  const isCurrentSessionR18 = useMemo(() => {
+    for (const mc of modelControls) {
+      const fk =
+        mc.fieldName ||
+        (mc.nodeType === 'CheckpointLoaderSimple'
+          ? 'ckpt_name'
+          : mc.nodeType === 'CLIPLoader'
+            ? 'clip_name'
+            : mc.nodeType === 'VAELoader'
+              ? 'vae_name'
+              : 'unet_name');
+      const mv = String(overrides[mc.nodeId]?.[fk] ?? mc.modelName ?? '');
+      if (mv && isStudioModelNsfw(mv)) return true;
+    }
+    for (const lc of loraControls) {
+      const slots = overrides.loraPanels?.[lc.nodeId] ?? lc.slots;
+      if (slots.some((s) => s.on && s.lora && isStudioModelNsfw(s.lora))) return true;
+    }
+    for (const sc of singleLoraControls) {
+      const st = Number(overrides[sc.nodeId]?.['strength_model'] ?? sc.strengthModel);
+      const ln = String(overrides[sc.nodeId]?.['lora_name'] ?? sc.loraName ?? '');
+      if (ln && st > 0 && isStudioModelNsfw(ln)) return true;
+    }
+    for (const pc of mainPrompts) {
+      const text = String(overrides[pc.nodeId]?.[pc.field || 'text'] ?? pc.text ?? '');
+      if (isPromptLikelyNsfw(text)) return true;
+    }
+    return false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelControls, loraControls, singleLoraControls, mainPrompts, overrides, nsfwModelKeySet, privacy]);
+
+  const isCurrentSessionR18Ref = useRef(isCurrentSessionR18);
+  isCurrentSessionR18Ref.current = isCurrentSessionR18;
+  const autoMaskR18OutputsRef = useRef(privacy?.autoMaskR18Outputs !== false);
+  autoMaskR18OutputsRef.current = privacy?.autoMaskR18Outputs !== false;
+
+  useEffect(() => {
+    if (!studioCtxMenu) return;
+    const onClose = () => setStudioCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setStudioCtxMenu(null);
+    };
+    window.addEventListener('click', onClose);
+    window.addEventListener('contextmenu', onClose);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', onClose);
+      window.removeEventListener('contextmenu', onClose);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [studioCtxMenu]);
+
+  const openStudioMediaContextMenu = (
+    e: React.MouseEvent,
+    fullPath: string,
+    filename: string,
+    isVideo: boolean
+  ) => {
+    if (!fullPath) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const menuW = 196;
+    const menuH = 180;
+    const x = Math.min(e.clientX, window.innerWidth - menuW - 12);
+    const y = Math.min(e.clientY, window.innerHeight - menuH - 12);
+    setStudioCtxMenu({ x: Math.max(8, x), y: Math.max(8, y), fullPath, filename, isVideo });
+  };
+
+  const handleDeleteStudioMedia = async (fullPath: string, filename: string) => {
+    const res = await window.workbench.deleteGalleryItem(fullPath);
+    if (!res.ok) {
+      onNotify(`删除失败: ${res.error || '未知错误'}`);
+      return;
+    }
+    const nextOutputs = outputs.filter((o) => o.fullPath !== fullPath);
+    const nextRecent = recentGallery.filter((g) => g.fullPath !== fullPath);
+    setOutputs(nextOutputs);
+    setRecentGallery(nextRecent);
+    if (selectedLocalPreviewPath === fullPath) {
+      const nextFallback = nextOutputs[0];
+      const nextRecentFallback = nextRecent[0];
+      if (nextFallback) {
+        const isVid = /\.(mp4|webm|mov)$/i.test(nextFallback.filename || '');
+        setSelectedOutputKey(nextFallback.url);
+        setLivePreviewIsVideo(isVid);
+        setLivePreviewUrl(nextFallback.url);
+        setSelectedLocalPreviewPath(nextFallback.fullPath || '');
+      } else if (nextRecentFallback) {
+        const nextUrl = toMediaUrl(nextRecentFallback.fullPath);
+        setSelectedOutputKey(nextUrl);
+        setLivePreviewIsVideo(Boolean(nextRecentFallback.isVideo));
+        setLivePreviewUrl(nextUrl);
+        setSelectedLocalPreviewPath(nextRecentFallback.fullPath);
+      } else {
+        setSelectedOutputKey('');
+        setLivePreviewUrl('');
+        setLivePreviewIsVideo(false);
+        setSelectedLocalPreviewPath('');
+      }
+    }
+    onNotify(`已移入系统回收站: ${filename}`);
+  };
+
+  const handleToggleStudioMediaPrivate = (fullPath: string, filename: string) => {
+    if (!onUpdatePrivacy) return;
+    const key = normalizePrivacyKey(fullPath);
+    const cur = privacy?.nsfwGalleryPaths || [];
+    const exists = cur.some((p) => normalizePrivacyKey(p) === key);
+    const next = exists
+      ? cur.filter((p) => normalizePrivacyKey(p) !== key)
+      : [...cur, fullPath];
+    onUpdatePrivacy({ nsfwGalleryPaths: next });
+    onNotify(exists ? `已取消私密标记: ${filename}` : `已标记为私密隐藏: ${filename}`);
+  };
+
+  const isMediaPathProtected = (localPath?: string): boolean => {
+    if (bossKeyActive) return true;
+    if (studioPrivacyMaskMode !== 'off') return true;
+    if (privacy?.autoMaskR18Outputs === false) return false;
+    if (localPath && isPathInNsfwGallery(localPath, privacy)) return true;
+    if (isCurrentSessionR18 && !localPath) return true;
+    if (
+      isCurrentSessionR18 &&
+      localPath &&
+      outputs.some((o) => o.fullPath && o.fullPath === localPath)
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const livePreviewMasked =
+    bossKeyActive ||
+    studioPrivacyMaskMode !== 'off' ||
+    (privacy?.autoMaskR18Outputs !== false &&
+      (isCurrentSessionR18 ||
+        (selectedLocalPreviewPath
+          ? isPathInNsfwGallery(selectedLocalPreviewPath, privacy)
+          : false)));
+
+  const cycleStudioMaskMode = () => {
+    if (!onUpdatePrivacy) return;
+    const next: PrivacyMaskMode =
+      studioPrivacyMaskMode === 'off'
+        ? 'veil'
+        : studioPrivacyMaskMode === 'veil'
+          ? 'mosaic'
+          : 'off';
+    onUpdatePrivacy({ maskMode: next });
+    onNotify(
+      next === 'off'
+        ? '已关闭预览防社死遮罩'
+        : next === 'veil'
+          ? '已开启纯色幕布防社死遮罩'
+          : '已开启像素马赛克防社死遮罩'
+    );
+  };
 
   const handleViewportUpscale = async () => {
     if (!selectedLocalPreviewPath || upscaling || isGenerating) return;
@@ -1982,7 +2550,9 @@ export const StudioView: React.FC<Props> = ({
                 title="从最近导入列表移除当前工作流"
                 onClick={() => {
                   const targetPath = selectedPreset.filePath;
-                  setRecentImported(removeRecentImported(targetPath));
+                  const next = removeRecentImported(targetPath);
+                  setRecentImported(next);
+                  void window.workbench.saveRecentImported(next).catch(() => {});
                   if (visiblePresets.length > 0) {
                     void handleSelectPreset(visiblePresets[0]);
                   }
@@ -2186,7 +2756,9 @@ export const StudioView: React.FC<Props> = ({
                   className="recent-clear-btn"
                   onClick={() => {
                     const wasImported = selectedPreset?.source === 'imported';
-                    setRecentImported(clearRecentImported());
+                    const next = clearRecentImported();
+                    setRecentImported(next);
+                    void window.workbench.saveRecentImported(next).catch(() => {});
                     if (wasImported && visiblePresets.length > 0) {
                       void handleSelectPreset(visiblePresets[0]);
                     }
@@ -2197,7 +2769,7 @@ export const StudioView: React.FC<Props> = ({
                 </button>
               </div>
               <div className="preset-strip">
-                {recentImported.slice(0, 6).map((item) => {
+                {recentImported.slice(0, 12).map((item) => {
                   const isActive =
                     selectedPreset?.source === 'imported' &&
                     selectedPreset.filePath === item.filePath;
@@ -2236,7 +2808,9 @@ export const StudioView: React.FC<Props> = ({
                         title="从最近导入移除"
                         aria-label="从最近导入移除"
                         onClick={() => {
-                          setRecentImported(removeRecentImported(item.filePath));
+                          const next = removeRecentImported(item.filePath);
+                          setRecentImported(next);
+                          void window.workbench.saveRecentImported(next).catch(() => {});
                           if (isActive && visiblePresets.length > 0) {
                             void handleSelectPreset(visiblePresets[0]);
                           }
@@ -2358,6 +2932,36 @@ export const StudioView: React.FC<Props> = ({
                             改用本地：{dep.suggestedMatch}
                           </button>
                         )}
+                        {dep.category !== 'loras' && (() => {
+                          const localOpts = getMissingDepLocalOptions(dep);
+                          if (localOpts.length === 0) return null;
+                          return (
+                            <select
+                              className="select"
+                              style={{
+                                width: 'auto',
+                                maxWidth: 220,
+                                padding: '2px 8px',
+                                fontSize: 11,
+                                height: 24
+                              }}
+                              value=""
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  handleReplaceMissingDepModel(dep, e.target.value);
+                                }
+                              }}
+                              title="自由替换为本机已安装的其他同类底模或组件"
+                            >
+                              <option value="">改用本地已有模型 ({localOpts.length})...</option>
+                              {localOpts.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          );
+                        })()}
                       </div>
                       <div className="missing-model-links">
                         {links.directUrl && (
@@ -2830,32 +3434,69 @@ export const StudioView: React.FC<Props> = ({
                 {promptHistoryOpen && promptHistory.length > 0 && (
                   <div
                     className="card-soft"
-                    style={{ gap: 6, maxHeight: 165, overflowY: 'auto', padding: 8 }}
+                    style={{ gap: 6, maxHeight: 185, overflowY: 'auto', padding: 8 }}
                   >
-                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                      最近出图提示词（点击回填）
-                    </div>
-                    {promptHistory.map((item, hIdx) => (
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center'
+                      }}
+                    >
+                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        最近出图提示词（点击回填）
+                      </span>
                       <button
-                        key={hIdx}
                         type="button"
-                        className="btn btn-sm"
-                        style={{
-                          justifyContent: 'flex-start',
-                          textAlign: 'left',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis'
-                        }}
-                        title={item}
+                        className="btn btn-danger btn-sm"
+                        style={{ padding: '2px 7px', fontSize: 10.5 }}
                         onClick={() => {
-                          setNodeOverride(ctrl.nodeId, fieldKey, item);
+                          setPromptHistory(clearPromptHistory());
                           setPromptHistoryOpen(false);
-                          onNotify('已回填历史提示词');
+                          onNotify('已清空历史提示词');
                         }}
                       >
-                        {item}
+                        <Trash2 size={10} /> 清空全部
                       </button>
+                    </div>
+                    {promptHistory.map((item, hIdx) => (
+                      <div key={hIdx} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            justifyContent: 'flex-start',
+                            textAlign: 'left',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}
+                          title={item}
+                          onClick={() => {
+                            setNodeOverride(ctrl.nodeId, fieldKey, item);
+                            setPromptHistoryOpen(false);
+                            onNotify('已回填历史提示词');
+                          }}
+                        >
+                          {item}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          style={{ padding: '4px 6px', flexShrink: 0 }}
+                          title="删除此条历史词"
+                          onClick={() => {
+                            const next = removePromptHistory(item);
+                            setPromptHistory(next);
+                            if (next.length === 0) setPromptHistoryOpen(false);
+                            onNotify('已删除该条历史词');
+                          }}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}
@@ -3627,7 +4268,9 @@ export const StudioView: React.FC<Props> = ({
                             onClick={() => setNewLoraSelection(opt)}
                             title={opt}
                           >
-                            {isLoraFavorited(opt) ? `★ ${opt}` : opt}
+                            {isLoraFavorited(opt) ? '★ ' : ''}
+                            {showR18InStudio && isStudioModelNsfw(opt) ? '[R18] ' : ''}
+                            {opt}
                           </button>
                         ))}
                       </div>
@@ -3645,7 +4288,9 @@ export const StudioView: React.FC<Props> = ({
                         ) : (
                           filteredAddLoraOptions.map((opt) => (
                             <option key={opt} value={opt}>
-                              {isLoraFavorited(opt) ? `★ ${opt}` : opt}
+                              {isLoraFavorited(opt) ? '★ ' : ''}
+                              {showR18InStudio && isStudioModelNsfw(opt) ? '[R18] ' : ''}
+                              {opt}
                             </option>
                           ))
                         )}
@@ -4082,7 +4727,34 @@ export const StudioView: React.FC<Props> = ({
               </button>
 
               {showModelSwitcher && (
-                <div className={modelControls.length > 1 ? 'bento-pair' : undefined}>
+                <>
+                  {modelClipMismatch && (
+                    <div
+                      className="alert-banner"
+                      style={{
+                        borderColor: 'rgba(244, 63, 94, 0.45)',
+                        background: 'rgba(244, 63, 94, 0.1)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        flexWrap: 'wrap'
+                      }}
+                    >
+                      <span style={{ fontSize: 11.5, color: 'var(--accent-rose)', fontWeight: 600 }}>
+                        检测到跨体系错配：底模为 {modelClipMismatch.primaryFamily.toUpperCase()}，但 CLIP 为{' '}
+                        {modelClipMismatch.clipFamily.toUpperCase()}，直接出图可能触发矩阵维度报错
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={handleRestoreWorkflowModels}
+                      >
+                        <RotateCcw size={11} /> 一键恢复原配底模/CLIP
+                      </button>
+                    </div>
+                  )}
+                  <div className={modelControls.length > 1 ? 'bento-pair' : undefined}>
                   {modelControls.map((ctrl) => {
                     const isCheckpoint =
                       ctrl.modelBucket === 'checkpoints' ||
@@ -4124,6 +4796,7 @@ export const StudioView: React.FC<Props> = ({
                     for (const raw of rawOptions) {
                       const clean = String(raw || '').trim();
                       if (!clean) continue;
+                      if (!showR18InStudio && isStudioModelNsfw(clean)) continue;
                       const key = clean.replace(/\\/g, '/').toLowerCase();
                       if (seenOpts.has(key)) continue;
                       seenOpts.add(key);
@@ -4247,7 +4920,8 @@ export const StudioView: React.FC<Props> = ({
                       </div>
                     );
                   })}
-                </div>
+                  </div>
+                </>
               )}
             </>
           )}
@@ -4642,6 +5316,30 @@ export const StudioView: React.FC<Props> = ({
                 ? '请先下载左侧提示的底模或核心组件并点击“刷新模型”，或点“忽略锁定继续”解锁。'
                 : '请先安装左侧提示的缺失自定义节点并重启 ComfyUI 引擎，或点“忽略节点锁定继续”。'}
             </div>
+          ) : modelClipMismatch ? (
+            <div
+              style={{
+                fontSize: 11.5,
+                color: 'var(--accent-rose)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                flexWrap: 'wrap'
+              }}
+            >
+              <span>
+                底模 ({modelClipMismatch.primaryFamily.toUpperCase()}) 与 CLIP (
+                {modelClipMismatch.clipFamily.toUpperCase()}) 跨体系冲突
+              </span>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={handleRestoreWorkflowModels}
+              >
+                <RotateCcw size={11} /> 恢复原配底模
+              </button>
+            </div>
           ) : (bypassModelLock || bypassNodeLock || missingLoraDeps.length > 0) && (
             <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', textAlign: 'center' }}>
               {missingLoraDeps.length > 0
@@ -4706,19 +5404,48 @@ export const StudioView: React.FC<Props> = ({
 
           {queueError && <div className="alert-banner alert-danger">{queueError}</div>}
 
-          <div className="viewport-stage">
+          <div
+            className="viewport-stage"
+            onContextMenu={(e) => {
+              if (!selectedLocalPreviewPath) return;
+              const fname =
+                selectedLocalPreviewPath.split(/[\\/]/).pop() || selectedLocalPreviewPath;
+              openStudioMediaContextMenu(e, selectedLocalPreviewPath, fname, livePreviewIsVideo);
+            }}
+          >
             {livePreviewUrl ? (
               <>
-                {livePreviewIsVideo ? (
-                  <video src={livePreviewUrl} controls autoPlay loop muted />
-                ) : (
-                  <img
-                    src={livePreviewUrl}
-                    alt="preview"
-                    style={{ transform: `scale(${zoomScale})` }}
-                  />
-                )}
+                <PrivacyMedia
+                  src={livePreviewUrl}
+                  alt="preview"
+                  isVideo={livePreviewIsVideo}
+                  fit="contain"
+                  videoControls
+                  videoAutoPlay
+                  videoLoop
+                  videoMuted
+                  imgStyle={!livePreviewIsVideo ? { transform: `scale(${zoomScale})` } : undefined}
+                  masked={livePreviewMasked}
+                  mode={studioResolvedMaskMode}
+                  forceLocked={bossKeyActive}
+                  badgeText={isCurrentSessionR18 && !bossKeyActive ? 'R18 成片已保护' : '已开启防社死遮罩'}
+                />
                 <div className="viewport-hud">
+                  {onUpdatePrivacy && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${studioPrivacyMaskMode !== 'off' ? 'btn-primary' : ''}`}
+                      onClick={cycleStudioMaskMode}
+                      title="切换防社死遮罩（关闭 → 纯色幕布 → 像素马赛克）"
+                    >
+                      {studioPrivacyMaskMode === 'off' ? <Eye size={12} /> : <EyeOff size={12} />}
+                      {studioPrivacyMaskMode === 'off'
+                        ? '遮罩: 关'
+                        : studioPrivacyMaskMode === 'veil'
+                          ? '遮罩: 幕布'
+                          : '遮罩: 马赛克'}
+                    </button>
+                  )}
                   {!livePreviewIsVideo && (
                     <button
                       type="button"
@@ -4951,25 +5678,43 @@ export const StudioView: React.FC<Props> = ({
                 }
               />
               <div className="result-grid">
-                {outputs.map((img, i) => (
-                  <div
-                    key={`live-${img.filename}-${i}`}
-                    className={`result-thumb ${selectedOutputKey === img.url ? 'active' : ''}`}
-                    onClick={() => {
-                      const isVid = /\.(mp4|webm|mov)$/i.test(img.filename || '');
-                      setSelectedOutputKey(img.url);
-                      setLivePreviewIsVideo(isVid);
-                      setLivePreviewUrl(img.url);
-                      setSelectedLocalPreviewPath(img.fullPath || '');
-                    }}
-                    title={img.filename}
-                  >
-                    <img src={img.url} alt={img.filename} />
-                  </div>
-                ))}
+                {outputs.map((img, i) => {
+                  const thumbMasked = isMediaPathProtected(img.fullPath);
+                  const isVid = /\.(mp4|webm|mov)$/i.test(img.filename || '');
+                  return (
+                    <div
+                      key={`live-${img.filename}-${i}`}
+                      className={`result-thumb ${selectedOutputKey === img.url ? 'active' : ''}`}
+                      onClick={() => {
+                        setSelectedOutputKey(img.url);
+                        setLivePreviewIsVideo(isVid);
+                        setLivePreviewUrl(img.url);
+                        setSelectedLocalPreviewPath(img.fullPath || '');
+                      }}
+                      onContextMenu={(e) => {
+                        if (!img.fullPath) return;
+                        openStudioMediaContextMenu(e, img.fullPath, img.filename, isVid);
+                      }}
+                      title={img.filename}
+                    >
+                      <PrivacyMedia
+                        src={img.url}
+                        alt={img.filename}
+                        isVideo={isVid}
+                        fit="cover"
+                        masked={thumbMasked}
+                        mode={studioResolvedMaskMode}
+                        forceLocked={bossKeyActive}
+                        allowPeek={false}
+                        compact
+                      />
+                    </div>
+                  );
+                })}
 
                 {recentGallery.map((item) => {
                   const url = toMediaUrl(item.fullPath);
+                  const thumbMasked = isMediaPathProtected(item.fullPath);
                   return (
                     <div
                       key={item.fullPath}
@@ -4980,13 +5725,28 @@ export const StudioView: React.FC<Props> = ({
                         setLivePreviewUrl(url);
                         setSelectedLocalPreviewPath(item.fullPath);
                       }}
+                      onContextMenu={(e) =>
+                        openStudioMediaContextMenu(
+                          e,
+                          item.fullPath,
+                          item.filename,
+                          Boolean(item.isVideo)
+                        )
+                      }
                       title={item.filename}
                     >
-                      {item.isVideo ? (
-                        <video src={url} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <img src={url} alt={item.filename} loading="lazy" />
-                      )}
+                      <PrivacyMedia
+                        src={url}
+                        alt={item.filename}
+                        isVideo={Boolean(item.isVideo)}
+                        fit="cover"
+                        mediaLoading="lazy"
+                        masked={thumbMasked}
+                        mode={studioResolvedMaskMode}
+                        forceLocked={bossKeyActive}
+                        allowPeek={false}
+                        compact
+                      />
                     </div>
                   );
                 })}
@@ -5135,16 +5895,86 @@ export const StudioView: React.FC<Props> = ({
             </button>
           </div>
           <div className="lightbox-stage" onClick={(e) => e.stopPropagation()}>
-            {livePreviewIsVideo ? (
-              <video src={livePreviewUrl} controls autoPlay loop />
-            ) : (
-              <img
-                src={livePreviewUrl}
-                alt="lightbox-preview"
-                style={{ transform: `scale(${lightboxZoom})` }}
-              />
-            )}
+            <PrivacyMedia
+              src={livePreviewUrl}
+              alt="lightbox-preview"
+              isVideo={livePreviewIsVideo}
+              fit="contain"
+              videoControls
+              videoAutoPlay
+              videoLoop
+              imgStyle={!livePreviewIsVideo ? { transform: `scale(${lightboxZoom})` } : undefined}
+              masked={livePreviewMasked}
+              mode={studioResolvedMaskMode}
+              forceLocked={bossKeyActive}
+              badgeText="全屏防社死遮罩中"
+            />
           </div>
+        </div>
+      )}
+
+      {studioCtxMenu && (
+        <div
+          className="gallery-context-menu"
+          style={{ left: studioCtxMenu.x, top: studioCtxMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <button
+            type="button"
+            className="gallery-context-item danger"
+            onClick={() => {
+              const target = studioCtxMenu;
+              setStudioCtxMenu(null);
+              void handleDeleteStudioMedia(target.fullPath, target.filename);
+            }}
+          >
+            <Trash2 size={13} /> 移入回收站删除
+          </button>
+          {onUpdatePrivacy && (
+            <button
+              type="button"
+              className="gallery-context-item"
+              onClick={() => {
+                const target = studioCtxMenu;
+                setStudioCtxMenu(null);
+                handleToggleStudioMediaPrivate(target.fullPath, target.filename);
+              }}
+            >
+              {isPathInNsfwGallery(studioCtxMenu.fullPath, privacy) ? (
+                <>
+                  <Unlock size={13} /> 取消私密隐藏
+                </>
+              ) : (
+                <>
+                  <Lock size={13} /> 标记为私密隐藏
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            className="gallery-context-item"
+            onClick={() => {
+              const target = studioCtxMenu;
+              setStudioCtxMenu(null);
+              void window.workbench.revealGalleryFile(target.fullPath);
+            }}
+          >
+            <FolderOpen size={13} /> 打开所在目录
+          </button>
+          <button
+            type="button"
+            className="gallery-context-item"
+            onClick={() => {
+              const target = studioCtxMenu;
+              setStudioCtxMenu(null);
+              void navigator.clipboard.writeText(target.fullPath);
+              onNotify('已复制文件路径');
+            }}
+          >
+            <Copy size={13} /> 复制文件路径
+          </button>
         </div>
       )}
     </div>

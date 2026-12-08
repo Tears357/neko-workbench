@@ -4,7 +4,8 @@ export type BuiltinThemeBg =
   | 'pastel-lavender'
   | 'pastel-cloud'
   | 'nebula-dark'
-  | 'aurora-dark';
+  | 'aurora-dark'
+  | 'charcoal-dark';
 export type ThemeTone = 'light' | 'dark';
 export type WorkflowCategory = 'txt2img' | 'img2img' | 'edit' | 'replace' | 'video' | 'moss';
 
@@ -89,6 +90,17 @@ export interface BaseModelRule {
   enabled?: boolean;
 }
 
+export type PrivacyMaskMode = 'off' | 'veil' | 'mosaic';
+
+export interface PrivacyConfig {
+  nsfwVaultEnabled: boolean;
+  maskMode: PrivacyMaskMode;
+  autoMaskR18Outputs: boolean;
+  nsfwModelIds: string[];
+  excludedNsfwModelIds?: string[];
+  nsfwGalleryPaths: string[];
+}
+
 export interface ComfyConfig {
   installDir: string;
   comfyUiDir: string;
@@ -105,7 +117,10 @@ export interface ComfyConfig {
   showMascot: boolean;
   favoriteLoras?: string[];
   recipeHallRepo?: string;
+  recipeHallApiUrl?: string;
+  recipeHallToken?: string;
   baseModelRules?: BaseModelRule[];
+  privacy?: PrivacyConfig;
   visionApi?: {
     enabled: boolean;
     baseUrl: string;
@@ -137,6 +152,17 @@ export interface McpServerInfo {
   error?: string;
 }
 
+export interface McpK2EditorialInput {
+  charId?: string;
+  customCharacter?: string;
+  motifId?: string;
+  aspect?: string;
+  costume?: string;
+  item?: string;
+  noText?: boolean;
+  builtPrompt?: string;
+}
+
 export interface McpUiCommand {
   tab?: 'create' | 'video' | 'interrogate' | 'gallery' | 'models';
   presetId?: string;
@@ -145,6 +171,7 @@ export interface McpUiCommand {
   negativePrompt?: string;
   promptMode?: 'replace' | 'append' | 'style';
   recipe?: LoraRecipe;
+  k2Editorial?: McpK2EditorialInput;
   notice?: string;
 }
 
@@ -248,6 +275,9 @@ export interface OnlineRecipeHallEntry extends LoraRecipe {
   sourceUrl?: string;
   publishedAt?: string;
   workflowHint?: string;
+  likes?: number;
+  downloads?: number;
+  nsfw?: boolean;
 }
 
 export interface OnlineRecipeHallResult {
@@ -259,6 +289,44 @@ export interface OnlineRecipeHallResult {
   fromCache?: boolean;
   notPublishedYet?: boolean;
   message?: string;
+  sourceMode?: 'api' | 'github';
+  mirrorUsed?: string;
+}
+
+export interface RecipeHallSubmissionPayload {
+  name: string;
+  targetFamily: 'krea2' | 'moss';
+  baseModel?: string;
+  description: string;
+  items: LoraRecipeItem[];
+  samplePrompt?: string;
+  group?: string;
+  author: string;
+  tags?: string[];
+  workflowHint?: string;
+  nsfw?: boolean;
+  previewImagePath?: string;
+  previewUrl?: string;
+}
+
+export interface RecipeHallSubmitResult {
+  ok: boolean;
+  mode: 'api' | 'github-issue-api' | 'github-issue-browser';
+  issueUrl?: string;
+  entryId?: string;
+  message: string;
+}
+
+export interface PendingHallSubmission {
+  id: string;
+  issueNumber?: number;
+  title: string;
+  issueUrl?: string;
+  submittedBy: string;
+  createdAt: string;
+  sourceMode: 'github' | 'api';
+  entry: OnlineRecipeHallEntry | null;
+  parseError?: string;
 }
 
 export interface RecipeImportResult {
@@ -549,6 +617,7 @@ export interface ModelFileItem {
   description?: string;
   tags?: string[];
   subfolder?: string;
+  autoDetectedNsfw?: boolean;
 }
 
 export interface HubModelFileOption {

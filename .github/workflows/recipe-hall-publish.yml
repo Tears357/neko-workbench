@@ -1,0 +1,63 @@
+name: Recipe Hall Auto Publish
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  publish-recipe:
+    if: github.event.label.name == 'approved'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Merge approved recipe issue into recipes/index.json
+        id: merge
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: node scripts/merge-recipe-issue.mjs
+
+      - name: Commit and push updated recipe hall index
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add recipes/index.json recipes/previews/
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "recipes: publish #${{ github.event.issue.number }} (${{ steps.merge.outputs.recipe_id }})"
+            git push
+            curl -fsSL "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/recipes/index.json" || true
+          fi
+
+      - name: Comment and close issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const recipeId = "${{ steps.merge.outputs.recipe_id }}";
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `已自动审核入库至 \`recipes/index.json\`（ID: \`${recipeId}\`），猫猫工作台刷新「社区方案大厅」即可拉取！感谢分享。`
+            });
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              state: 'closed'
+            });

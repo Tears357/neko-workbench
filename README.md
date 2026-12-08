@@ -30,7 +30,8 @@
    - 自动展开 ComfyUI `definitions.subgraphs` 并重写外层控件覆盖与连线映射；兼容主流 **Anima / FLUX / Qwen-Image / Z-Image / SDXL / Illustrious / Pony / SD3.5 / Wan / LTX / GGUF** 等多种底模及加载器，导入或保存工作流时自动按默认底模生成对应分区（如 `Anima 文生图` / `SDXL 文生图`）。
    - **核心模型组件自由切换**：在创作页默认展开 **「核心模型与组件切换（底模 · CLIP · VAE）」** 卡片，支持对任意导入或内置工作流的 UNet 底模、融合大模型、文本编码器（含 `DualCLIPLoader` 双编码器）与 VAE 解码器直接下拉切换，并原生支持 `EmptyLatentImage` 比例/像素编辑。
    - 编译时自动将 `Lora Loader (LoraManager)`、`TriggerWord Toggle (LoraManager)`、`Power Lora Loader (rgthree)` 及上游常见的 `XB_ROCmVAEDecode` / `XB_ImageParamsMaster` / `XB_SageAttentionAccelerator` / `XB_UNetBlockSwap` 自动降级为原生 ComfyUI 节点链与 `VAEDecodeTiled`，支持在「+ 添加 LoRA」内实时多关键词搜索、侧栏切换/增删、**拖拽或箭头调整 LoRA 串联先后顺序**以及**一键收藏与视觉置顶（不篡改真实串联顺序）**。
-   - **配方与方案库升级**：支持新建/重命名/删除自定义分组、一键按 `【标签】` 自动归类、自由拖拽排序与图钉置顶、绑定方案展示图（保存配方时支持直接附带当前预览图）、导入/导出可分享 `.recipe.json` 配方包，并内置 **社区方案大厅** 页签直接拉取 GitHub 公开配方与一键收藏。
+   - **配方与方案库升级**：支持新建/重命名/删除自定义分组、一键按 `【标签】` 自动归类、自由拖拽排序与图钉置顶、绑定方案展示图（保存配方时支持直接附带当前预览图）、导入/导出可分享 `.recipe.json` 配方包；**社区方案大厅**支持 GitHub 零服务器源（多镜像自动回退 + CDN 自动刷新 + 仓库展示图归档）与自定义社区 API（内置 Cloudflare Workers + D1 + R2 模板）双源切换，提供脱敏投稿、本地审核台及管理员鉴权删除/更换大厅展示图。
+   - **隐私防护与零显存防遮蔽模式**：支持在「设置 → 隐私防护」开启本地成人/18+ 模型与 LoRA 独立私密板块（逻辑归类，不移动磁盘文件夹）、生成预览自动遮罩与单图临时预览（零显存纯色幕布与 CPU Canvas 像素马赛克）、创作区/画廊右键移入回收站删图以及全局 `Ctrl+Shift+H` 一键隐私模式。
    - 自动对齐 ComfyUI V3 `["COMBO", { options }]` / `ResolutionSelector` 选项（如 `3:4 (Portrait)` → `3:4 (Portrait Standard)`）、自动展开 `%date:yyyy-MM-dd%` 等输出路径占位符、补齐引擎节点缺失必填标量默认值。
    - 载入工作流与调整参数时实时比对本地模型库（支持 NFC/分隔符归一同名匹配、子目录与无扩展名推荐、工作流缺失 LoRA 自动跳过与「一键关闭缺失 LoRA」及真正生效的「忽略锁定继续」）与 `/object_info` 节点；在「模型」页提供 **自定义底模自动分类规则** 与跨盘同名文件分布检查。
 
@@ -48,8 +49,8 @@
 
 ## 快速使用
 
-- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.1.0.exe` 安装运行（支持覆盖升级并保留用户配置，后续新版可在工作台「设置」内一键检测更新）。
-- **绿色便携版**：解压 `猫猫工作台-1.1.0-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.2.5.exe` 安装运行（支持覆盖升级自动保留 `preset-pack` 与用户配置，后续新版可在工作台「设置」内一键检测更新）。
+- **绿色便携版**：解压 `猫猫工作台-1.2.5-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
 - **历期公开工作流**：仓库内置 [`workflows/`](workflows/README.md) 目录，收录第 1–13 期共 30 套已脱敏低显存工作流（MOSS / Krea2 / MiniMax-H3 / 原生 SeedVR2 4K / Depth 控姿），拖入工作台即可直接解析参数运行。
 - **社区方案大厅索引**：仓库内置 [`recipes/`](recipes/README.md) 目录与 `recipes/index.json`，工作台「方案 -> 社区方案大厅」可直接拉取展示图卡与配方参数。
 - **多盘模型识别**：支持自动解析 ComfyUI `extra_model_paths.yaml`（含 `ComfyUI_Share/models/...` 外置共享目录）与设置页自定义追加多盘模型路径。

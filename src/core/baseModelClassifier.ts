@@ -132,6 +132,36 @@ export function mapBaseModelToFamily(baseModel: string): string {
     .replace(/^-+|-+$/g, '') || 'generic';
 }
 
+export function inferModelFamilyKey(filenameOrLabel: string): string {
+  const clean = String(filenameOrLabel || '').trim();
+  if (!clean) return 'unknown';
+  const low = clean.toLowerCase();
+  if (/krea[-_\s]?2|krea2|\bkrea\b|kroma/i.test(low)) return 'krea2';
+  if (/\bmoss\b|moss[-_]?image|moss25d/i.test(low)) return 'moss';
+  if (/\banima\b|anima[-_\s]?(?:base|2\.?9|v\d|turbo|preview)/i.test(low)) return 'anima';
+  if (/\bflux\b|flux\.?1|flux\.?2|flux2|klein|schnell|kontext/i.test(low)) return 'flux';
+  if (/qwen[-_\s]?image|qwen2\.?1|qwen21|qwen[-_\s]?vl/i.test(low)) return 'qwen';
+  if (/z[-_\s]?image|zimage/i.test(low)) return 'zimage';
+  if (/illustrious|ilxl|\bil[-_]|noobai|\bnoob[-_\s]?xl|\bvpred|\bpony\b|ponydiffusion|pdxl|sdxl|sd[-_]?xl|_xl\b|xl_/i.test(low)) {
+    return 'sdxl';
+  }
+  if (/sd3\.?5|sd3_|stable[-_\s]?diffusion[-_\s]?3/i.test(low)) return 'sd35';
+  if (/sd1\.?5|sd15|v1[-_.]5/i.test(low)) return 'sd15';
+  if (/\bwan2|\bwan[-_.]?2|wan21|wan22|wan[-_]?video/i.test(low)) return 'wan';
+  if (/\bltx\b|ltxv|ltx[-_]?video|ltx[-_]?2/i.test(low)) return 'ltx';
+  if (/hunyuan|hyvideo/i.test(low)) return 'hunyuan';
+  if (/seedvr2/i.test(low)) return 'seedvr2';
+  if (/minimax[-_\s]?h3|\bh3[-_]/i.test(low)) return 'h3';
+  return 'unknown';
+}
+
+export function areModelFamiliesCompatible(a: string, b: string): boolean {
+  const ka = inferModelFamilyKey(a);
+  const kb = inferModelFamilyKey(b);
+  if (ka === 'unknown' || kb === 'unknown') return true;
+  return ka === kb;
+}
+
 export function getTaskCategoryShortLabel(category: WorkflowCategory): string {
   switch (category) {
     case 'img2img':

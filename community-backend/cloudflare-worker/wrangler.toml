@@ -1,0 +1,16 @@
+name = "neko-recipe-hall-api"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+# Bind a Cloudflare D1 database for recipe metadata
+# Run: npx wrangler d1 create neko_recipe_hall
+[[d1_databases]]
+binding = "DB"
+database_name = "neko_recipe_hall"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Bind a Cloudflare R2 bucket for preview images
+# Run: npx wrangler r2 bucket create neko-recipe-previews
+[[r2_buckets]]
+binding = "PREVIEWS"
+bucket_name = "neko-recipe-previews"

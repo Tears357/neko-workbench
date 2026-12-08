@@ -52,7 +52,7 @@ export function getCurrentAppVersion(): string {
       // ignore parse failures
     }
   }
-  return '1.1.0';
+  return '1.1.1';
 }
 
 function parseSemverTuple(ver: string): [number, number, number] {
@@ -190,7 +190,7 @@ async function checkAppUpdateViaWeb(
   const webRes = await modelHubService.hubFetch(latestPageUrl, {
     headers: {
       Accept: 'text/html,application/xhtml+xml',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NekoWorkbench/1.0.1'
+      'User-Agent': `Mozilla/5.0 (Windows NT 10.0; Win64; x64) NekoWorkbench/${getCurrentAppVersion()}`
     },
     timeoutMs: 12000
   });
@@ -245,7 +245,7 @@ async function checkAppUpdateViaWeb(
     const assetsRes = await modelHubService.hubFetch(assetsUrl, {
       headers: {
         Accept: 'text/html',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NekoWorkbench/1.1.0'
+        'User-Agent': `Mozilla/5.0 (Windows NT 10.0; Win64; x64) NekoWorkbench/${getCurrentAppVersion()}`
       },
       timeoutMs: 12000
     });
@@ -354,6 +354,78 @@ export async function checkAppUpdate(
   }
 }
 
+const OLD_SETUP_RE = /^猫猫工作台-Setup-[\d.]+\.exe$/i;
+
+function backupUserDataBeforeUpdate(): void {
+  try {
+    const userDataDir = app.getPath('userData');
+    if (!fs.existsSync(userDataDir)) return;
+    const backupRoot = path.join(userDataDir, 'update-backup');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const snapDir = path.join(backupRoot, stamp);
+    fs.mkdirSync(snapDir, { recursive: true });
+
+    for (const file of [
+      'workbench-config.json',
+      'user-presets.json',
+      'custom-recipes.json',
+      'recipe-groups.json',
+      'preset-covers.json',
+      'user-prompt-library.json',
+      'recent-imported.json'
+    ]) {
+      const src = path.join(userDataDir, file);
+      if (fs.existsSync(src)) {
+        fs.copyFileSync(src, path.join(snapDir, file));
+      }
+    }
+    for (const dirName of ['user-workflows', 'recipe-previews']) {
+      const srcDir = path.join(userDataDir, dirName);
+      if (fs.existsSync(srcDir)) {
+        fs.cpSync(srcDir, path.join(snapDir, dirName), { recursive: true });
+      }
+    }
+
+    const execPresetPack = path.join(path.dirname(process.execPath), 'preset-pack');
+    if (fs.existsSync(path.join(execPresetPack, 'manifest.json'))) {
+      fs.cpSync(execPresetPack, path.join(snapDir, 'preset-pack'), { recursive: true });
+      fs.cpSync(execPresetPack, path.join(userDataDir, 'preset-pack-backup'), { recursive: true });
+    }
+
+    const existingSnaps = fs
+      .readdirSync(backupRoot, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort()
+      .reverse();
+    for (const stale of existingSnaps.slice(3)) {
+      fs.rmSync(path.join(backupRoot, stale), { recursive: true, force: true });
+    }
+  } catch {
+    // non-fatal backup failure
+  }
+}
+
+function cleanupOldSetupInstallers(downloadsDir: string, keepFilename: string): void {
+  try {
+    if (!fs.existsSync(downloadsDir)) return;
+    const keepLower = keepFilename.toLowerCase();
+    for (const ent of fs.readdirSync(downloadsDir, { withFileTypes: true })) {
+      if (!ent.isFile()) continue;
+      if (ent.name.toLowerCase() === keepLower) continue;
+      if (OLD_SETUP_RE.test(ent.name)) {
+        try {
+          fs.unlinkSync(path.join(downloadsDir, ent.name));
+        } catch {
+          // ignore locked installer
+        }
+      }
+    }
+  } catch {
+    // non-fatal cleanup failure
+  }
+}
+
 /**
  * Download a GitHub release asset to the user's Downloads folder and launch setup/explorer.
  */
@@ -438,12 +510,14 @@ export async function downloadAndLaunchAppUpdate(
       fs.rmSync(destPath, { force: true });
     }
     fs.renameSync(partPath, destPath);
+    backupUserDataBeforeUpdate();
+    cleanupOldSetupInstallers(downloadsDir, safeName);
 
     if (safeName.toLowerCase().endsWith('.exe')) {
       onProgress?.({
         stage: 'launching',
         percent: 98,
-        message: `下载完成，正在启动安装程序 ${safeName}...`,
+        message: `下载完成，正在备份用户工作流并启动安装程序 ${safeName}...`,
         filePath: destPath
       });
       const openErr = await shell.openPath(destPath);
@@ -465,14 +539,14 @@ export async function downloadAndLaunchAppUpdate(
       onProgress?.({
         stage: 'done',
         percent: 100,
-        message: `已启动新版安装程序 ${safeName}`,
+        message: `已启动新版安装程序 ${safeName}，工作台即将自动退出以完成覆盖安装`,
         filePath: destPath
       });
       return {
         ok: true,
         filePath: destPath,
         launched: true,
-        message: '已下载并启动新版安装程序，请按提示完成覆盖安装（用户配置将保留）'
+        message: '已备份你的工作流与配置、清理旧安装包并启动新版安装器，工作台将自动关闭以完成覆盖升级'
       };
     }
 

@@ -1,7 +1,113 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-07",
+  "updatedAt": "2026-12-08",
   "entries": [
+    {
+      "id": "community-mxegsvrm",
+      "name": "日式半厚涂柔和",
+      "targetFamily": "krea2",
+      "group": "二次元半厚涂",
+      "author": "星愿",
+      "baseModel": "Krea2/krea2_turbo_fp8_scaled.safetensors",
+      "description": "光影柔和通透，适用于大部分场景",
+      "tags": [
+        "Krea2",
+        "半厚涂"
+      ],
+      "items": [
+        {
+          "index": 1,
+          "lora": "krea2/Krea2Rella_c1-st8000.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 2,
+          "lora": "krea2/KREA_MIDJ_1.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 3,
+          "lora": "krea2/kieed_v1_epoch20.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 4,
+          "lora": "krea2/z3zz4-k2-4_c1-st5000.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 5,
+          "lora": "krea2/krea2_wlop_v1_000006000.safetensors",
+          "strength": 0.25
+        },
+        {
+          "index": 6,
+          "lora": "krea2/light_c1-st7000.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 7,
+          "lora": "krea2/krea2_auroraNostalgia_AURORAL-1.1_rank64.safetensors",
+          "strength": 0.7
+        }
+      ],
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/3",
+      "publishedAt": "2026-12-08"
+    },
+    {
+      "id": "community-mxej024g",
+      "name": "白垩光通用档",
+      "targetFamily": "krea2",
+      "group": "社区投稿",
+      "author": "星愿",
+      "baseModel": "Krea2/krea2_turbo_fp8_scaled.safetensors",
+      "description": "高调白场 + 半透明玻璃/仪器结构 + 钴蓝透射光（全身/半身/大场景通用），仅限于白垩光打场景制作，其他日常图效果可能会差一点，需要微调lora，或者推荐使用其他lora配比。",
+      "items": [
+        {
+          "index": 1,
+          "lora": "krea2/si_(wooupp)_000001000.safetensors",
+          "strength": 0.6
+        },
+        {
+          "index": 2,
+          "lora": "krea2/Krea2Rella_c1-st8000.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 3,
+          "lora": "krea2/KREA_MIDJ_1.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 4,
+          "lora": "krea2/kieed_v1_epoch20.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 5,
+          "lora": "krea2/z3zz4-k2-4_c1-st5000.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 6,
+          "lora": "krea2/krea2_wlop_v1_000006000.safetensors",
+          "strength": 0.25
+        },
+        {
+          "index": 7,
+          "lora": "krea2/light_c1-st7000.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 8,
+          "lora": "krea2/krea2_auroraNostalgia_AURORAL-1.1_rank64.safetensors",
+          "strength": 0.7
+        }
+      ],
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/4",
+      "publishedAt": "2026-12-08",
+      "previewUrl": "recipes/previews/community-mxej024g.jpg"
+    },
     {
       "id": "public-krea2-official-style-ref",
       "name": "Krea2 官方风格参考基础组合",
@@ -10,7 +116,11 @@
       "author": "neko-workbench",
       "baseModel": "krea2_fp8_scaled.safetensors",
       "description": "基于 Comfy-Org 官方开源 Krea-2 风格参考 LoRA 的纯净示例配方，适合作为新建与分享自定义配方的格式示范。",
-      "tags": ["Krea2", "官方开源", "风格参考"],
+      "tags": [
+        "Krea2",
+        "官方开源",
+        "风格参考"
+      ],
       "items": [
         {
           "index": 1,
@@ -18,7 +128,8 @@
           "strength": 0.65
         }
       ],
-      "samplePrompt": "1girl, soft natural window lighting, delicate illustration, clean composition, high detail"
+      "samplePrompt": "1girl, soft natural window lighting, delicate illustration, clean composition, high detail",
+      "previewUrl": "recipes/previews/public-krea2-official-style-ref-ktin7.jpg"
     },
     {
       "id": "public-moss-8step-clean",
@@ -28,12 +139,16 @@
       "author": "neko-workbench",
       "baseModel": "moss_image_fp8_scaled.safetensors",
       "description": "使用 Comfy-Org/MOSS-Image 官方 8-step Distill LoRA 的低显存标准示例配方，兼顾出图速度与细节保留。",
-      "tags": ["MOSS", "8步加速", "低显存"],
+      "tags": [
+        "MOSS",
+        "8步加速",
+        "低显存"
+      ],
       "items": [
         {
           "index": 1,
           "lora": "moss_8step_distill.safetensors",
-          "strength": 1.0
+          "strength": 1
         }
       ],
       "samplePrompt": "cinematic portrait, soft rim light, crisp fabric texture, balanced contrast"

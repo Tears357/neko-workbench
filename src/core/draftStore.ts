@@ -51,7 +51,7 @@ const SESSION_KEY = 'neko_session_draft_v1';
 const INTERROGATE_KEY = 'neko_interrogate_draft_v1';
 const MAX_WORKFLOW_DRAFTS = 30;
 const MAX_PROMPT_HISTORY = 20;
-const MAX_RECENT_IMPORTED = 6;
+const MAX_RECENT_IMPORTED = 12;
 
 export function getWorkflowDraftKey(
   preset: Pick<WorkflowPreset, 'id' | 'source' | 'filePath'>
@@ -145,6 +145,19 @@ export function pushPromptHistory(prompt: string): string[] {
   const next = [clean, ...current.filter((p) => p !== clean)].slice(0, MAX_PROMPT_HISTORY);
   patchSessionDraft({ promptHistory: next });
   return next;
+}
+
+export function removePromptHistory(prompt: string): string[] {
+  const clean = String(prompt || '').trim();
+  const current = loadSessionDraft().promptHistory || [];
+  const next = current.filter((p) => p !== clean && p.trim() !== clean);
+  patchSessionDraft({ promptHistory: next });
+  return next;
+}
+
+export function clearPromptHistory(): string[] {
+  patchSessionDraft({ promptHistory: [] });
+  return [];
 }
 
 export function pushRecentImported(

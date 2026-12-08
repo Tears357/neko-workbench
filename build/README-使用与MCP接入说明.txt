@@ -1,4 +1,4 @@
-猫猫工作台 v1.1.0 使用与 Agent MCP 接入说明
+猫猫工作台 v1.2.5 使用与 Agent MCP 接入说明
 
 GitHub 开源仓库：https://github.com/Tears357/neko-workbench
 
@@ -6,7 +6,8 @@ GitHub 开源仓库：https://github.com/Tears357/neko-workbench
 - 首次启动会自动扫描本机 Comfy Desktop、官方 ComfyUI 桌面版以及常见盘符中的便携版 / 整合包目录；支持自动解析 extra_model_paths.yaml（含多盘共享目录）；如需手动指定，请在「设置」中填写 ComfyUI 主目录与额外模型目录。
 - 内置 4 套开箱即用初始工作流：K2 白垩光标准档（猫猫工作台优化版）、K2 平面设计档（猫猫工作台优化版）、Krea2 原生SeedVR2真4K、原生SeedVR2 本地真4K超分（全链路纯原生节点 + 分块解码，支持自由切换底模 / CLIP / VAE）。
 - 支持直接将 ComfyUI 工作流 .json 拖入窗口自动反射参数模块，支持核心底模 / Checkpoint / CLIP / VAE 与空潜空间尺寸直接切换，内置 LoRA 面板切换/增删、拖拽或箭头调整 LoRA 串联先后顺序、LoRA 收藏与视觉置顶、`LoraManager` / `rgthree` / `XB_*` 节点编译自动兼容降级、`ResolutionSelector` V3 选项自动对齐，并支持 `%date:...%` 输出路径占位符自动展开；常用配置可点击「存为预设」长期保存在本地。
-- 配方与社区方案大厅：在「方案」页支持新建/重命名/删除自定义分组、一键按【标签】归类、自由拖拽前置与图钉置顶、绑定方案展示图（可在保存配方时直接勾选附带当前预览图）、导入/导出可分享 `.recipe.json` 配方包，并内置「社区方案大厅」页签支持从 GitHub 仓库拉取精选方案一键试用或收藏到本地分组。
+- 配方与双源社区方案大厅：在「方案」页支持新建/重命名/删除自定义分组、一键按【标签】归类、自由拖拽前置与图钉置顶、绑定方案展示图、导入/导出可分享 `.recipe.json` 配方包；「社区方案大厅」支持 GitHub 零服务器源（多镜像自动回退 + Issue 审核自动合并入库）与自定义社区 API 双源切换、按点赞/已齐/时间排序、工作台内脱敏一键投稿，以及「本地审核台」（支持工作台内拉取待审投稿、一键本地试跑、通过入库或拒绝关闭）。
+- R18 私密模型板块与防社死遮罩（红C站模式）：可在「设置 → 隐私防护」开启本地 R18 模型与 LoRA 私密板块（纯逻辑隔离，不改动磁盘文件夹，自动识别 nsfw/r18 目录）；支持零显存纯色幕布与 CPU Canvas 像素马赛克两种防社死遮罩、R18 成片自动标记隐藏、创作区与画廊均支持右键菜单移入回收站删除/私密标记，以及顶栏「隐私模式」（快捷键 `Ctrl+Shift+H`）一键全身隐身。
 - 预览视口悬停操作条：生图结果与画廊卡片支持悬停调出操作条，可自定义倍率（1.0x~4.0x）一键触发原生 SeedVR2 图片/视频超分（需 ComfyUI ≥ 0.42.3）、全屏灯箱查看或一键导入该图工作流参数；可在「设置」导入自定义超分工作流。
 - 导入工作流时会自动比对本地模型库（支持子目录与无扩展名模糊匹配推荐）与自定义节点，缺少必需模型或自定义节点时会锁定出图按钮并给出检索下载或插件一键安装引导；点击「刷新模型」同步刷新本地目录与引擎节点缓存。
 - 支持直接拖拽 PNG / JPG / WebP 图片到「反推」页面或参考图卡片，自动提取 PNG 原图元数据或调用本机反推节点（QwenVL / PixAITaggerPlus / WD14）。
@@ -47,4 +48,4 @@ GitHub 开源仓库：https://github.com/Tears357/neko-workbench
 8. Agent / MCP 接管接入说明
 - 工作台启动后默认在本地回环地址开启 MCP HTTP 服务：http://127.0.0.1:18188/mcp（可在「设置 -> Agent / MCP 接管服务」修改端口或关闭）。
 - 支持 HTTP 直连与零依赖 Stdio 桥接（内置 mcp-stdio.cjs）。在工作台「设置」页可一键接入 DeepSeek Harness (DSH)、Claude Code、Cursor、Claude Desktop，也可点击「复制 HTTP MCP 配置」「复制 Stdio MCP 配置」或「复制 DSH YAML 配置」。
-- 内置 13 个工具：workbench_status, comfy_control, list_presets, inspect_workflow, generate_image, get_generation_status, interrogate_image, search_prompt_forge, list_models, list_gallery, ui_push_state, list_loras_and_recipes, save_lora_recipe。
+- 内置 15 个工具：workbench_status, comfy_control, list_presets, inspect_workflow, generate_image, get_generation_status, interrogate_image, search_prompt_forge, list_models, list_gallery, ui_push_state, list_loras_and_recipes, save_lora_recipe, k2_search_editorial, k2_build_prompt。

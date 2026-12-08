@@ -401,17 +401,19 @@ export async function buildK2Prompt(
   }
 
   const pyExe = config.pythonPath && fs.existsSync(config.pythonPath) ? config.pythonPath : 'python';
-  const customNodesDir = path.dirname(k2Dir);
+  const k2ParentDir = path.dirname(k2Dir);
+  const k2PkgName = path.basename(k2Dir);
   const pyCode = [
     'import sys, types, json, importlib',
     'sys.path.insert(0, sys.argv[1])',
     'p = json.loads(sys.argv[2])',
+    'pkg = sys.argv[3]',
     'fp = types.ModuleType("folder_paths")',
     'fp.get_folder_paths = lambda k: [sys.argv[1]] if k == "custom_nodes" else []',
     'sys.modules["folder_paths"] = fp',
-    'K = importlib.import_module("Comfyui-K2-Editorial.k2ed_node")',
-    'A = importlib.import_module("Comfyui-K2-Editorial.assembler")',
-    'B = importlib.import_module("Comfyui-K2-Editorial.anima_bridge")',
+    'K = importlib.import_module(pkg + ".k2ed_node")',
+    'A = importlib.import_module(pkg + ".assembler")',
+    'B = importlib.import_module(pkg + ".anima_bridge")',
     'raw_char = (p.get("charId") or "").strip()',
     'is_no_char = (not raw_char) or (raw_char in ("__custom__", "none"))',
     'char_id = "__custom_oc__" if is_no_char else raw_char',
@@ -459,7 +461,7 @@ export async function buildK2Prompt(
   return new Promise((resolve) => {
     execFile(
       pyExe,
-      ['-c', pyCode, customNodesDir, JSON.stringify(params)],
+      ['-c', pyCode, k2ParentDir, JSON.stringify(params), k2PkgName],
       { windowsHide: true, timeout: 15000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) {

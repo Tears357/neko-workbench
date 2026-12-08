@@ -7,14 +7,18 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   Film,
   FolderOpen,
   Globe,
   HardDrive,
   Image as ImageIcon,
+  Lock,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -24,6 +28,7 @@ import {
 } from 'lucide-react';
 import { BUILTIN_BASE_MODEL_LABELS } from '../../core/baseModelClassifier';
 import { buildModelSearchLinks } from '../../core/modelLookup';
+import { isModelInNsfwVault, normalizePrivacyKey } from '../../core/privacyHelper';
 import type {
   BaseModelRule,
   CivitaiCatalogItem,
@@ -39,9 +44,11 @@ import type {
   ModelHubConfig,
   ModelHubSourceId,
   ModelScanResult,
+  PrivacyConfig,
   ProxyMode,
   WorkflowDepCheckItem
 } from '../../shared/types';
+import { PrivacyMedia } from './PrivacyMedia';
 import { SectionLabel, ToggleSwitch, toMediaUrl } from './ui';
 
 interface Props {
@@ -49,13 +56,15 @@ interface Props {
   scanResult: ModelScanResult | null;
   loading: boolean;
   depChecks: WorkflowDepCheckItem[];
+  bossKeyActive: boolean;
   onRefresh: () => void;
   onConfigSaved: (next: ComfyConfig) => void;
+  onUpdatePrivacy: (patch: Partial<PrivacyConfig>) => void;
   onApplyPromptToStudio: (patch: { positive?: string; mode?: 'replace' | 'append' | 'style' }) => void;
   onNotify: (msg: string) => void;
 }
 
-type HubViewTab = 'local' | 'catalog' | 'market' | 'proxy';
+type HubViewTab = 'local' | 'nsfw_vault' | 'catalog' | 'market' | 'proxy';
 
 function catalogItemToHubCard(item: CivitaiCatalogItem): HubModelCard {
   let category: ModelCategory = 'other';
@@ -156,13 +165,16 @@ export const ModelsView: React.FC<Props> = ({
   scanResult,
   loading,
   depChecks,
+  bossKeyActive,
   onRefresh,
   onConfigSaved,
+  onUpdatePrivacy,
   onApplyPromptToStudio,
   onNotify
 }) => {
   const [activeTab, setActiveTab] = useState<HubViewTab>('local');
   const [viewMode, setViewMode] = useState<'grid' | 'compact'>('grid');
+  const [vaultCoverMasked, setVaultCoverMasked] = useState(true);
 
   // Local library state
   const [category, setCategory] = useState<'all' | ModelCategory>('all');
@@ -191,7 +203,9 @@ export const ModelsView: React.FC<Props> = ({
   const [catQuery, setCatQuery] = useState('');
   const [catSort, setCatSort] = useState<'downloads' | 'likes' | 'newest' | 'cached_first'>('downloads');
   const [catPage, setCatPage] = useState(1);
-  const [catIncludeNsfw, setCatIncludeNsfw] = useState(false);
+  const [catIncludeNsfw, setCatIncludeNsfw] = useState(
+    () => Boolean(config?.modelHub?.allowCivitaiNsfw)
+  );
   const [catMaskNsfw, setCatMaskNsfw] = useState(true);
   const [catLoading, setCatLoading] = useState(false);
   const [catItems, setCatItems] = useState<CivitaiCatalogItem[]>([]);
@@ -213,7 +227,9 @@ export const ModelsView: React.FC<Props> = ({
   const [hubBase, setHubBase] = useState<string>('all');
   const [hubSort, setHubSort] = useState<'hot' | 'downloads' | 'newest'>('hot');
   const [hubPage, setHubPage] = useState(1);
-  const [hubIncludeNsfw, setHubIncludeNsfw] = useState(false);
+  const [hubIncludeNsfw, setHubIncludeNsfw] = useState(
+    () => Boolean(config?.modelHub?.allowCivitaiNsfw)
+  );
   const [hubLoading, setHubLoading] = useState(false);
   const [hubError, setHubError] = useState('');
   const [hubItems, setHubItems] = useState<HubModelCard[]>([]);
@@ -235,8 +251,19 @@ export const ModelsView: React.FC<Props> = ({
   useEffect(() => {
     if (config?.modelHub) {
       setHubDraft({ ...DEFAULT_HUB_CFG, ...config.modelHub });
+      const nsfwOn = Boolean(config.modelHub.allowCivitaiNsfw);
+      setCatIncludeNsfw(nsfwOn);
+      setHubIncludeNsfw(nsfwOn);
     }
   }, [config?.modelHub]);
+
+  const persistAllowCivitaiNsfw = async (next: boolean) => {
+    if (!config) return;
+    const nextHub = { ...hubDraft, allowCivitaiNsfw: next };
+    setHubDraft(nextHub);
+    const saved = await window.workbench.saveConfig({ ...config, modelHub: nextHub });
+    onConfigSaved(saved);
+  };
 
   useEffect(() => {
     void window.workbench.hubListDownloads().then(setDownloads).catch(() => {});
@@ -274,34 +301,110 @@ export const ModelsView: React.FC<Props> = ({
     onConfigSaved(saved);
   };
 
+  const privacyCfg = config?.privacy;
+  const nsfwVaultEnabled = Boolean(privacyCfg?.nsfwVaultEnabled);
+
+  useEffect(() => {
+    if (activeTab === 'nsfw_vault' && (!nsfwVaultEnabled || bossKeyActive)) {
+      setActiveTab('local');
+    }
+  }, [activeTab, nsfwVaultEnabled, bossKeyActive]);
+
+  const { regularLocalModels, nsfwVaultModels } = useMemo(() => {
+    const all = scanResult?.items || [];
+    const regular: ModelFileItem[] = [];
+    const nsfw: ModelFileItem[] = [];
+    for (const item of all) {
+      if (isModelInNsfwVault(item, privacyCfg)) {
+        nsfw.push(item);
+      } else {
+        regular.push(item);
+      }
+    }
+    return { regularLocalModels: regular, nsfwVaultModels: nsfw };
+  }, [scanResult, privacyCfg]);
+
+  const activeLocalPool = useMemo(() => {
+    return activeTab === 'nsfw_vault' ? nsfwVaultModels : regularLocalModels;
+  }, [activeTab, nsfwVaultModels, regularLocalModels]);
+
+  const localCategoryCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of activeLocalPool) {
+      map[item.category] = (map[item.category] || 0) + 1;
+    }
+    return map;
+  }, [activeLocalPool]);
+
+  const handleToggleItemNsfwVault = (item: ModelFileItem, moveIn: boolean) => {
+    const key = normalizePrivacyKey(item.fullPath || item.id);
+    const curIds = privacyCfg?.nsfwModelIds || [];
+    const curExcluded = privacyCfg?.excludedNsfwModelIds || [];
+    const matchKey = (x: string) => {
+      const nx = normalizePrivacyKey(x);
+      return (
+        nx === key ||
+        nx === normalizePrivacyKey(item.id) ||
+        nx === normalizePrivacyKey(item.relativePath)
+      );
+    };
+
+    if (moveIn) {
+      const nextIds = curIds.some(matchKey) ? curIds : [...curIds, item.fullPath || item.id];
+      const nextExcluded = curExcluded.filter((x) => !matchKey(x));
+      onUpdatePrivacy({
+        nsfwVaultEnabled: true,
+        nsfwModelIds: nextIds,
+        excludedNsfwModelIds: nextExcluded
+      });
+      onNotify(
+        nsfwVaultEnabled
+          ? `已移入 R18 私密板块: ${item.name}`
+          : `已启用 R18 私密板块并移入: ${item.name}`
+      );
+    } else {
+      const nextIds = curIds.filter((x) => !matchKey(x));
+      const needsExclude = Boolean(item.autoDetectedNsfw);
+      const nextExcluded =
+        needsExclude && !curExcluded.some(matchKey)
+          ? [...curExcluded, item.fullPath || item.id]
+          : curExcluded;
+      onUpdatePrivacy({
+        nsfwModelIds: nextIds,
+        excludedNsfwModelIds: nextExcluded
+      });
+      onNotify(`已移出 R18 私密板块: ${item.name}`);
+    }
+  };
+
   // Local filtering & counts
   const baseCounts = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of scanResult?.items || []) {
+    for (const item of activeLocalPool) {
       const bm = item.baseModel || '未分类';
       map[bm] = (map[bm] || 0) + 1;
     }
     return map;
-  }, [scanResult]);
+  }, [activeLocalPool]);
 
   const subfolders = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of scanResult?.items || []) {
+    for (const item of activeLocalPool) {
       if (category !== 'all' && item.category !== category) continue;
       if (item.subfolder) {
         map[item.subfolder] = (map[item.subfolder] || 0) + 1;
       }
     }
     return Object.entries(map).sort((a, b) => b[1] - a[1]);
-  }, [scanResult, category]);
+  }, [activeLocalPool, category]);
 
   const sameNameFileCount = useMemo(
-    () => (scanResult?.items || []).filter((i) => (i.sameNameCount || 1) > 1).length,
-    [scanResult]
+    () => activeLocalPool.filter((i) => (i.sameNameCount || 1) > 1).length,
+    [activeLocalPool]
   );
 
   const filteredLocal = useMemo(() => {
-    const items = scanResult?.items || [];
+    const items = activeLocalPool;
     const q = search.trim().toLowerCase();
     const list = items.filter((item) => {
       if (category !== 'all' && item.category !== category) return false;
@@ -322,10 +425,14 @@ export const ModelsView: React.FC<Props> = ({
     if (sortBy === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name));
     if (sortBy === 'mtime') sorted.sort((a, b) => b.mtimeMs - a.mtimeMs);
     return sorted;
-  }, [scanResult, category, baseFilter, subfolderFilter, localFilterPill, search, sortBy, favoritesSet]);
+  }, [activeLocalPool, category, baseFilter, subfolderFilter, localFilterPill, search, sortBy, favoritesSet]);
 
   useEffect(() => {
-    if (!selectedLocal && filteredLocal.length > 0) {
+    if (filteredLocal.length === 0) {
+      setSelectedLocal(null);
+      return;
+    }
+    if (!selectedLocal || !filteredLocal.some((x) => x.id === selectedLocal.id)) {
       setSelectedLocal(filteredLocal[0]);
     }
   }, [filteredLocal, selectedLocal]);
@@ -618,8 +725,17 @@ export const ModelsView: React.FC<Props> = ({
             className={`btn btn-sm ${activeTab === 'local' ? 'btn-primary' : ''}`}
             onClick={() => setActiveTab('local')}
           >
-            <Box size={13} /> 本地模型与 LoRA ({scanResult?.totalFiles || 0})
+            <Box size={13} /> 本地模型与 LoRA ({regularLocalModels.length})
           </button>
+          {nsfwVaultEnabled && !bossKeyActive && (
+            <button
+              className={`btn btn-sm ${activeTab === 'nsfw_vault' ? 'btn-danger' : ''}`}
+              onClick={() => setActiveTab('nsfw_vault')}
+              title="红C站风 R18 私密模型与 LoRA 板块（仅逻辑隔离，不改动磁盘文件夹）"
+            >
+              <Lock size={13} /> R18 私密板块 ({nsfwVaultModels.length})
+            </button>
+          )}
           <button
             className={`btn btn-sm ${activeTab === 'catalog' ? 'btn-primary' : ''}`}
             onClick={() => setActiveTab('catalog')}
@@ -680,11 +796,22 @@ export const ModelsView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* TAB 1: LOCAL MODELS & LORA 3-COLUMN LIBRARY */}
-      {activeTab === 'local' && (
+      {/* TAB 1 / TAB R18: LOCAL MODELS & LORA 3-COLUMN LIBRARY */}
+      {(activeTab === 'local' || activeTab === 'nsfw_vault') && (
         <div className="modelhub-shell">
           {/* Left Sidebar */}
           <aside className="modelhub-sidebar">
+            {activeTab === 'local' && nsfwVaultEnabled && !bossKeyActive && nsfwVaultModels.length > 0 && (
+              <button
+                className="modelhub-side-item"
+                style={{ color: 'var(--accent-rose)' }}
+                onClick={() => setActiveTab('nsfw_vault')}
+                title="进入 R18 私密模型与 LoRA 板块"
+              >
+                <span>R18 私密已隔离</span>
+                <span>{nsfwVaultModels.length}</span>
+              </button>
+            )}
             <button
               className={`modelhub-side-item ${localFilterPill === 'fav' ? 'active' : ''}`}
               onClick={() => {
@@ -699,7 +826,7 @@ export const ModelsView: React.FC<Props> = ({
             <div className="modelhub-side-title">按类型分类</div>
             {CATEGORY_TABS.map((t) => {
               const count =
-                t.id === 'all' ? scanResult?.totalFiles || 0 : scanResult?.categoryCounts[t.id] || 0;
+                t.id === 'all' ? activeLocalPool.length : localCategoryCounts[t.id] || 0;
               return (
                 <button
                   key={t.id}
@@ -724,7 +851,7 @@ export const ModelsView: React.FC<Props> = ({
                 onClick={() => setBaseFilter(bm)}
               >
                 <span>{bm === 'all' ? '全部底座' : bm}</span>
-                <span>{bm === 'all' ? scanResult?.totalFiles || 0 : baseCounts[bm]}</span>
+                <span>{bm === 'all' ? activeLocalPool.length : baseCounts[bm]}</span>
               </button>
             ))}
 
@@ -866,14 +993,33 @@ export const ModelsView: React.FC<Props> = ({
                     {p.label}
                   </button>
                 ))}
+                {activeTab === 'nsfw_vault' && (
+                  <button
+                    type="button"
+                    className={`chip-btn ${vaultCoverMasked ? 'active' : ''}`}
+                    style={{ marginLeft: 'auto' }}
+                    onClick={() => setVaultCoverMasked((v) => !v)}
+                    title="切换 R18 板块封面防社死遮罩（隐私模式开启时强制锁定）"
+                  >
+                    {vaultCoverMasked ? <EyeOff size={11} /> : <Eye size={11} />}{' '}
+                    {vaultCoverMasked ? '封面已遮罩' : '封面直显'}
+                  </button>
+                )}
               </div>
+              {activeTab === 'nsfw_vault' && (
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  提示：包含 <code>nsfw</code> / <code>r18</code> 路径关键词或你手动「移入 R18 板块」的底模与 LoRA 均集中在此，绝不改动 ComfyUI 实际磁盘路径。
+                </div>
+              )}
             </div>
 
             {filteredLocal.length === 0 ? (
               <div className="card" style={{ color: 'var(--text-secondary)' }}>
-                {scanResult?.roots.some((r) => r.exists)
-                  ? '当前筛选条件下没有匹配的本地模型，可点上方「在线模型市场」直接检索下载。'
-                  : '未探测到模型目录，请先前往「设置」页核对 ComfyUI 路径或共享模型目录。'}
+                {activeTab === 'nsfw_vault'
+                  ? 'R18 私密板块暂无模型。可在「本地模型与 LoRA」选中任意模型后点击右侧「移入 R18 私密板块」，或将模型放入 nsfw/r18 子目录后刷新。'
+                  : scanResult?.roots.some((r) => r.exists)
+                    ? '当前筛选条件下没有匹配的本地模型，可点上方「在线模型市场」直接检索下载。'
+                    : '未探测到模型目录，请先前往「设置」页核对 ComfyUI 路径或共享模型目录。'}
               </div>
             ) : viewMode === 'compact' ? (
               <div className="modelhub-compact-grid">
@@ -911,6 +1057,12 @@ export const ModelsView: React.FC<Props> = ({
                 {filteredLocal.map((m) => {
                   const isFav = favoritesSet.has(m.id);
                   const isSel = selectedLocal?.id === m.id;
+                  const maskModeResolved =
+                    privacyCfg?.maskMode === 'mosaic' ? 'mosaic' : 'veil';
+                  const shouldMaskCover =
+                    bossKeyActive ||
+                    (privacyCfg?.maskMode && privacyCfg.maskMode !== 'off') ||
+                    (activeTab === 'nsfw_vault' && vaultCoverMasked);
                   return (
                     <div
                       key={m.id}
@@ -919,7 +1071,16 @@ export const ModelsView: React.FC<Props> = ({
                     >
                       <div className="modelhub-card-media">
                         {m.previewPath ? (
-                          <img src={toMediaUrl(m.previewPath)} alt={m.name} loading="lazy" />
+                          <PrivacyMedia
+                            src={toMediaUrl(m.previewPath)}
+                            alt={m.name}
+                            fit="cover"
+                            mediaLoading="lazy"
+                            masked={Boolean(shouldMaskCover)}
+                            mode={maskModeResolved}
+                            forceLocked={bossKeyActive}
+                            badgeText={activeTab === 'nsfw_vault' ? 'R18 封面已遮罩' : '已遮罩'}
+                          />
                         ) : (
                           <div className="modelhub-placeholder">
                             <Box size={28} color="#8b5cf6" />
@@ -958,7 +1119,19 @@ export const ModelsView: React.FC<Props> = ({
               <>
                 <div className="modelhub-inspector-cover">
                   {selectedLocal.previewPath ? (
-                    <img src={toMediaUrl(selectedLocal.previewPath)} alt={selectedLocal.name} />
+                    <PrivacyMedia
+                      src={toMediaUrl(selectedLocal.previewPath)}
+                      alt={selectedLocal.name}
+                      fit="cover"
+                      masked={Boolean(
+                        bossKeyActive ||
+                          (privacyCfg?.maskMode && privacyCfg.maskMode !== 'off') ||
+                          (activeTab === 'nsfw_vault' && vaultCoverMasked)
+                      )}
+                      mode={privacyCfg?.maskMode === 'mosaic' ? 'mosaic' : 'veil'}
+                      forceLocked={bossKeyActive}
+                      badgeText={activeTab === 'nsfw_vault' ? 'R18 封面已遮罩' : '已遮罩'}
+                    />
                   ) : (
                     <div className="modelhub-placeholder">
                       <Box size={34} color="#8b5cf6" />
@@ -1056,6 +1229,20 @@ export const ModelsView: React.FC<Props> = ({
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 'auto' }}>
+                  {(() => {
+                    const inVault = isModelInNsfwVault(selectedLocal, privacyCfg);
+                    return (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${inVault ? '' : 'btn-danger'}`}
+                        onClick={() => handleToggleItemNsfwVault(selectedLocal, !inVault)}
+                        title="仅在工作台做逻辑归类，绝不移动 ComfyUI 实际磁盘文件"
+                      >
+                        {inVault ? <ShieldAlert size={12} /> : <Lock size={12} />}
+                        {inVault ? '移出 R18 私密板块' : '移入 R18 私密板块'}
+                      </button>
+                    );
+                  })()}
                   <button
                     className="btn btn-sm"
                     disabled={enrichingPath === selectedLocal.fullPath}
@@ -1277,6 +1464,8 @@ export const ModelsView: React.FC<Props> = ({
                     onChange={(e) => {
                       const next = e.target.checked;
                       setCatIncludeNsfw(next);
+                      setHubIncludeNsfw(next);
+                      void persistAllowCivitaiNsfw(next);
                       void runCatalogQuery({ includeNsfw: next, page: 1 });
                     }}
                   />
@@ -1355,7 +1544,7 @@ export const ModelsView: React.FC<Props> = ({
                 <div className="modelhub-grid">
                   {catItems.map((item) => {
                     const isSel = selectedCatalogItem?.id === item.id;
-                    const masked = item.isNsfw && catMaskNsfw;
+                    const masked = (item.isNsfw && catMaskNsfw) || bossKeyActive;
                     return (
                       <div
                         key={item.id}
@@ -1495,8 +1684,10 @@ export const ModelsView: React.FC<Props> = ({
                       <span>{selectedCatalogItem.type}</span>
                     </div>
                   )}
-                  {selectedCatalogItem.isNsfw && catMaskNsfw && (
-                    <div className="modelhub-nsfw-veil">NSFW 已遮罩</div>
+                  {((selectedCatalogItem.isNsfw && catMaskNsfw) || bossKeyActive) && (
+                    <div className="modelhub-nsfw-veil">
+                      {bossKeyActive ? '隐私模式已锁定' : 'NSFW 已遮罩'}
+                    </div>
                   )}
                 </div>
 
@@ -1734,12 +1925,18 @@ export const ModelsView: React.FC<Props> = ({
                   <option value="downloads">最多下载</option>
                   <option value="newest">最新发布</option>
                 </select>
-                {hubSource === 'civitai_red' && hubDraft.allowCivitaiNsfw && (
+                {hubSource === 'civitai_red' && (
                   <label style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <input
                       type="checkbox"
                       checked={hubIncludeNsfw}
-                      onChange={(e) => setHubIncludeNsfw(e.target.checked)}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setHubIncludeNsfw(next);
+                        setCatIncludeNsfw(next);
+                        void persistAllowCivitaiNsfw(next);
+                        void runHubSearch({ page: 1 });
+                      }}
                     />
                     显示 NSFW
                   </label>

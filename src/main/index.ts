@@ -117,7 +117,18 @@ import {
 } from './pluginInstaller';
 import { civitaiCatalogService } from './civitaiCatalogService';
 import { listPresetCovers, resolveSidecarCover, setPresetCover } from './presetCoverStore';
-import { fetchOnlineRecipeHall, installHallRecipe } from './recipeHallService';
+import {
+  approveHallSubmission,
+  checkHallAdminPermission,
+  deleteHallRecipe,
+  fetchOnlineRecipeHall,
+  fetchPendingHallSubmissions,
+  installHallRecipe,
+  likeHallRecipe,
+  rejectHallSubmission,
+  setHallRecipePreview,
+  submitHallRecipe
+} from './recipeHallService';
 import {
   autoGroupBracketRecipes,
   buildShareableRecipeJson,
@@ -134,7 +145,14 @@ import {
 } from './recipeStore';
 import { listSplashVideos, resolveSplashVideoPath } from './splashStore';
 import { TelemetryMonitor } from './telemetry';
-import { deleteUserPreset, listUserPresets, saveUserPreset } from './userPresetStore';
+import {
+  deleteUserPreset,
+  listRecentImported,
+  listUserPresets,
+  saveRecentImported,
+  saveUserPreset,
+  type RecentImportedWorkflowDiskItem
+} from './userPresetStore';
 import {
   deleteUserPrompt,
   exportUserPromptsJson,
@@ -735,8 +753,8 @@ function resolveWindowsDesktopWallpaper(): { filePath: string; title: string } |
 
 function getTitleBarOverlayStyle(tone: ThemeTone): { color: string; symbolColor: string; height: number } {
   return tone === 'dark'
-    ? { color: '#121121', symbolColor: '#c4b5fd', height: 52 }
-    : { color: '#eae6fc', symbolColor: '#3b3363', height: 52 };
+    ? { color: '#00000000', symbolColor: '#cbd5e1', height: 51 }
+    : { color: '#00000000', symbolColor: '#3b3363', height: 51 };
 }
 
 function showOrCreateMainWindow(): void {
@@ -1086,7 +1104,7 @@ function registerIpc(): void {
         objectInfo,
         payload.overrides,
         {
-          skipMissingLoras: Boolean(payload.skipMissingLoras),
+          skipMissingLoras: payload.skipMissingLoras !== false,
           skippedLorasOut: skippedLoras
         }
       );
@@ -1150,6 +1168,37 @@ function registerIpc(): void {
     }
     return false;
   });
+
+  ipcMain.handle(
+    'gallery:deleteItem',
+    async (_e, filePath: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const outputRoot =
+          currentConfig.outputDir ||
+          (currentConfig.comfyUiDir ? path.join(currentConfig.comfyUiDir, 'output') : '');
+        if (!outputRoot) {
+          return { ok: false, error: '未配置输出目录，无法校验文件位置' };
+        }
+        const resolvedRoot = path.resolve(outputRoot);
+        const resolvedTarget = path.resolve(String(filePath || ''));
+        if (
+          !resolvedTarget.toLowerCase().startsWith((resolvedRoot + path.sep).toLowerCase())
+        ) {
+          return { ok: false, error: '安全限制：仅允许删除输出目录内的文件' };
+        }
+        if (!fs.existsSync(resolvedTarget)) {
+          return { ok: false, error: '目标文件不存在或已被移除' };
+        }
+        await shell.trashItem(resolvedTarget);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        };
+      }
+    }
+  );
 
   ipcMain.handle('window:setTitleBarTheme', (_e, tone: ThemeTone) => {
     const cleanTone: ThemeTone = tone === 'dark' ? 'dark' : 'light';
@@ -1522,13 +1571,127 @@ function registerIpc(): void {
   );
   ipcMain.handle(
     'recipes:fetchHall',
-    (_e, repoOverride?: string, forceRefresh?: boolean) =>
-      fetchOnlineRecipeHall(currentConfig, modelHubService, repoOverride, Boolean(forceRefresh))
+    (_e, repoOverride?: string, forceRefresh?: boolean, apiUrlOverride?: string) =>
+      fetchOnlineRecipeHall(
+        currentConfig,
+        modelHubService,
+        repoOverride,
+        Boolean(forceRefresh),
+        apiUrlOverride
+      )
   );
   ipcMain.handle(
     'recipes:installHallEntry',
     (_e, entry: OnlineRecipeHallEntry, targetGroup?: string) =>
       installHallRecipe(entry, targetGroup, modelHubService)
+  );
+  ipcMain.handle(
+    'recipes:submitHall',
+    (
+      _e,
+      payload: import('../shared/types').RecipeHallSubmissionPayload,
+      repoOverride?: string,
+      apiUrlOverride?: string
+    ) => submitHallRecipe(currentConfig, modelHubService, payload, repoOverride, apiUrlOverride)
+  );
+  ipcMain.handle('recipes:likeHall', (_e, entryId: string, apiUrlOverride?: string) =>
+    likeHallRecipe(currentConfig, modelHubService, entryId, apiUrlOverride)
+  );
+  ipcMain.handle(
+    'recipes:listPendingHall',
+    (_e, repoOverride?: string, apiUrlOverride?: string, tokenOverride?: string) =>
+      fetchPendingHallSubmissions(
+        currentConfig,
+        modelHubService,
+        repoOverride,
+        apiUrlOverride,
+        tokenOverride
+      )
+  );
+  ipcMain.handle(
+    'recipes:approveHall',
+    (
+      _e,
+      target: { id: string; issueNumber?: number; sourceMode: 'github' | 'api' },
+      repoOverride?: string,
+      apiUrlOverride?: string,
+      tokenOverride?: string
+    ) =>
+      approveHallSubmission(
+        currentConfig,
+        modelHubService,
+        target,
+        repoOverride,
+        apiUrlOverride,
+        tokenOverride
+      )
+  );
+  ipcMain.handle(
+    'recipes:checkHallAdmin',
+    (_e, repoOverride?: string, apiUrlOverride?: string, tokenOverride?: string) =>
+      checkHallAdminPermission(
+        currentConfig,
+        modelHubService,
+        repoOverride,
+        apiUrlOverride,
+        tokenOverride
+      )
+  );
+  ipcMain.handle(
+    'recipes:deleteHall',
+    (
+      _e,
+      entryId: string,
+      repoOverride?: string,
+      apiUrlOverride?: string,
+      tokenOverride?: string
+    ) =>
+      deleteHallRecipe(
+        currentConfig,
+        modelHubService,
+        entryId,
+        repoOverride,
+        apiUrlOverride,
+        tokenOverride
+      )
+  );
+  ipcMain.handle(
+    'recipes:setHallPreview',
+    (
+      _e,
+      entryId: string,
+      imagePath: string,
+      repoOverride?: string,
+      apiUrlOverride?: string,
+      tokenOverride?: string
+    ) =>
+      setHallRecipePreview(
+        currentConfig,
+        modelHubService,
+        entryId,
+        imagePath,
+        repoOverride,
+        apiUrlOverride,
+        tokenOverride
+      )
+  );
+  ipcMain.handle(
+    'recipes:rejectHall',
+    (
+      _e,
+      target: { id: string; issueNumber?: number; sourceMode: 'github' | 'api'; reason?: string },
+      repoOverride?: string,
+      apiUrlOverride?: string,
+      tokenOverride?: string
+    ) =>
+      rejectHallSubmission(
+        currentConfig,
+        modelHubService,
+        target,
+        repoOverride,
+        apiUrlOverride,
+        tokenOverride
+      )
   );
 
   ipcMain.handle(
@@ -2105,11 +2268,22 @@ function registerIpc(): void {
 
   ipcMain.handle('appUpdate:getVersion', () => getCurrentAppVersion());
   ipcMain.handle('appUpdate:check', () => checkAppUpdate(currentConfig, modelHubService));
-  ipcMain.handle('appUpdate:download', (_e, assetUrl: string, assetName: string) =>
-    downloadAndLaunchAppUpdate(currentConfig, modelHubService, assetUrl, assetName, (p) =>
-      sendToRenderer('appUpdate:progress', p)
-    )
-  );
+  ipcMain.handle('appUpdate:download', async (_e, assetUrl: string, assetName: string) => {
+    const res = await downloadAndLaunchAppUpdate(
+      currentConfig,
+      modelHubService,
+      assetUrl,
+      assetName,
+      (p) => sendToRenderer('appUpdate:progress', p)
+    );
+    if (res.ok && res.launched) {
+      setTimeout(() => {
+        isQuitting = true;
+        app.quit();
+      }, 800);
+    }
+    return res;
+  });
   ipcMain.handle('appUpdate:openReleases', (_e, url?: string) => {
     const repo = normalizeRepoSlug(currentConfig.appUpdate?.repo);
     const target =
@@ -2183,6 +2357,10 @@ function registerIpc(): void {
     ) => saveUserPreset(input, currentConfig.baseModelRules || [])
   );
   ipcMain.handle('presets:deleteUser', (_e, id: string) => deleteUserPreset(id));
+  ipcMain.handle('presets:getRecentImported', () => listRecentImported());
+  ipcMain.handle('presets:saveRecentImported', (_e, items: RecentImportedWorkflowDiskItem[]) =>
+    saveRecentImported(items)
+  );
 
   ipcMain.handle('prompts:listUser', () => listUserPrompts());
   ipcMain.handle('prompts:saveUser', (_e, input) => saveUserPrompt(input));
@@ -2319,14 +2497,56 @@ app.whenReady().then(async () => {
       if (url.hostname === 'hub-img') {
         const remoteUrl = url.searchParams.get('url') || '';
         if (!remoteUrl) return new Response('Missing url', { status: 400 });
-        const fetched = await modelHubService.fetchHubImage(remoteUrl);
-        return new Response(new Uint8Array(fetched.body), {
-          status: fetched.status,
-          headers: {
-            'content-type': fetched.contentType,
-            'cache-control': 'public, max-age=3600'
+
+        const candidates: string[] = [];
+        const rawGh =
+          /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/i.exec(
+            remoteUrl
+          );
+        if (rawGh) {
+          const [, owner, repo, branch, relPath] = rawGh;
+          const customMirror = (currentConfig.modelHub?.githubMirrorPrefix || '')
+            .trim()
+            .replace(/\/+$/, '');
+          if (customMirror) candidates.push(`${customMirror}/${remoteUrl}`);
+          candidates.push(`https://ghfast.top/${remoteUrl}`);
+          candidates.push(`https://gh-proxy.com/${remoteUrl}`);
+          candidates.push(`https://fastly.jsdelivr.net/gh/${owner}/${repo}@${branch}/${relPath}`);
+          candidates.push(`https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/${relPath}`);
+          candidates.push(remoteUrl);
+        } else {
+          candidates.push(remoteUrl);
+        }
+
+        const uniqueCandidates = Array.from(new Set(candidates.filter(Boolean)));
+        let lastFetched: { status: number; contentType: string; body: Buffer } | null = null;
+        for (const candUrl of uniqueCandidates) {
+          try {
+            const fetched = await modelHubService.fetchHubImage(candUrl);
+            lastFetched = fetched;
+            if (fetched.status >= 200 && fetched.status < 300 && fetched.body.length > 0) {
+              return new Response(new Uint8Array(fetched.body), {
+                status: fetched.status,
+                headers: {
+                  'content-type': fetched.contentType,
+                  'cache-control': 'public, max-age=300'
+                }
+              });
+            }
+          } catch {
+            // Try next mirror
           }
-        });
+        }
+        if (lastFetched && lastFetched.body.length > 0) {
+          return new Response(new Uint8Array(lastFetched.body), {
+            status: lastFetched.status,
+            headers: {
+              'content-type': lastFetched.contentType,
+              'cache-control': 'no-cache'
+            }
+          });
+        }
+        return new Response('Image unavailable', { status: 404 });
       }
 
       if (url.hostname === 'comfy-view') {
