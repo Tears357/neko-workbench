@@ -3,6 +3,58 @@
   "updatedAt": "2026-12-08",
   "entries": [
     {
+      "id": "community-mxegsvrm",
+      "name": "日式半厚涂柔和",
+      "targetFamily": "krea2",
+      "group": "二次元半厚涂",
+      "author": "星愿",
+      "baseModel": "Krea2/krea2_turbo_fp8_scaled.safetensors",
+      "description": "光影柔和通透，适用于大部分场景",
+      "tags": [
+        "Krea2",
+        "半厚涂"
+      ],
+      "items": [
+        {
+          "index": 1,
+          "lora": "krea2/Krea2Rella_c1-st8000.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 2,
+          "lora": "krea2/KREA_MIDJ_1.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 3,
+          "lora": "krea2/kieed_v1_epoch20.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 4,
+          "lora": "krea2/z3zz4-k2-4_c1-st5000.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 5,
+          "lora": "krea2/krea2_wlop_v1_000006000.safetensors",
+          "strength": 0.25
+        },
+        {
+          "index": 6,
+          "lora": "krea2/light_c1-st7000.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 7,
+          "lora": "krea2/krea2_auroraNostalgia_AURORAL-1.1_rank64.safetensors",
+          "strength": 0.7
+        }
+      ],
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/3",
+      "publishedAt": "2026-12-08"
+    },
+    {
       "id": "community-mxegoq98",
       "name": "【常用】白垩光通用档 (3.80)",
       "targetFamily": "krea2",
