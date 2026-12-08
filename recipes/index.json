@@ -52,7 +52,8 @@
         }
       ],
       "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/3",
-      "publishedAt": "2026-12-08"
+      "publishedAt": "2026-12-08",
+      "previewUrl": "recipes/previews/community-mxegsvrm-mkp6z.jpg"
     },
     {
       "id": "community-mxej024g",
@@ -151,7 +152,8 @@
           "strength": 1
         }
       ],
-      "samplePrompt": "cinematic portrait, soft rim light, crisp fabric texture, balanced contrast"
+      "samplePrompt": "cinematic portrait, soft rim light, crisp fabric texture, balanced contrast",
+      "previewUrl": "recipes/previews/public-moss-8step-clean-mk88m.jpg"
     }
   ]
 }
