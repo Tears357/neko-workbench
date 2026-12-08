@@ -151,7 +151,8 @@
           "strength": 1
         }
       ],
-      "samplePrompt": "cinematic portrait, soft rim light, crisp fabric texture, balanced contrast"
+      "samplePrompt": "cinematic portrait, soft rim light, crisp fabric texture, balanced contrast",
+      "previewUrl": "recipes/previews/public-moss-8step-clean-mk88m.jpg"
     }
   ]
 }
