@@ -128,7 +128,8 @@
           "strength": 0.65
         }
       ],
-      "samplePrompt": "1girl, soft natural window lighting, delicate illustration, clean composition, high detail"
+      "samplePrompt": "1girl, soft natural window lighting, delicate illustration, clean composition, high detail",
+      "previewUrl": "recipes/previews/public-krea2-official-style-ref-kt25n.jpg"
     },
     {
       "id": "public-moss-8step-clean",
