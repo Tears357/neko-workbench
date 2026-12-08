@@ -3,6 +3,62 @@
   "updatedAt": "2026-12-08",
   "entries": [
     {
+      "id": "community-mxegoq98",
+      "name": "【常用】白垩光通用档 (3.80)",
+      "targetFamily": "krea2",
+      "group": "常用",
+      "author": "星愿",
+      "baseModel": "Krea2/krea2_turbo_fp8_scaled.safetensors",
+      "description": "高调白场 + 半透明玻璃/仪器结构 + 钴蓝透射光（全身/半身/大场景通用）",
+      "tags": [
+        "Krea2"
+      ],
+      "items": [
+        {
+          "index": 1,
+          "lora": "krea2/si_(wooupp)_000001000.safetensors",
+          "strength": 0.6
+        },
+        {
+          "index": 2,
+          "lora": "krea2/Krea2Rella_c1-st8000.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 3,
+          "lora": "krea2/KREA_MIDJ_1.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 4,
+          "lora": "krea2/kieed_v1_epoch20.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 5,
+          "lora": "krea2/z3zz4-k2-4_c1-st5000.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 6,
+          "lora": "krea2/krea2_wlop_v1_000006000.safetensors",
+          "strength": 0.25
+        },
+        {
+          "index": 7,
+          "lora": "krea2/light_c1-st7000.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 8,
+          "lora": "krea2/krea2_auroraNostalgia_AURORAL-1.1_rank64.safetensors",
+          "strength": 0.7
+        }
+      ],
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/1",
+      "publishedAt": "2026-12-08"
+    },
+    {
       "id": "community-mxej024g",
       "name": "白垩光通用档",
       "targetFamily": "krea2",
