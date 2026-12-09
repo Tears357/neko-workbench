@@ -46,7 +46,9 @@ import {
   getWorkflowDraftKey,
   loadSessionDraft,
   loadWorkflowDraft,
+  MAX_RECENT_IMPORTED,
   patchSessionDraft,
+  pushManyRecentImported,
   pushPromptHistory,
   pushRecentImported,
   removePromptHistory,
@@ -719,7 +721,7 @@ export const StudioView: React.FC<Props> = ({
         }
         const merged = Array.from(byPath.values())
           .sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))
-          .slice(0, 12);
+          .slice(0, MAX_RECENT_IMPORTED);
         patchSessionDraft({ recentImported: merged });
         setRecentImported(merged);
         if (merged.length !== diskList.length) {
@@ -1273,18 +1275,36 @@ export const StudioView: React.FC<Props> = ({
   };
 
   const handleImportJson = async () => {
-    const res = await window.workbench.pickWorkflowFile();
-    if (!res) return;
-    const importedMeta = buildImportedPresetMeta(res.filePath, res.raw);
-    if (importedMeta.category && importedMeta.category !== 'video') {
-      setCreateSubmode(importedMeta.category);
+    const paths = await window.workbench.pickWorkflowFiles();
+    if (!paths || paths.length === 0) return;
+
+    // 多选：先把所选路径全部登记进「最近导入」（仅存路径，不解析，避免 N 次全盘扫描），
+    // 画布只加载最后一个文件，其余随时可在列表里点开。
+    if (paths.length > 1) {
+      const nextRecent = pushManyRecentImported(paths);
+      setRecentImported(nextRecent);
+      void window.workbench.saveRecentImported(nextRecent).catch(() => {});
     }
-    if (importedMeta.baseModel) {
-      setTxtSeriesFilter(importedMeta.baseModel);
-    }
-    await loadWorkflowIntoForm(importedMeta, res.raw, res.controls);
-    if (importedMeta.baseModel) {
-      onNotify(`已自动识别底模「${importedMeta.baseModel}」并创建对应分区`);
+
+    const targetPath = paths[paths.length - 1];
+    try {
+      const res = await window.workbench.loadWorkflowFile(targetPath);
+      const importedMeta = buildImportedPresetMeta(res.filePath, res.raw);
+      if (importedMeta.category && importedMeta.category !== 'video') {
+        setCreateSubmode(importedMeta.category);
+      }
+      if (importedMeta.baseModel) {
+        setTxtSeriesFilter(importedMeta.baseModel);
+      }
+      await loadWorkflowIntoForm(importedMeta, res.raw, res.controls);
+      if (paths.length > 1) {
+        const openedName = targetPath.split(/[\\/]/).pop() || targetPath;
+        onNotify(`已收录 ${paths.length} 个工作流到「最近导入」，当前打开：${openedName}`);
+      } else if (importedMeta.baseModel) {
+        onNotify(`已自动识别底模「${importedMeta.baseModel}」并创建对应分区`);
+      }
+    } catch (err) {
+      onNotify(`工作流载入失败: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -2769,7 +2789,7 @@ export const StudioView: React.FC<Props> = ({
                 </button>
               </div>
               <div className="preset-strip">
-                {recentImported.slice(0, 12).map((item) => {
+                {recentImported.map((item) => {
                   const isActive =
                     selectedPreset?.source === 'imported' &&
                     selectedPreset.filePath === item.filePath;
