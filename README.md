@@ -51,6 +51,7 @@
 
 - **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.2.6.exe` 安装运行（支持覆盖升级自动保留 `preset-pack` 与用户配置，后续新版可在工作台「设置」内一键检测更新）。
 - **绿色便携版**：解压 `猫猫工作台-1.2.6-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **Omarchy / Arch Linux**：下载 Linux x86_64 的 `.pacman` 安装包后运行 `sudo pacman -U ./猫猫工作台-版本号-linux-x64.pacman`。当前 Linux 包提供桌面应用安装与启动；Windows 桌面主题/壁纸同步等 Windows 专属集成在 Linux 下不可用。
 - **历期公开工作流**：仓库内置 [`workflows/`](workflows/README.md) 目录，收录第 1–13 期共 30 套已脱敏低显存工作流（MOSS / Krea2 / MiniMax-H3 / 原生 SeedVR2 4K / Depth 控姿），拖入工作台即可直接解析参数运行。
 - **社区索引**：仓库内置 [`recipes/`](recipes/README.md) 目录与 `recipes/index.json`，工作台左侧独立 **「社区」** 页面可直接拉取与分享工作流、配方方案及提示词/光影构图预设。
 - **多盘模型识别**：支持自动解析 ComfyUI `extra_model_paths.yaml`（含 `ComfyUI_Share/models/...` 外置共享目录）与设置页自定义追加多盘模型路径。
@@ -68,6 +69,15 @@ npm run dist
 ```
 
 构建产物输出至 `release/` 目录。
+
+在 Omarchy / Arch Linux 上构建原生 pacman 安装包：
+
+```bash
+npm run dist:linux
+sudo pacman -U ./release/*-linux-x64.pacman
+```
+
+Linux 构建需在 Linux x86_64 环境中执行；生成的安装包位于 `release/`。
 
 ## 支持项目 & 特别鸣谢
 

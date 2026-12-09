@@ -2,7 +2,14 @@
   "name": "neko-workbench",
   "version": "1.2.6",
   "private": true,
+  "license": "MIT",
   "description": "Zero-VRAM Electron desktop workbench for ComfyUI",
+  "homepage": "https://github.com/Tears357/neko-workbench",
+  "desktopName": "neko-workbench",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Tears357/neko-workbench.git"
+  },
   "main": "dist-electron/main.cjs",
   "scripts": {
     "build:electron": "node scripts/build-electron.mjs",
@@ -11,6 +18,7 @@
     "build": "tsc --noEmit && node scripts/build-electron.mjs && vite build",
     "icon": "node scripts/make-icon.mjs",
     "dist": "npm run build && node scripts/make-icon.mjs && electron-builder --win nsis zip",
+    "dist:linux": "npm run build && electron-builder --linux pacman --x64",
     "dev": "node scripts/dev.mjs",
     "start": "electron ."
   },
@@ -99,6 +107,34 @@
         "en_US"
       ],
       "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "pacman",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Graphics",
+      "icon": "build/icon.png",
+      "syncDesktopName": true,
+      "maintainer": "Neko Workbench",
+      "synopsis": "Zero-VRAM ComfyUI desktop workbench",
+      "description": "A desktop workbench for ComfyUI creators.",
+      "artifactName": "${productName}-${version}-linux-${arch}.${ext}"
+    },
+    "pacman": {
+      "depends": [
+        "alsa-lib",
+        "gtk3",
+        "libnotify",
+        "libxss",
+        "libxtst",
+        "nss",
+        "xdg-utils"
+      ]
     }
   },
   "dependencies": {
