@@ -4522,13 +4522,6 @@ export const StudioView: React.FC<Props> = ({
                     return (
                       <div
                         key={`${slot.index}-${chainPos}`}
-                        draggable={canReorder}
-                        onDragStart={(e) => {
-                          if (!canReorder) return;
-                          setDraggingLoraPos({ nodeId: ctrl.nodeId, pos: chainPos });
-                          e.dataTransfer.effectAllowed = 'move';
-                          e.dataTransfer.setData('text/plain', String(chainPos));
-                        }}
                         onDragOver={(e) => {
                           if (!canReorder || draggingLoraPos?.nodeId !== ctrl.nodeId) return;
                           e.preventDefault();
@@ -4557,10 +4550,6 @@ export const StudioView: React.FC<Props> = ({
                           setDraggingLoraPos(null);
                           setDragOverLoraPos(null);
                         }}
-                        onDragEnd={() => {
-                          setDraggingLoraPos(null);
-                          setDragOverLoraPos(null);
-                        }}
                         className={`lora-card ${slot.on ? 'on' : ''} ${
                           isDragTarget ? 'drag-over' : ''
                         }`}
@@ -4571,6 +4560,18 @@ export const StudioView: React.FC<Props> = ({
                               <span
                                 className="recipe-drag-handle"
                                 title="按住拖拽调整 LoRA 串联先后顺序"
+                                draggable
+                                onDragStart={(e) => {
+                                  setDraggingLoraPos({ nodeId: ctrl.nodeId, pos: chainPos });
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/plain', String(chainPos));
+                                  const card = (e.currentTarget as HTMLElement).closest('.lora-card');
+                                  if (card) e.dataTransfer.setDragImage(card, 16, 16);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggingLoraPos(null);
+                                  setDragOverLoraPos(null);
+                                }}
                               >
                                 <GripVertical size={12} />
                               </span>

@@ -1154,6 +1154,14 @@ body,
   background: linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(236, 72, 153, 0.1));
 }
 
+/* 卡片内的交互控件永远不参与 HTML5 拖拽，避免抢占滑块的指针会话 */
+.lora-card input,
+.lora-card select,
+.lora-card textarea,
+.lora-card button {
+  -webkit-user-drag: none;
+}
+
 /* Right Viewport & Results */
 .viewport-stage {
   position: relative;
