@@ -1059,6 +1059,16 @@ function registerIpc(): void {
     return { filePath, raw, controls };
   });
 
+  ipcMain.handle('workflow:pickFiles', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '导入 ComfyUI 工作流（可按住 Ctrl / Shift 多选）',
+      filters: [{ name: 'ComfyUI Workflow JSON', extensions: ['json'] }],
+      properties: ['openFile', 'multiSelections']
+    });
+    if (res.canceled || res.filePaths.length === 0) return [] as string[];
+    return res.filePaths;
+  });
+
   ipcMain.handle('workflow:reparseControls', async (_e, rawWorkflow: unknown) => {
     const st = comfyManager.getStatus();
     const objectInfo =

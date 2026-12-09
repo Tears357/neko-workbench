@@ -115,6 +115,8 @@ const workbenchApi = {
     ipcRenderer.invoke('workflow:loadFile', filePath),
   pickWorkflowFile: (): Promise<LoadedWorkflowResponse | null> =>
     ipcRenderer.invoke('workflow:pickFile'),
+  pickWorkflowFiles: (): Promise<string[]> =>
+    ipcRenderer.invoke('workflow:pickFiles'),
   reparseWorkflowControls: (rawWorkflow: unknown): Promise<EditableControl[]> =>
     ipcRenderer.invoke('workflow:reparseControls', rawWorkflow),
   pickImageFile: (): Promise<{ filePath: string; filename: string; dataUrl: string } | null> =>

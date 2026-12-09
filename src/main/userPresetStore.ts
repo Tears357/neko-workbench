@@ -12,6 +12,9 @@ function getUserWorkflowsDir(): string {
   return path.join(app.getPath('userData'), 'user-workflows');
 }
 
+/** 与 renderer 侧 draftStore.MAX_RECENT_IMPORTED 保持一致（主进程不复用 core 模块，避免 localStorage 依赖） */
+const MAX_RECENT_IMPORTED = 200;
+
 const presetDetectCache = new Map<
   string,
   { stamp: string; baseModel: string; defaultModelFile: string; family: string }
@@ -146,7 +149,7 @@ export function saveRecentImported(
 ): RecentImportedWorkflowDiskItem[] {
   const clean = (Array.isArray(items) ? items : [])
     .filter((item) => item && typeof item.filePath === 'string' && item.filePath.trim().length > 0)
-    .slice(0, 12);
+    .slice(0, MAX_RECENT_IMPORTED);
   const filePath = getRecentImportedPath();
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
