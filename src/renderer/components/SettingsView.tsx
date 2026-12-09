@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Bot, CheckCircle2, Copy, Download, ExternalLink, EyeOff, FolderOpen, Globe, PackagePlus, Palette, Play, Plug, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, Bot, CheckCircle2, Copy, Download, ExternalLink, EyeOff, FolderOpen, Globe, Info, PackagePlus, Palette, Play, Plug, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { clearAllWorkflowDrafts } from '../../core/draftStore';
 import type {
   AgentClientId,
@@ -31,6 +31,7 @@ interface Props {
   onAddonReloaded: (next: PrivateAddonState) => void;
   onOpenAppearanceModal: () => void;
   onOpenGuideModal: () => void;
+  onOpenAboutModal: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -43,6 +44,7 @@ export const SettingsView: React.FC<Props> = ({
   onAddonReloaded,
   onOpenAppearanceModal,
   onOpenGuideModal,
+  onOpenAboutModal,
   onNotify
 }) => {
   const [draft, setDraft] = useState<ComfyConfig | null>(config);
@@ -214,6 +216,9 @@ export const SettingsView: React.FC<Props> = ({
             外观、背景壁纸与窗口行为
           </span>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm" onClick={onOpenAboutModal}>
+              <Info size={12} /> 关于猫猫工作台
+            </button>
             <button type="button" className="btn btn-sm" onClick={onOpenGuideModal}>
               <BookOpen size={12} /> 查看使用说明
             </button>
@@ -799,8 +804,11 @@ export const SettingsView: React.FC<Props> = ({
             工作台版本与 GitHub 自动更新
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.2.1'}</span>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.2.6'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
+            <button type="button" className="btn btn-sm" onClick={onOpenAboutModal}>
+              <Info size={12} /> 关于 · 开源支持与鸣谢
+            </button>
           </div>
         </div>
 

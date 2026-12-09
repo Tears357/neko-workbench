@@ -36,6 +36,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add recipes/index.json recipes/previews/
+          if [ -d "recipes/workflows" ]; then git add recipes/workflows/; fi
           if git diff --cached --quiet; then
             echo "No changes to commit"
           else
@@ -53,7 +54,7 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: `已自动审核入库至 \`recipes/index.json\`（ID: \`${recipeId}\`），猫猫工作台刷新「社区方案大厅」即可拉取！感谢分享。`
+              body: `已自动审核入库至 \`recipes/index.json\`（ID: \`${recipeId}\`），猫猫工作台刷新「社区」即可拉取！感谢分享。`
             });
             await github.rest.issues.update({
               owner: context.repo.owner,

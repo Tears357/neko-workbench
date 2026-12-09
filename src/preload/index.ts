@@ -47,6 +47,7 @@ import type {
   OnlineRecipeHallEntry,
   OnlineRecipeHallResult,
   PendingHallSubmission,
+  PreparedCommunityWorkflow,
   PresetCoverMap,
   PrivateAddonState,
   RecipeHallSubmissionPayload,
@@ -168,6 +169,11 @@ const workbenchApi = {
     checklistPath?: string;
     report: SanitizeReport;
   }> => ipcRenderer.invoke('workflow:exportSanitized', payload),
+  prepareCommunityWorkflow: (payload: {
+    rawWorkflow: unknown;
+    overrides?: WorkflowOverrides;
+  }): Promise<PreparedCommunityWorkflow> =>
+    ipcRenderer.invoke('workflow:prepareCommunityShare', payload),
   checkWorkflowDeps: (
     rawWorkflow: unknown,
     overrides?: WorkflowOverrides
@@ -261,6 +267,16 @@ const workbenchApi = {
     targetGroup?: string
   ): Promise<{ recipes: CustomRecipe[]; groups: string[]; saved: CustomRecipe }> =>
     ipcRenderer.invoke('recipes:installHallEntry', entry, targetGroup),
+  loadHallWorkflow: (
+    entry: OnlineRecipeHallEntry,
+    repoOverride?: string,
+    apiUrlOverride?: string
+  ): Promise<{
+    ok: boolean;
+    rawWorkflow?: Record<string, unknown>;
+    mirrorUsed?: string;
+    message?: string;
+  }> => ipcRenderer.invoke('recipes:loadHallWorkflow', entry, repoOverride, apiUrlOverride),
   submitHallRecipe: (
     payload: RecipeHallSubmissionPayload,
     repoOverride?: string,

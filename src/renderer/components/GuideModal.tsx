@@ -1,14 +1,15 @@
 import React from 'react';
-import { BookOpen, ExternalLink, FileText, Sparkles, X } from 'lucide-react';
+import { BookOpen, ExternalLink, FileText, Info, Sparkles, X } from 'lucide-react';
 import { SectionLabel } from './ui';
 
 interface Props {
   open: boolean;
   appVersion?: string;
   onClose: () => void;
+  onOpenAbout?: () => void;
 }
 
-export const GuideModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
+export const GuideModal: React.FC<Props> = ({ open, appVersion, onClose, onOpenAbout }) => {
   if (!open) return null;
 
   return (
@@ -17,7 +18,7 @@ export const GuideModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
         <div className="pane-header">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <BookOpen size={15} color="#8b5cf6" />
-            猫猫工作台 v{appVersion || '1.1.1'} 使用说明
+            猫猫工作台 v{appVersion || '1.2.6'} 使用说明
           </span>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             <X size={13} /> 关闭
@@ -71,18 +72,32 @@ export const GuideModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               <Sparkles size={12} color="#8b5cf6" />
               程序同级目录附带完整的 README-使用与MCP接入说明.txt
             </span>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => void window.workbench.openReadmeFile()}
-            >
-              <FileText size={12} /> 打开本地说明文档 (.txt) <ExternalLink size={11} />
-            </button>
+            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+              {onOpenAbout && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    onClose();
+                    onOpenAbout();
+                  }}
+                >
+                  <Info size={12} /> 关于与特别鸣谢
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => void window.workbench.openReadmeFile()}
+              >
+                <FileText size={12} /> 打开本地说明文档 (.txt) <ExternalLink size={11} />
+              </button>
+            </div>
           </div>
         </div>
       </div>

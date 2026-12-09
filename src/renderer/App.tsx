@@ -7,6 +7,7 @@ import {
   ExternalLink,
   EyeOff,
   Film,
+  Globe,
   HelpCircle,
   Image as ImageIcon,
   Moon,
@@ -44,6 +45,8 @@ import type {
   WorkflowOverrides,
   WorkflowPreset
 } from '../shared/types';
+import { AboutModal } from './components/AboutModal';
+import { CommunityView } from './components/CommunityView';
 import { GalleryView } from './components/GalleryView';
 import { GuideModal } from './components/GuideModal';
 import { InterrogateView } from './components/InterrogateView';
@@ -60,6 +63,7 @@ type NavTab =
   | 'create'
   | 'video'
   | 'interrogate'
+  | 'community'
   | 'recipes'
   | 'models'
   | 'gallery'
@@ -108,6 +112,7 @@ export default function App() {
   const [addon, setAddon] = useState<PrivateAddonState | null>(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [systemTone, setSystemTone] = useState<'light' | 'dark'>('light');
   const [appVersion, setAppVersion] = useState('');
   const [toastMsg, setToastMsg] = useState('');
@@ -151,6 +156,9 @@ export default function App() {
   const [mascotPoppedOut, setMascotPoppedOut] = useState(false);
   const [mcpInfo, setMcpInfo] = useState<McpServerInfo | null>(null);
   const [pendingRecipe, setPendingRecipe] = useState<LoraRecipe | null>(null);
+  const [pendingCommunityRecipe, setPendingCommunityRecipe] = useState<
+    CustomRecipe | LoraRecipe | null
+  >(null);
   const [pendingPresetId, setPendingPresetId] = useState<string | null>(null);
   const [pendingK2Patch, setPendingK2Patch] = useState<McpK2EditorialInput | null>(null);
   const [pendingPromptPatch, setPendingPromptPatch] = useState<{
@@ -212,7 +220,7 @@ export default function App() {
           window.workbench.getMcpInfo(),
           window.workbench.getSplashStartupInfo(),
           window.workbench.getSystemTheme(),
-          window.workbench.getAppVersion().catch(() => '1.2.1')
+          window.workbench.getAppVersion().catch(() => '1.2.6')
         ]);
       if (currentVer) setAppVersion(currentVer);
       setSystemTone(sysTone);
@@ -639,7 +647,7 @@ export default function App() {
           <div className="brand-group">
             <BrandMark size={22} />
             <span className="brand-title">猫猫工作台</span>
-            <span className="pill pill-cyan">v{appVersion || '1.2.1'}</span>
+            <span className="pill pill-cyan">v{appVersion || '1.2.6'}</span>
             {addon?.loaded && (
               <span className="pill pill-violet brand-addon-pill">
                 扩展包 · {addon.presets.length} 预设
@@ -895,6 +903,14 @@ export default function App() {
             <div className="nav-divider" />
 
             <button
+              className={`nav-btn ${tab === 'community' ? 'active' : ''}`}
+              onClick={() => setTab('community')}
+              title="社区：分享与发现工作流、配方方案与提示词预设"
+            >
+              <Globe size={18} />
+              <span>社区</span>
+            </button>
+            <button
               className={`nav-btn ${tab === 'recipes' ? 'active' : ''}`}
               onClick={() => setTab('recipes')}
             >
@@ -1013,11 +1029,13 @@ export default function App() {
               />
             </div>
 
-            {tab === 'recipes' && (
-              <RecipesView
+            {tab === 'community' && (
+              <CommunityView
                 addon={addon}
                 customRecipes={customRecipes}
                 recipeGroups={recipeGroups}
+                userPresets={userPresets}
+                builtinPresets={builtinPresets}
                 modelScan={modelScan}
                 recipeHallRepo={
                   config?.recipeHallRepo || config?.appUpdate?.repo || 'Tears357/neko-workbench'
@@ -1029,14 +1047,49 @@ export default function App() {
                 activePreset={studioSnapshot.preset}
                 activeRawWorkflow={studioSnapshot.rawWorkflow}
                 activeOverrides={studioSnapshot.overrides}
+                pendingSubmitRecipe={pendingCommunityRecipe}
+                onClearPendingSubmitRecipe={() => setPendingCommunityRecipe(null)}
+                onApplyRecipeToStudio={(rec) => {
+                  setPendingRecipe(rec);
+                  setTab('create');
+                }}
+                onLoadWorkflowToStudio={(filePath, raw, targetTab) => {
+                  setImportedWorkflow({ filePath, raw });
+                  setTab(targetTab === 'video' ? 'video' : 'create');
+                }}
+                onSaveUserPreset={async (input) => {
+                  await handleSaveUserPreset(input);
+                }}
+                onApplyPromptToStudio={(patch) => {
+                  setPendingPromptPatch(patch);
+                  setTab('create');
+                }}
+                onRecipesUpdated={handleRecipesUpdated}
+                onSaveHallRepo={(repo) => void handleSaveHallRepo(repo)}
+                onSaveHallConfig={(patch) => void handleSaveHallConfig(patch)}
+                onNotify={notify}
+              />
+            )}
+
+            {tab === 'recipes' && (
+              <RecipesView
+                addon={addon}
+                customRecipes={customRecipes}
+                recipeGroups={recipeGroups}
+                activePreset={studioSnapshot.preset}
+                activeRawWorkflow={studioSnapshot.rawWorkflow}
+                activeOverrides={studioSnapshot.overrides}
                 onApplyRecipeToStudio={(rec) => {
                   setPendingRecipe(rec);
                   setTab('create');
                 }}
                 onDeleteCustomRecipe={(id) => void handleDeleteCustomRecipe(id)}
                 onRecipesUpdated={handleRecipesUpdated}
-                onSaveHallRepo={(repo) => void handleSaveHallRepo(repo)}
-                onSaveHallConfig={(patch) => void handleSaveHallConfig(patch)}
+                onOpenCommunity={() => setTab('community')}
+                onShareRecipeToCommunity={(rec) => {
+                  setPendingCommunityRecipe(rec);
+                  setTab('community');
+                }}
                 onNotify={notify}
               />
             )}
@@ -1116,6 +1169,7 @@ export default function App() {
                 onAddonReloaded={(next) => setAddon(next)}
                 onOpenAppearanceModal={() => setAppearanceOpen(true)}
                 onOpenGuideModal={() => setGuideOpen(true)}
+                onOpenAboutModal={() => setAboutOpen(true)}
                 onNotify={notify}
               />
             )}
@@ -1130,7 +1184,14 @@ export default function App() {
         onClose={() => setAppearanceOpen(false)}
       />
 
-      <GuideModal open={guideOpen} appVersion={appVersion} onClose={() => setGuideOpen(false)} />
+      <GuideModal
+        open={guideOpen}
+        appVersion={appVersion}
+        onClose={() => setGuideOpen(false)}
+        onOpenAbout={() => setAboutOpen(true)}
+      />
+
+      <AboutModal open={aboutOpen} appVersion={appVersion} onClose={() => setAboutOpen(false)} />
 
       <NekoMascot
         visible={config?.showMascot !== false}

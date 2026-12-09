@@ -1,10 +1,17 @@
 # Changelog
 
+## v1.2.6
+- **Standalone Community Tab (`CommunityView.tsx`), Workflows & Prompt Presets Sharing (`recipeHallService.ts`, `cloudflare-worker/`)**:
+  - Promoted the buried Recipe Hall sub-tab into a dedicated top-level **「社区」** navigation tab (`CommunityView.tsx`), supporting 3 content types in one unified feed and submission modal: **ComfyUI Workflows (`.json`)** (auto-sanitized via `workflow:prepareCommunityShare`, one-click load into Studio or save as preset), **LoRA Recipes**, and **Prompt Templates / Lighting / Composition / Style Presets** (one-click append, replace, copy, or save to local Prompt Forge library).
+  - Updated Cloudflare Worker R2/D1 template and GitHub Action (`merge-recipe-issue.mjs`, `recipe-hall-publish.yml`) to archive and serve community `.json` workflows alongside previews without requiring schema migration.
+- **About Modal (`AboutModal.tsx`)**:
+  - Added a clean **「关于猫猫工作台」** dialog accessible from Settings and the Usage Guide modal (zero main-UI or startup interruption), featuring a lightweight external-browser support link (`https://ifdian.net/a/neko-workbench`, zero embedded WebView) and a reserved **「特别鸣谢」** supporter & contributor showcase.
+
 ## v1.2.5
-- **NSIS Installer Fix (`build/installer.nsh`), Image Mirror Allowlist (`modelHubService.ts`) & Multi-Mirror Recipe Hall (`recipeHallService.ts`, `RecipesView.tsx`)**:
+- **NSIS Installer Fix (`build/installer.nsh`), Image Mirror Allowlist (`modelHubService.ts`) & Multi-Mirror Recipe Hall (`recipeHallService.ts`)**:
   - Replaced numeric relative jumps over `nsExec::ExecToLog` in `build/installer.nsh` with pure `LogicLib` `${If} ${FileExists}` and native recursive `CopyFiles /SILENT`, resolving `Installer corrupted: invalid opcode` on setup launch.
   - Added `jsdelivr.net`, `ghfast.top`, `gh-proxy.com`, `workers.dev`, and user-configured `recipeHallApiUrl` / `githubMirrorPrefix` HTTPS hosts to `IMAGE_ALLOWLIST_HOSTS` so preview images load reliably through China-accessible mirrors without HTTP 403 rejections.
-  - Hardened Community Recipe Hall fetching (`ghfast -> gh-proxy -> fastly.jsdelivr.net -> cdn.jsdelivr.net -> GitHub Raw`) with 6.5s per-mirror timeout and added an explicit retry UI when all mirrors fail.
+  - Hardened Community Hall fetching (`ghfast -> gh-proxy -> fastly.jsdelivr.net -> cdn.jsdelivr.net -> GitHub Raw`) with 6.5s per-mirror timeout and added an explicit retry UI when all mirrors fail.
 
 ## v1.2.4
 - **Community Recipe Hall Instant Sync, Admin Moderation & Cover Previews (`recipeHallService.ts`, `RecipesView.tsx`, `cloudflare-worker/`)**:

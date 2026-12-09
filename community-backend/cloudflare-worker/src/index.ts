@@ -43,6 +43,89 @@ function stripAbsolutePrefix(raw: unknown): string {
   return s.replace(/^\.\/+/, '');
 }
 
+const COMMUNITY_META_PREFIX = 'NEKO_META_V1:';
+
+interface CommunityExtraMeta {
+  entryKind?: 'recipe' | 'workflow' | 'prompt';
+  workflowHint?: string;
+  workflowKey?: string;
+  workflowCategory?: string;
+  requiredModels?: string[];
+  nodeCount?: number;
+  promptKind?: 'preset' | 'template';
+  promptCategory?: string;
+  negativePrompt?: string;
+  aspectRatio?: string;
+}
+
+function encodeCommunityWorkflowHint(meta: CommunityExtraMeta): string | null {
+  if (!meta.entryKind || meta.entryKind === 'recipe') {
+    return meta.workflowHint ? meta.workflowHint.slice(0, 120) : null;
+  }
+  return `${COMMUNITY_META_PREFIX}${JSON.stringify(meta)}`;
+}
+
+function decodeCommunityWorkflowHint(rawHint: unknown): CommunityExtraMeta {
+  const s = String(rawHint || '').trim();
+  if (!s) return {};
+  if (s.startsWith(COMMUNITY_META_PREFIX)) {
+    try {
+      const parsed = JSON.parse(s.slice(COMMUNITY_META_PREFIX.length)) as CommunityExtraMeta;
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch {
+      return {};
+    }
+  }
+  return { workflowHint: s };
+}
+
+function mapRecipeRow(row: Record<string, unknown>, origin: string, includeLikes = true) {
+  let items: unknown[] = [];
+  let tags: string[] = [];
+  try {
+    items = JSON.parse(String(row.items_json || '[]'));
+  } catch {
+    items = [];
+  }
+  try {
+    tags = JSON.parse(String(row.tags_json || '[]'));
+  } catch {
+    tags = [];
+  }
+  const previewKey = String(row.preview_key || '').trim();
+  const meta = decodeCommunityWorkflowHint(row.workflow_hint);
+  return {
+    id: String(row.id),
+    ...(meta.entryKind && meta.entryKind !== 'recipe' ? { entryKind: meta.entryKind } : {}),
+    name: String(row.name),
+    targetFamily: row.target_family === 'moss' ? 'moss' : 'krea2',
+    baseModel: row.base_model ? String(row.base_model) : undefined,
+    description: String(row.description || ''),
+    items,
+    samplePrompt: row.sample_prompt ? String(row.sample_prompt) : undefined,
+    group: row.group_name ? String(row.group_name) : undefined,
+    author: row.author ? String(row.author) : undefined,
+    tags,
+    previewUrl: previewKey ? `${origin}/api/previews/${encodeURIComponent(previewKey)}` : undefined,
+    workflowHint: meta.workflowHint || undefined,
+    ...(meta.workflowKey
+      ? { workflowUrl: `${origin}/api/workflows/${encodeURIComponent(meta.workflowKey)}` }
+      : {}),
+    ...(meta.workflowCategory ? { workflowCategory: meta.workflowCategory } : {}),
+    ...(meta.requiredModels && meta.requiredModels.length > 0
+      ? { requiredModels: meta.requiredModels }
+      : {}),
+    ...(meta.nodeCount ? { nodeCount: meta.nodeCount } : {}),
+    ...(meta.promptKind ? { promptKind: meta.promptKind } : {}),
+    ...(meta.promptCategory ? { promptCategory: meta.promptCategory } : {}),
+    ...(meta.negativePrompt ? { negativePrompt: meta.negativePrompt } : {}),
+    ...(meta.aspectRatio ? { aspectRatio: meta.aspectRatio } : {}),
+    nsfw: Boolean(row.nsfw),
+    ...(includeLikes ? { likes: Number(row.likes || 0), downloads: Number(row.downloads || 0) } : {}),
+    publishedAt: new Date(Number(row.created_at || Date.now())).toISOString().slice(0, 10)
+  };
+}
+
 function decodeBase64DataUrl(dataUrl: string): { bytes: Uint8Array; contentType: string; ext: string } | null {
   const m = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl.trim());
   if (!m) return null;
@@ -84,6 +167,24 @@ export default {
       });
     }
 
+    // Serve workflow JSON files stored in R2
+    if (request.method === 'GET' && pathname.startsWith('/api/workflows/')) {
+      const key = decodeURIComponent(pathname.slice('/api/workflows/'.length));
+      if (!key || key.includes('..')) {
+        return new Response('Invalid key', { status: 400, headers: CORS_HEADERS });
+      }
+      const obj = await env.PREVIEWS.get(key);
+      if (!obj) return new Response('Not found', { status: 404, headers: CORS_HEADERS });
+      return new Response(obj.body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          ...CORS_HEADERS
+        }
+      });
+    }
+
     // List approved recipes
     if (request.method === 'GET' && pathname === '/api/recipes') {
       const { results } = await env.DB.prepare(
@@ -96,44 +197,14 @@ export default {
       ).all();
 
       const origin = url.origin;
-      const entries = (results || []).map((row: Record<string, unknown>) => {
-        let items: unknown[] = [];
-        let tags: string[] = [];
-        try {
-          items = JSON.parse(String(row.items_json || '[]'));
-        } catch {
-          items = [];
-        }
-        try {
-          tags = JSON.parse(String(row.tags_json || '[]'));
-        } catch {
-          tags = [];
-        }
-        const previewKey = String(row.preview_key || '').trim();
-        return {
-          id: String(row.id),
-          name: String(row.name),
-          targetFamily: row.target_family === 'moss' ? 'moss' : 'krea2',
-          baseModel: row.base_model ? String(row.base_model) : undefined,
-          description: String(row.description || ''),
-          items,
-          samplePrompt: row.sample_prompt ? String(row.sample_prompt) : undefined,
-          group: row.group_name ? String(row.group_name) : undefined,
-          author: row.author ? String(row.author) : undefined,
-          tags,
-          previewUrl: previewKey ? `${origin}/api/previews/${encodeURIComponent(previewKey)}` : undefined,
-          workflowHint: row.workflow_hint ? String(row.workflow_hint) : undefined,
-          nsfw: Boolean(row.nsfw),
-          likes: Number(row.likes || 0),
-          downloads: Number(row.downloads || 0),
-          publishedAt: new Date(Number(row.created_at || Date.now())).toISOString().slice(0, 10)
-        };
-      });
+      const entries = (results || []).map((row: Record<string, unknown>) =>
+        mapRecipeRow(row, origin, true)
+      );
 
       return jsonResponse({ version: 1, entries });
     }
 
-    // Submit a new recipe directly without GitHub login
+    // Submit a new recipe, workflow, or prompt preset directly without GitHub login
     if (request.method === 'POST' && pathname === '/api/recipes') {
       if (env.SUBMIT_TOKEN) {
         const auth = request.headers.get('Authorization') || '';
@@ -150,6 +221,8 @@ export default {
         return jsonResponse({ error: 'Invalid JSON body' }, 400);
       }
 
+      const entryKind =
+        body.entryKind === 'workflow' || body.entryKind === 'prompt' ? body.entryKind : 'recipe';
       const name = String(body.name || '').trim().slice(0, 120);
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const cleanItems = rawItems
@@ -164,13 +237,27 @@ export default {
         })
         .filter((it) => Boolean(it.lora));
 
-      if (!name || cleanItems.length === 0) {
-        return jsonResponse({ error: 'Recipe name and at least 1 LoRA item are required.' }, 400);
+      const hasWorkflowJson =
+        body.workflowJson && typeof body.workflowJson === 'object' && !Array.isArray(body.workflowJson);
+      const samplePrompt = body.samplePrompt ? String(body.samplePrompt).trim().slice(0, 4000) : '';
+
+      if (!name) {
+        return jsonResponse({ error: 'Name is required.' }, 400);
+      }
+      if (entryKind === 'recipe' && cleanItems.length === 0) {
+        return jsonResponse({ error: 'Recipe requires at least 1 LoRA item.' }, 400);
+      }
+      if (entryKind === 'workflow' && !hasWorkflowJson) {
+        return jsonResponse({ error: 'Workflow JSON object is required.' }, 400);
+      }
+      if (entryKind === 'prompt' && !samplePrompt) {
+        return jsonResponse({ error: 'Prompt content is required.' }, 400);
       }
 
       const now = Date.now();
       const id = `r-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       let previewKey = '';
+      let workflowKey = '';
 
       if (typeof body.previewDataUrl === 'string' && body.previewDataUrl.startsWith('data:image/')) {
         const decoded = decodeBase64DataUrl(body.previewDataUrl);
@@ -182,9 +269,36 @@ export default {
         }
       }
 
+      if (entryKind === 'workflow' && hasWorkflowJson) {
+        const wfBytes = new TextEncoder().encode(JSON.stringify(body.workflowJson));
+        if (wfBytes.byteLength > 2 * 1024 * 1024) {
+          return jsonResponse({ error: 'Workflow JSON exceeds 2 MiB limit.' }, 400);
+        }
+        workflowKey = `workflows/${id}.json`;
+        await env.PREVIEWS.put(workflowKey, wfBytes, {
+          httpMetadata: { contentType: 'application/json; charset=utf-8' }
+        });
+      }
+
       const tags = Array.isArray(body.tags)
         ? body.tags.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 10)
         : [];
+      const requiredModels = Array.isArray(body.requiredModels)
+        ? body.requiredModels.map((m) => stripAbsolutePrefix(m)).filter(Boolean).slice(0, 24)
+        : undefined;
+
+      const packedHint = encodeCommunityWorkflowHint({
+        entryKind,
+        workflowHint: body.workflowHint ? String(body.workflowHint).trim().slice(0, 120) : undefined,
+        workflowKey: workflowKey || undefined,
+        workflowCategory: body.workflowCategory ? String(body.workflowCategory).trim().slice(0, 24) : undefined,
+        requiredModels,
+        nodeCount: Number.isFinite(Number(body.nodeCount)) ? Number(body.nodeCount) : undefined,
+        promptKind: body.promptKind === 'template' ? 'template' : body.promptKind === 'preset' ? 'preset' : undefined,
+        promptCategory: body.promptCategory ? String(body.promptCategory).trim().slice(0, 40) : undefined,
+        negativePrompt: body.negativePrompt ? String(body.negativePrompt).trim().slice(0, 2000) : undefined,
+        aspectRatio: body.aspectRatio ? String(body.aspectRatio).trim().slice(0, 20) : undefined
+      });
 
       await env.DB.prepare(
         `INSERT INTO recipes (
@@ -199,12 +313,12 @@ export default {
           body.baseModel ? stripAbsolutePrefix(body.baseModel) : null,
           String(body.description || '').trim().slice(0, 1000),
           JSON.stringify(cleanItems),
-          body.samplePrompt ? String(body.samplePrompt).trim().slice(0, 2000) : null,
+          samplePrompt || null,
           String(body.group || '社区投稿').trim().slice(0, 40),
           String(body.author || '匿名猫友').trim().slice(0, 40),
           JSON.stringify(tags),
           previewKey || null,
-          body.workflowHint ? String(body.workflowHint).trim().slice(0, 120) : null,
+          packedHint,
           body.nsfw ? 1 : 0,
           now
         )
@@ -237,24 +351,9 @@ export default {
          LIMIT 50`
       ).all();
       const origin = url.origin;
-      const entries = (results || []).map((row: Record<string, unknown>) => ({
-        id: String(row.id),
-        name: String(row.name),
-        targetFamily: row.target_family === 'moss' ? 'moss' : 'krea2',
-        baseModel: row.base_model ? String(row.base_model) : undefined,
-        description: String(row.description || ''),
-        items: JSON.parse(String(row.items_json || '[]')),
-        samplePrompt: row.sample_prompt ? String(row.sample_prompt) : undefined,
-        group: row.group_name ? String(row.group_name) : undefined,
-        author: row.author ? String(row.author) : undefined,
-        tags: JSON.parse(String(row.tags_json || '[]')),
-        previewUrl: row.preview_key
-          ? `${origin}/api/previews/${encodeURIComponent(String(row.preview_key))}`
-          : undefined,
-        workflowHint: row.workflow_hint ? String(row.workflow_hint) : undefined,
-        nsfw: Boolean(row.nsfw),
-        publishedAt: new Date(Number(row.created_at || Date.now())).toISOString().slice(0, 10)
-      }));
+      const entries = (results || []).map((row: Record<string, unknown>) =>
+        mapRecipeRow(row, origin, false)
+      );
       return jsonResponse({ ok: true, entries });
     }
 
@@ -281,11 +380,15 @@ export default {
       const authErr = requireAdminAuth(request, env);
       if (authErr) return authErr;
       const id = decodeURIComponent(deleteMatch[1]);
-      const row = await env.DB.prepare(`SELECT preview_key FROM recipes WHERE id = ?`)
+      const row = await env.DB.prepare(`SELECT preview_key, workflow_hint FROM recipes WHERE id = ?`)
         .bind(id)
-        .first<{ preview_key?: string | null }>();
+        .first<{ preview_key?: string | null; workflow_hint?: string | null }>();
       if (row?.preview_key) {
         await env.PREVIEWS.delete(String(row.preview_key));
+      }
+      const meta = decodeCommunityWorkflowHint(row?.workflow_hint);
+      if (meta.workflowKey) {
+        await env.PREVIEWS.delete(meta.workflowKey);
       }
       await env.DB.prepare(`DELETE FROM recipes WHERE id = ?`).bind(id).run();
       return jsonResponse({ ok: true, id, deleted: true });

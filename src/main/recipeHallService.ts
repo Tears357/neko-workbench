@@ -1,14 +1,18 @@
 import { app, clipboard, nativeImage, shell } from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   ComfyConfig,
+  CommunityEntryKind,
   CustomRecipe,
   OnlineRecipeHallEntry,
   OnlineRecipeHallResult,
   PendingHallSubmission,
   RecipeHallSubmissionPayload,
-  RecipeHallSubmitResult
+  RecipeHallSubmitResult,
+  UserPromptKind,
+  WorkflowCategory
 } from '../shared/types';
 import { getCurrentAppVersion, normalizeRepoSlug } from './appUpdater';
 import type { ModelHubService } from './modelHubService';
@@ -127,6 +131,29 @@ function resolveRawHallAssetUrl(
   return `https://raw.githubusercontent.com/${repoOrApi}/main/${rel}`;
 }
 
+const VALID_WORKFLOW_CATEGORIES = new Set<WorkflowCategory>([
+  'txt2img',
+  'img2img',
+  'edit',
+  'replace',
+  'video',
+  'moss'
+]);
+
+function normalizeWorkflowCategory(raw: unknown): WorkflowCategory | undefined {
+  const s = String(raw || '').trim() as WorkflowCategory;
+  return VALID_WORKFLOW_CATEGORIES.has(s) ? s : undefined;
+}
+
+function normalizeEntryKind(
+  item: Record<string, unknown>,
+  hasWorkflowSource: boolean
+): CommunityEntryKind {
+  if (item.entryKind === 'workflow' || hasWorkflowSource) return 'workflow';
+  if (item.entryKind === 'prompt') return 'prompt';
+  return 'recipe';
+}
+
 function normalizeHallEntries(
   repoOrApi: string,
   rawPayload: unknown,
@@ -148,9 +175,9 @@ function normalizeHallEntries(
     if (!raw || typeof raw !== 'object') continue;
     const item = raw as Record<string, unknown>;
     const name = String(item.name || '').trim();
-    const rawItems = Array.isArray(item.items) ? item.items : [];
-    if (!name || rawItems.length === 0) continue;
+    if (!name) continue;
 
+    const rawItems = Array.isArray(item.items) ? item.items : [];
     const cleanItems = rawItems
       .map((sub, idx) => {
         if (!sub || typeof sub !== 'object') return null;
@@ -166,7 +193,25 @@ function normalizeHallEntries(
       })
       .filter((x): x is { index: number; lora: string; strength: number } => Boolean(x));
 
-    if (cleanItems.length === 0) continue;
+    const workflowJson =
+      item.workflowJson && typeof item.workflowJson === 'object' && !Array.isArray(item.workflowJson)
+        ? (item.workflowJson as Record<string, unknown>)
+        : undefined;
+    const workflowUrl = resolveRawHallAssetUrl(
+      repoOrApi,
+      item.workflowUrl ? String(item.workflowUrl) : undefined,
+      mode
+    );
+    const entryKind = normalizeEntryKind(item, Boolean(workflowUrl || workflowJson));
+    const samplePrompt = item.samplePrompt
+      ? String(item.samplePrompt)
+      : item.prompt
+        ? String(item.prompt)
+        : undefined;
+
+    if (entryKind === 'recipe' && cleanItems.length === 0) continue;
+    if (entryKind === 'workflow' && !workflowUrl && !workflowJson) continue;
+    if (entryKind === 'prompt' && (!samplePrompt || !samplePrompt.trim())) continue;
 
     const id = String(item.id || `hall-${i + 1}`).trim();
     const previewUrl = resolveRawHallAssetUrl(
@@ -188,15 +233,26 @@ function normalizeHallEntries(
     const nsfw =
       Boolean(item.nsfw) ||
       Boolean(tags?.some((t) => /^(nsfw|r18|r-18|18\+)$/i.test(t)));
+    const requiredModels = Array.isArray(item.requiredModels)
+      ? item.requiredModels.map((m) => String(m).trim()).filter(Boolean)
+      : undefined;
+    const nodeCount = Number(item.nodeCount);
+    const promptKind: UserPromptKind | undefined =
+      item.promptKind === 'preset' || item.promptKind === 'template'
+        ? (item.promptKind as UserPromptKind)
+        : entryKind === 'prompt'
+          ? 'preset'
+          : undefined;
 
     out.push({
       id,
+      entryKind,
       name,
       targetFamily: item.targetFamily === 'moss' ? 'moss' : 'krea2',
       baseModel: item.baseModel ? String(item.baseModel).trim() : undefined,
       description: String(item.description || '').trim(),
       items: cleanItems,
-      samplePrompt: item.samplePrompt ? String(item.samplePrompt) : undefined,
+      samplePrompt,
       group: item.group ? String(item.group).trim() : undefined,
       author: item.author ? String(item.author).trim() : undefined,
       tags,
@@ -205,6 +261,15 @@ function normalizeHallEntries(
       sourceUrl: item.sourceUrl ? String(item.sourceUrl).trim() : undefined,
       publishedAt: item.publishedAt ? String(item.publishedAt).trim() : undefined,
       workflowHint: item.workflowHint ? String(item.workflowHint).trim() : undefined,
+      workflowUrl,
+      workflowJson,
+      workflowCategory: normalizeWorkflowCategory(item.workflowCategory),
+      requiredModels,
+      nodeCount: Number.isFinite(nodeCount) && nodeCount > 0 ? nodeCount : undefined,
+      promptKind,
+      promptCategory: item.promptCategory ? String(item.promptCategory).trim() : undefined,
+      negativePrompt: item.negativePrompt ? String(item.negativePrompt) : undefined,
+      aspectRatio: item.aspectRatio ? String(item.aspectRatio).trim() : undefined,
       likes,
       downloads: Number.isFinite(rawDownloads) && rawDownloads >= 0 ? rawDownloads : undefined,
       nsfw
@@ -509,9 +574,116 @@ function stripAbsolutePathPrefix(rawPath: string): string {
   return parts[parts.length - 1] || '';
 }
 
+function buildWorkflowCandidateUrls(
+  rawUrl: string,
+  githubMirrorPrefix?: string
+): Array<{ url: string; label: string }> {
+  const out: Array<{ url: string; label: string }> = [];
+  const seen = new Set<string>();
+  const add = (url: string, label: string) => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    out.push({ url, label });
+  };
+  const mirror = String(githubMirrorPrefix || '').trim().replace(/\/+$/, '');
+  const rawGh = /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/i.exec(
+    rawUrl
+  );
+  if (rawGh) {
+    const [, owner, repo, branch, relPath] = rawGh;
+    if (mirror) add(`${mirror}/${rawUrl}`, '自定义加速');
+    add(`https://ghfast.top/${rawUrl}`, 'ghfast');
+    add(`https://gh-proxy.com/${rawUrl}`, 'gh-proxy');
+    add(`https://fastly.jsdelivr.net/gh/${owner}/${repo}@${branch}/${relPath}`, 'jsDelivr Fastly');
+    add(`https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/${relPath}`, 'jsDelivr CDN');
+  }
+  add(rawUrl, '直连');
+  return out;
+}
+
+export async function fetchHallWorkflowJson(
+  config: ComfyConfig,
+  modelHubService: ModelHubService,
+  entry: OnlineRecipeHallEntry,
+  repoOverride?: string,
+  apiUrlOverride?: string
+): Promise<{
+  ok: boolean;
+  rawWorkflow?: Record<string, unknown>;
+  mirrorUsed?: string;
+  message?: string;
+}> {
+  if (entry.workflowJson && typeof entry.workflowJson === 'object' && !Array.isArray(entry.workflowJson)) {
+    return { ok: true, rawWorkflow: entry.workflowJson, mirrorUsed: '内嵌 JSON' };
+  }
+
+  const rawUrl = String(entry.workflowUrl || '').trim();
+  if (!rawUrl) {
+    return { ok: false, message: '该社区工作流未附带有效的 JSON 文件地址' };
+  }
+
+  const apiUrl = String(
+    apiUrlOverride !== undefined ? apiUrlOverride : config.recipeHallApiUrl || ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const repo = normalizeRepoSlug(
+    repoOverride || config.recipeHallRepo || config.appUpdate?.repo
+  );
+  const resolvedUrl = resolveRawHallAssetUrl(apiUrl || repo, rawUrl, apiUrl ? 'api' : 'github');
+  if (!resolvedUrl) {
+    return { ok: false, message: '无法解析工作流下载地址' };
+  }
+
+  const candidates = buildWorkflowCandidateUrls(resolvedUrl, config.modelHub?.githubMirrorPrefix);
+  let lastError = '';
+  for (const cand of candidates) {
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'User-Agent': `NekoWorkbench/${getCurrentAppVersion()}`
+      };
+      if (apiUrl && config.recipeHallToken) {
+        headers.Authorization = `Bearer ${config.recipeHallToken}`;
+      }
+      const res = await modelHubService.hubFetch(cand.url, {
+        headers,
+        timeoutMs: 6500
+      });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`;
+        continue;
+      }
+      const parsed = JSON.parse(await res.text()) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        lastError = '返回内容不是有效 ComfyUI 工作流 JSON 对象';
+        continue;
+      }
+      return {
+        ok: true,
+        rawWorkflow: parsed as Record<string, unknown>,
+        mirrorUsed: cand.label
+      };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return {
+    ok: false,
+    message: lastError || '下载社区工作流失败，请检查代理或网络镜像'
+  };
+}
+
 function sanitizeSubmissionPayload(payload: RecipeHallSubmissionPayload) {
   const now = Date.now();
-  const id = `community-${now.toString(36)}`;
+  const entryKind: CommunityEntryKind =
+    payload.entryKind === 'workflow' || payload.entryKind === 'prompt'
+      ? payload.entryKind
+      : 'recipe';
+  const idPrefix =
+    entryKind === 'workflow' ? 'wf' : entryKind === 'prompt' ? 'prompt' : 'community';
+  const id = `${idPrefix}-${now.toString(36)}`;
   const cleanItems = (payload.items || [])
     .map((it, idx) => ({
       index: idx + 1,
@@ -529,20 +701,55 @@ function sanitizeSubmissionPayload(payload: RecipeHallSubmissionPayload) {
     )
   );
 
+  const requiredModels = Array.isArray(payload.requiredModels)
+    ? Array.from(
+        new Set(
+          payload.requiredModels.map((m) => stripAbsolutePathPrefix(m)).filter(Boolean)
+        )
+      )
+    : undefined;
+
   const rawPreviewUrl = String(payload.previewUrl || '').trim();
+  const cleanWorkflowJson =
+    payload.workflowJson && typeof payload.workflowJson === 'object' && !Array.isArray(payload.workflowJson)
+      ? payload.workflowJson
+      : undefined;
+  const nodeCount = Number(payload.nodeCount);
+
   return {
     id,
-    name: String(payload.name || '').trim() || '未命名社区配方',
+    entryKind,
+    name: String(payload.name || '').trim() || '未命名社区分享',
     targetFamily: payload.targetFamily === 'moss' ? ('moss' as const) : ('krea2' as const),
     baseModel: payload.baseModel ? stripAbsolutePathPrefix(payload.baseModel) : undefined,
     description: String(payload.description || '').trim(),
     items: cleanItems,
     samplePrompt: payload.samplePrompt ? String(payload.samplePrompt).trim() : undefined,
-    group: String(payload.group || '').trim() || '社区投稿',
+    group:
+      String(payload.group || '').trim() ||
+      (entryKind === 'workflow'
+        ? '工作流分享'
+        : entryKind === 'prompt'
+          ? String(payload.promptCategory || '').trim() || '提示词分享'
+          : '社区投稿'),
     author: String(payload.author || '').trim() || '匿名猫友',
     tags: tags.length > 0 ? tags : undefined,
     previewUrl: /^https?:\/\//i.test(rawPreviewUrl) ? rawPreviewUrl : undefined,
     workflowHint: payload.workflowHint ? String(payload.workflowHint).trim() : undefined,
+    workflowUrl: undefined as string | undefined,
+    workflowJson: cleanWorkflowJson,
+    workflowCategory: normalizeWorkflowCategory(payload.workflowCategory),
+    requiredModels: requiredModels && requiredModels.length > 0 ? requiredModels : undefined,
+    nodeCount: Number.isFinite(nodeCount) && nodeCount > 0 ? nodeCount : undefined,
+    promptKind:
+      entryKind === 'prompt'
+        ? payload.promptKind === 'template'
+          ? ('template' as const)
+          : ('preset' as const)
+        : undefined,
+    promptCategory: payload.promptCategory ? String(payload.promptCategory).trim() : undefined,
+    negativePrompt: payload.negativePrompt ? String(payload.negativePrompt).trim() : undefined,
+    aspectRatio: payload.aspectRatio ? String(payload.aspectRatio).trim() : undefined,
     nsfw: Boolean(payload.nsfw),
     publishedAt: new Date(now).toISOString().slice(0, 10)
   };
@@ -690,6 +897,73 @@ async function deleteGitHubRepoFileIfExists(
   }
 }
 
+async function uploadGitHubWorkflowJson(
+  modelHubService: ModelHubService,
+  repo: string,
+  ghHeaders: Record<string, string>,
+  entryId: string,
+  workflowObj: Record<string, unknown>
+): Promise<{ relPath?: string; error?: string }> {
+  const safeId =
+    entryId
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 56) || 'workflow';
+  const relPath = `recipes/workflows/${safeId}.json`;
+  const jsonText = `${JSON.stringify(workflowObj, null, 2)}\n`;
+  let existingSha = '';
+  try {
+    const checkRes = await modelHubService.hubFetch(
+      `https://api.github.com/repos/${repo}/contents/${relPath}`,
+      { headers: ghHeaders, timeoutMs: 10000 }
+    );
+    if (checkRes.ok) {
+      const info = JSON.parse(await checkRes.text()) as { sha?: string };
+      existingSha = String(info.sha || '');
+    }
+  } catch {
+    // treat 404 or transient lookup failure as new file
+  }
+
+  const putBody: Record<string, unknown> = {
+    message: `recipes: upload workflow ${safeId}`,
+    content: Buffer.from(jsonText, 'utf8').toString('base64')
+  };
+  if (existingSha) putBody.sha = existingSha;
+
+  const putRes = await modelHubService.hubFetch(
+    `https://api.github.com/repos/${repo}/contents/${relPath}`,
+    {
+      method: 'PUT',
+      headers: ghHeaders,
+      body: JSON.stringify(putBody),
+      timeoutMs: 20000
+    }
+  );
+  if (!putRes.ok) {
+    return { error: `上传工作流文件失败: HTTP ${putRes.status}` };
+  }
+  await purgeJsDelivrHallCache(modelHubService, repo, relPath);
+  return { relPath };
+}
+
+function saveLocalWorkflowSubmissionFile(
+  entryName: string,
+  workflowObj: Record<string, unknown>
+): string {
+  const safeName =
+    String(entryName || 'workflow')
+      .replace(/[<>:"/\\|?*]+/g, '_')
+      .trim()
+      .slice(0, 48) || 'community_workflow';
+  const baseDir = fs.existsSync(app.getPath('downloads'))
+    ? app.getPath('downloads')
+    : os.tmpdir();
+  const outPath = path.join(baseDir, `${safeName}_community_workflow.json`);
+  fs.writeFileSync(outPath, `${JSON.stringify(workflowObj, null, 2)}\n`, 'utf8');
+  return outPath;
+}
+
 export async function submitHallRecipe(
   config: ComfyConfig,
   modelHubService: ModelHubService,
@@ -698,11 +972,25 @@ export async function submitHallRecipe(
   apiUrlOverride?: string
 ): Promise<RecipeHallSubmitResult> {
   const sanitized = sanitizeSubmissionPayload(payload);
-  if (sanitized.items.length === 0) {
+  if (sanitized.entryKind === 'recipe' && sanitized.items.length === 0) {
     return {
       ok: false,
       mode: 'github-issue-browser',
-      message: '方案至少需要包含 1 支有效 LoRA 才能投稿'
+      message: '配方方案至少需要包含 1 支有效 LoRA 才能投稿'
+    };
+  }
+  if (sanitized.entryKind === 'workflow' && !sanitized.workflowJson) {
+    return {
+      ok: false,
+      mode: 'github-issue-browser',
+      message: '请先载入或选择一个有效的 ComfyUI 工作流 (.json) 再分享'
+    };
+  }
+  if (sanitized.entryKind === 'prompt' && !sanitized.samplePrompt) {
+    return {
+      ok: false,
+      mode: 'github-issue-browser',
+      message: '请填写正向提示词或风格预设内容再分享'
     };
   }
 
@@ -734,7 +1022,7 @@ export async function submitHallRecipe(
           ...sanitized,
           previewDataUrl
         }),
-        timeoutMs: 20000
+        timeoutMs: 25000
       });
       if (!res.ok) {
         const text = await res.text().catch(() => '');
@@ -757,8 +1045,8 @@ export async function submitHallRecipe(
         mode: 'api',
         entryId,
         message: prepared.error
-          ? `配方已直传至社区大厅（${prepared.error}）`
-          : '配方与展示图已成功发布到社区大厅，刷新即可看到！'
+          ? `分享内容已直传至社区大厅（${prepared.error}）`
+          : '已成功发布到社区大厅，刷新即可看到！'
       };
     } catch (err) {
       return {
@@ -776,51 +1064,89 @@ export async function submitHallRecipe(
   const token = String(config.recipeHallToken || config.modelHub?.githubToken || '').trim();
   let embeddedPreviewUrl = sanitized.previewUrl || '';
 
-  if (token && payload.previewImagePath) {
+  if (token) {
     try {
       const perm = await checkGitHubRepoPermissions(modelHubService, repo, token);
       if (perm.canDirectPublish) {
-        const prepared = preparePreviewImageBuffer(payload.previewImagePath);
-        if (prepared.buffer && prepared.ext) {
-          const uploaded = await uploadGitHubPreviewImage(
+        const ghHeaders: Record<string, string> = {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'User-Agent': `NekoWorkbench/${getCurrentAppVersion()}`
+        };
+        if (payload.previewImagePath) {
+          const prepared = preparePreviewImageBuffer(payload.previewImagePath);
+          if (prepared.buffer && prepared.ext) {
+            const uploaded = await uploadGitHubPreviewImage(
+              modelHubService,
+              repo,
+              ghHeaders,
+              sanitized.id,
+              prepared.buffer,
+              prepared.ext
+            );
+            if (uploaded.relPath) {
+              sanitized.previewUrl = uploaded.relPath;
+              embeddedPreviewUrl = `https://raw.githubusercontent.com/${repo}/main/${uploaded.relPath}`;
+            }
+          }
+        }
+        if (sanitized.entryKind === 'workflow' && sanitized.workflowJson) {
+          const uploadedWf = await uploadGitHubWorkflowJson(
             modelHubService,
             repo,
-            {
-              Accept: 'application/vnd.github+json',
-              Authorization: `Bearer ${token}`,
-              'Content-Type': 'application/json',
-              'User-Agent': `NekoWorkbench/${getCurrentAppVersion()}`
-            },
+            ghHeaders,
             sanitized.id,
-            prepared.buffer,
-            prepared.ext
+            sanitized.workflowJson
           );
-          if (uploaded.relPath) {
-            sanitized.previewUrl = uploaded.relPath;
-            embeddedPreviewUrl = `https://raw.githubusercontent.com/${repo}/main/${uploaded.relPath}`;
+          if (uploadedWf.relPath) {
+            sanitized.workflowUrl = uploadedWf.relPath;
+            sanitized.workflowJson = undefined;
           }
         }
       }
     } catch {
-      // Ignore preview upload failure on submission
+      // Ignore direct asset upload failure on submission
     }
   }
 
-  const fullJsonText = JSON.stringify(sanitized, null, 2);
-  const issueBody = [
-    '<!-- neko-recipe-submission-v1 -->',
-    `> 作者：\`${sanitized.author}\` | 系列：\`${sanitized.targetFamily.toUpperCase()}\` | 分组：\`${sanitized.group}\`${sanitized.nsfw ? ' | 标记：`NSFW / R18`' : ''}`,
-    '',
-    '### 展示图（GitHub Issue 页面投稿请直接把本地图片拖到此处或 Ctrl+V 粘贴，无需手动改链接）',
-    embeddedPreviewUrl ? `![${sanitized.name}](${embeddedPreviewUrl})` : '',
-    '',
-    '### 脱敏配方 JSON（工作台自动生成，请勿修改代码块结构）',
-    '```json',
-    fullJsonText,
-    '```'
-  ]
-    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
-    .join('\n');
+  const issuePrefix =
+    sanitized.entryKind === 'workflow'
+      ? '[Workflow Submission]'
+      : sanitized.entryKind === 'prompt'
+        ? '[Prompt Submission]'
+        : '[Recipe Submission]';
+  const kindLabel =
+    sanitized.entryKind === 'workflow'
+      ? '工作流 (.json)'
+      : sanitized.entryKind === 'prompt'
+        ? '提示词 / 风格预设'
+        : 'LoRA 配方方案';
+
+  const issuePayloadObj: Record<string, unknown> = { ...sanitized };
+  if (sanitized.entryKind !== 'workflow' || !issuePayloadObj.workflowJson) {
+    delete issuePayloadObj.workflowJson;
+  }
+  const fullJsonText = JSON.stringify(issuePayloadObj, null, 2);
+
+  const buildIssueBodyText = (jsonStr: string, extraWorkflowHint = '') =>
+    [
+      '<!-- neko-recipe-submission-v1 -->',
+      `> 类型：\`${kindLabel}\` | 作者：\`${sanitized.author}\` | 系列：\`${sanitized.targetFamily.toUpperCase()}\` | 分组：\`${sanitized.group}\`${sanitized.nsfw ? ' | 标记：`NSFW / R18`' : ''}`,
+      '',
+      '### 展示图（GitHub Issue 页面投稿请直接把本地图片拖到此处或 Ctrl+V 粘贴，无需手动改链接）',
+      embeddedPreviewUrl ? `![${sanitized.name}](${embeddedPreviewUrl})` : '',
+      extraWorkflowHint,
+      '',
+      '### 脱敏社区分享 JSON（工作台自动生成，请勿修改代码块结构）',
+      '```json',
+      jsonStr,
+      '```'
+    ]
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+      .join('\n');
+
+  const issueBody = buildIssueBodyText(fullJsonText);
 
   if (token) {
     try {
@@ -835,11 +1161,11 @@ export async function submitHallRecipe(
             'User-Agent': `NekoWorkbench/${getCurrentAppVersion()}`
           },
           body: JSON.stringify({
-            title: `[Recipe Submission] ${sanitized.name}`,
+            title: `${issuePrefix} ${sanitized.name}`,
             body: issueBody,
             labels: ['recipe-submission']
           }),
-          timeoutMs: 15000
+          timeoutMs: 18000
         }
       );
       if (res.ok) {
@@ -849,7 +1175,7 @@ export async function submitHallRecipe(
           mode: 'github-issue-api',
           issueUrl: data.html_url,
           entryId: sanitized.id,
-          message: '已通过 GitHub API 创建投稿 Issue，仓库审核入库后即可在大厅看到！'
+          message: '已通过 GitHub API 创建社区投稿 Issue，仓库审核入库后即可在「社区」看到！'
         };
       }
     } catch {
@@ -857,28 +1183,30 @@ export async function submitHallRecipe(
     }
   }
 
-  // Browser prefill with safe URL length limit (~6000 chars)
+  // Browser prefill with safe URL length limit (~5200 encoded chars)
+  let savedWorkflowPath = '';
   let urlBody = issueBody;
   let bodyTruncated = false;
-  if (encodeURIComponent(urlBody).length > 5200 && sanitized.samplePrompt) {
+
+  if (sanitized.entryKind === 'workflow' && sanitized.workflowJson) {
+    const metaOnlyObj = { ...issuePayloadObj };
+    delete metaOnlyObj.workflowJson;
+    const candidateWithFullWf = buildIssueBodyText(fullJsonText);
+    if (encodeURIComponent(candidateWithFullWf).length > 5200) {
+      savedWorkflowPath = saveLocalWorkflowSubmissionFile(sanitized.name, sanitized.workflowJson);
+      urlBody = buildIssueBodyText(
+        JSON.stringify(metaOnlyObj, null, 2),
+        '\n### 工作流文件（请把工作台刚刚导出到下载目录的 `_community_workflow.json` 直接拖到此处附件区）'
+      );
+      bodyTruncated = true;
+    }
+  } else if (encodeURIComponent(urlBody).length > 5200 && sanitized.samplePrompt) {
     bodyTruncated = true;
     const trimmedObj = {
-      ...sanitized,
+      ...issuePayloadObj,
       samplePrompt: `${sanitized.samplePrompt.slice(0, 180)}...(truncated in URL, full JSON copied to clipboard)`
     };
-    urlBody = [
-      '<!-- neko-recipe-submission-v1 -->',
-      `> 作者：\`${sanitized.author}\` | 系列：\`${sanitized.targetFamily.toUpperCase()}\``,
-      '',
-      '### 展示图（请直接把截图拖入此处）',
-      embeddedPreviewUrl ? `![${sanitized.name}](${embeddedPreviewUrl})` : '',
-      '',
-      '```json',
-      JSON.stringify(trimmedObj, null, 2),
-      '```'
-    ]
-      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
-      .join('\n');
+    urlBody = buildIssueBodyText(JSON.stringify(trimmedObj, null, 2));
   }
 
   let copiedImage = false;
@@ -898,17 +1226,27 @@ export async function submitHallRecipe(
       copiedImage = false;
     }
   }
-  if (!copiedImage) {
+  if (!copiedImage && !savedWorkflowPath) {
     clipboard.writeText(fullJsonText);
   }
 
   const issueUrl =
     `https://github.com/${repo}/issues/new?` +
-    `title=${encodeURIComponent(`[Recipe Submission] ${sanitized.name}`)}` +
+    `title=${encodeURIComponent(`${issuePrefix} ${sanitized.name}`)}` +
     `&labels=${encodeURIComponent('recipe-submission')}` +
     `&body=${encodeURIComponent(urlBody)}`;
 
   await shell.openExternal(issueUrl);
+  if (savedWorkflowPath) {
+    shell.showItemInFolder(savedWorkflowPath);
+    return {
+      ok: true,
+      mode: 'github-issue-browser',
+      issueUrl,
+      entryId: sanitized.id,
+      message: `已打开 GitHub 投稿页并自动导出脱敏工作流到：${savedWorkflowPath}（拖入 Issue 编辑框附件区后点 Submit 即可）`
+    };
+  }
   return {
     ok: true,
     mode: 'github-issue-browser',
@@ -977,11 +1315,16 @@ function parseIssueRecipeEntry(
   fallbackId: string
 ): { entry: OnlineRecipeHallEntry | null; parseError?: string } {
   const blocks = [...issueBody.matchAll(/```json\s*([\s\S]*?)\s*```/gi)];
+  const wfLinkMatch =
+    /\[[^\]]*\.json[^\]]*\]\((https?:\/\/[^\s)]+)\)/i.exec(issueBody) ||
+    /(https:\/\/github\.com\/user-attachments\/files\/[^\s)]+\.json)/i.exec(issueBody);
+
   for (const m of blocks) {
     try {
       const raw = JSON.parse(m[1]) as Record<string, unknown>;
-      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) continue;
-      const items = raw.items
+      if (!raw || typeof raw !== 'object') continue;
+      const rawItems = Array.isArray(raw.items) ? raw.items : [];
+      const items = rawItems
         .map((it, idx) => {
           if (!it || typeof it !== 'object') return null;
           const obj = it as Record<string, unknown>;
@@ -996,7 +1339,23 @@ function parseIssueRecipeEntry(
         })
         .filter((x): x is { index: number; lora: string; strength: number } => Boolean(x));
 
-      if (items.length === 0) continue;
+      const workflowJson =
+        raw.workflowJson && typeof raw.workflowJson === 'object' && !Array.isArray(raw.workflowJson)
+          ? (raw.workflowJson as Record<string, unknown>)
+          : undefined;
+      const workflowUrl =
+        (raw.workflowUrl ? String(raw.workflowUrl).trim() : undefined) ||
+        (wfLinkMatch ? wfLinkMatch[1] : undefined);
+      const entryKind = normalizeEntryKind(raw, Boolean(workflowUrl || workflowJson));
+      const samplePrompt = raw.samplePrompt
+        ? String(raw.samplePrompt).trim()
+        : raw.prompt
+          ? String(raw.prompt).trim()
+          : undefined;
+
+      if (entryKind === 'recipe' && items.length === 0) continue;
+      if (entryKind === 'workflow' && !workflowUrl && !workflowJson) continue;
+      if (entryKind === 'prompt' && !samplePrompt) continue;
 
       const mdImg = /!\[[^\]]*\]\((https?:\/\/[^\s)]+)\)/i.exec(issueBody);
       const htmlImg = /<img[^>]+src=["'](https?:\/\/[^"']+)["']/i.exec(issueBody);
@@ -1008,16 +1367,21 @@ function parseIssueRecipeEntry(
       const tags = Array.isArray(raw.tags)
         ? raw.tags.map((t) => String(t || '').trim()).filter(Boolean)
         : undefined;
+      const requiredModels = Array.isArray(raw.requiredModels)
+        ? raw.requiredModels.map((x) => stripAbsolutePathPrefix(String(x || ''))).filter(Boolean)
+        : undefined;
+      const nodeCount = Number(raw.nodeCount);
 
       return {
         entry: {
           id: String(raw.id || fallbackId).trim(),
+          entryKind,
           name: String(raw.name || '未命名投稿').trim(),
           targetFamily: raw.targetFamily === 'moss' ? 'moss' : 'krea2',
           baseModel: raw.baseModel ? stripAbsolutePathPrefix(String(raw.baseModel)) : undefined,
           description: String(raw.description || '').trim(),
           items,
-          samplePrompt: raw.samplePrompt ? String(raw.samplePrompt).trim() : undefined,
+          samplePrompt,
           group: raw.group ? String(raw.group).trim() : '社区投稿',
           author: String(raw.author || issueAuthor || '社区猫友').trim(),
           tags,
@@ -1026,6 +1390,20 @@ function parseIssueRecipeEntry(
           sourceUrl: issueUrl || undefined,
           publishedAt: issueCreatedAt ? issueCreatedAt.slice(0, 10) : undefined,
           workflowHint: raw.workflowHint ? String(raw.workflowHint).trim() : undefined,
+          workflowUrl,
+          workflowJson,
+          workflowCategory: normalizeWorkflowCategory(raw.workflowCategory),
+          requiredModels: requiredModels && requiredModels.length > 0 ? requiredModels : undefined,
+          nodeCount: Number.isFinite(nodeCount) && nodeCount > 0 ? nodeCount : undefined,
+          promptKind:
+            entryKind === 'prompt'
+              ? raw.promptKind === 'template'
+                ? 'template'
+                : 'preset'
+              : undefined,
+          promptCategory: raw.promptCategory ? String(raw.promptCategory).trim() : undefined,
+          negativePrompt: raw.negativePrompt ? String(raw.negativePrompt).trim() : undefined,
+          aspectRatio: raw.aspectRatio ? String(raw.aspectRatio).trim() : undefined,
           nsfw: Boolean(raw.nsfw) || Boolean(tags?.some((t) => /^(nsfw|r18|r-18|18\+)$/i.test(t)))
         }
       };
@@ -1033,7 +1411,7 @@ function parseIssueRecipeEntry(
       // try next code block
     }
   }
-  return { entry: null, parseError: '未找到有效的 ```json``` 配方代码块' };
+  return { entry: null, parseError: '未找到有效的 ```json``` 社区分享代码块' };
 }
 
 async function checkGitHubRepoPermissions(
@@ -1113,9 +1491,14 @@ function isRecipeSubmissionIssue(
     )
     .filter(Boolean);
   if (labels.includes('approved')) return false;
-  if (labels.includes('recipe-submission')) return true;
-  if (/^\s*\[Recipe Submission\]/i.test(String(iss.title || ''))) return true;
-  if (String(iss.body || '').includes('neko-recipe-submission-v1')) return true;
+  if (labels.includes('recipe-submission') || labels.includes('community-submission')) return true;
+  if (/^\s*\[(?:Recipe|Workflow|Prompt) Submission\]/i.test(String(iss.title || ''))) return true;
+  if (
+    String(iss.body || '').includes('neko-recipe-submission-v1') ||
+    String(iss.body || '').includes('neko-community-submission-v1')
+  ) {
+    return true;
+  }
   return parsedEntry !== null;
 }
 
@@ -1448,8 +1831,47 @@ export async function approveHallSubmission(
       }
     }
 
+    let finalWorkflowUrl = rawEntry.workflowUrl;
+    if (rawEntry.entryKind === 'workflow') {
+      let workflowObj = rawEntry.workflowJson;
+      if (!workflowObj && finalWorkflowUrl && /^https?:\/\//i.test(finalWorkflowUrl)) {
+        try {
+          const wfRes = await modelHubService.hubFetch(finalWorkflowUrl, {
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': `NekoWorkbench/${getCurrentAppVersion()}`
+            },
+            timeoutMs: 15000
+          });
+          if (wfRes.ok) {
+            const parsedWf = JSON.parse(await wfRes.text()) as unknown;
+            if (parsedWf && typeof parsedWf === 'object' && !Array.isArray(parsedWf)) {
+              workflowObj = parsedWf as Record<string, unknown>;
+            }
+          }
+        } catch {
+          // keep external workflowUrl if fetch fails
+        }
+      }
+      if (workflowObj) {
+        const uploadedWf = await uploadGitHubWorkflowJson(
+          modelHubService,
+          repo,
+          ghHeaders,
+          recipeId,
+          workflowObj
+        );
+        if (uploadedWf.relPath) {
+          finalWorkflowUrl = uploadedWf.relPath;
+        }
+      }
+    }
+
     const cleanEntry: Record<string, unknown> = {
       id: recipeId,
+      ...(rawEntry.entryKind && rawEntry.entryKind !== 'recipe'
+        ? { entryKind: rawEntry.entryKind }
+        : {}),
       name: rawEntry.name,
       targetFamily: rawEntry.targetFamily,
       group: rawEntry.group || '社区投稿',
@@ -1457,6 +1879,16 @@ export async function approveHallSubmission(
       ...(rawEntry.baseModel ? { baseModel: rawEntry.baseModel } : {}),
       description: rawEntry.description || '',
       ...(finalPreviewUrl ? { previewUrl: finalPreviewUrl } : {}),
+      ...(finalWorkflowUrl ? { workflowUrl: finalWorkflowUrl } : {}),
+      ...(rawEntry.workflowCategory ? { workflowCategory: rawEntry.workflowCategory } : {}),
+      ...(rawEntry.requiredModels && rawEntry.requiredModels.length > 0
+        ? { requiredModels: rawEntry.requiredModels }
+        : {}),
+      ...(rawEntry.nodeCount ? { nodeCount: rawEntry.nodeCount } : {}),
+      ...(rawEntry.promptKind ? { promptKind: rawEntry.promptKind } : {}),
+      ...(rawEntry.promptCategory ? { promptCategory: rawEntry.promptCategory } : {}),
+      ...(rawEntry.negativePrompt ? { negativePrompt: rawEntry.negativePrompt } : {}),
+      ...(rawEntry.aspectRatio ? { aspectRatio: rawEntry.aspectRatio } : {}),
       ...(rawEntry.tags && rawEntry.tags.length > 0 ? { tags: rawEntry.tags } : {}),
       items: rawEntry.items,
       ...(rawEntry.samplePrompt ? { samplePrompt: rawEntry.samplePrompt } : {}),
@@ -1795,6 +2227,7 @@ export async function deleteHallRecipe(
     const existingEntries = Array.isArray(parsedIndex?.entries)
       ? (parsedIndex.entries as Array<Record<string, unknown>>)
       : [];
+    const targetEntry = existingEntries.find((e) => e && String(e.id || '') === cleanId);
     const nextEntries = existingEntries.filter((e) => e && String(e.id || '') !== cleanId);
     if (nextEntries.length === existingEntries.length) {
       return { ok: false, message: `未在仓库 recipes/index.json 中找到方案 ${cleanId}` };
@@ -1824,6 +2257,27 @@ export async function deleteHallRecipe(
     );
     if (!putRes.ok) {
       return { ok: false, message: `提交删除到 recipes/index.json 失败: HTTP ${putRes.status}` };
+    }
+
+    const oldPreviewRel = String(targetEntry?.previewUrl || '').trim();
+    if (oldPreviewRel.startsWith('recipes/previews/')) {
+      await deleteGitHubRepoFileIfExists(
+        modelHubService,
+        repo,
+        ghHeaders,
+        oldPreviewRel,
+        `recipes: remove preview for ${cleanId}`
+      );
+    }
+    const oldWorkflowRel = String(targetEntry?.workflowUrl || '').trim();
+    if (oldWorkflowRel.startsWith('recipes/workflows/')) {
+      await deleteGitHubRepoFileIfExists(
+        modelHubService,
+        repo,
+        ghHeaders,
+        oldWorkflowRel,
+        `recipes: remove workflow for ${cleanId}`
+      );
     }
 
     await purgeJsDelivrHallCache(modelHubService, repo);

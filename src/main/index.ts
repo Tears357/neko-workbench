@@ -47,6 +47,7 @@ import {
   COMPILER_LOWERED_NODE_TYPES,
   applyOverridesToLiteGraph,
   compileLiteGraphToApiPrompt,
+  detectWorkflowBaseModel,
   extractComboOptionsFromSpec,
   extractEditableControls,
   extractWorkflowModelDeps,
@@ -72,6 +73,7 @@ import type {
   ModelHubConfig,
   OnlineRecipeHallEntry,
   OutputImageRef,
+  PreparedCommunityWorkflow,
   PresetCoverMap,
   ThemeTone,
   WorkflowCategory,
@@ -121,6 +123,7 @@ import {
   approveHallSubmission,
   checkHallAdminPermission,
   deleteHallRecipe,
+  fetchHallWorkflowJson,
   fetchOnlineRecipeHall,
   fetchPendingHallSubmissions,
   installHallRecipe,
@@ -1304,6 +1307,73 @@ function registerIpc(): void {
   );
 
   ipcMain.handle(
+    'workflow:prepareCommunityShare',
+    async (
+      _e,
+      payload: { rawWorkflow: unknown; overrides?: WorkflowOverrides }
+    ): Promise<PreparedCommunityWorkflow> => {
+      const baked = payload.overrides
+        ? applyOverridesToLiteGraph(payload.rawWorkflow, payload.overrides)
+        : payload.rawWorkflow;
+      const addon = loadPrivateAddon(currentConfig.privateAddonDir);
+      const privateLoraNames: string[] = [];
+      for (const list of Object.values(addon.loraCatalogs)) {
+        for (const item of list) {
+          if (item.lora) privateLoraNames.push(item.lora);
+        }
+      }
+      const { sanitizedWorkflow, report } = sanitizeWorkflowForPublic(baked, privateLoraNames);
+      const wfObj =
+        sanitizedWorkflow && typeof sanitizedWorkflow === 'object' && !Array.isArray(sanitizedWorkflow)
+          ? (sanitizedWorkflow as Record<string, unknown>)
+          : {};
+      const deps = extractWorkflowModelDeps(wfObj);
+      const requiredModels = Array.from(
+        new Set(deps.map((d) => String(d.filename || '').trim()).filter(Boolean))
+      );
+      const nodeCount = Array.isArray(wfObj.nodes)
+        ? wfObj.nodes.length
+        : Object.keys(wfObj).length;
+      const detected = detectWorkflowBaseModel(wfObj, '', currentConfig.baseModelRules || []);
+      const baseModel =
+        detected.defaultModelFile ||
+        (detected.baseModel && detected.baseModel !== '未分类' ? detected.baseModel : undefined);
+      const controls = extractEditableControls(wfObj);
+      const posControl = controls.find(
+        (c): c is Extract<(typeof controls)[number], { kind: 'prompt' }> =>
+          c.kind === 'prompt' && !c.isNegative && Boolean(c.text.trim())
+      );
+      const negControl = controls.find(
+        (c): c is Extract<(typeof controls)[number], { kind: 'prompt' }> =>
+          c.kind === 'prompt' && c.isNegative && Boolean(c.text.trim())
+      );
+      const nodeTypes = extractWorkflowNodeTypes(wfObj);
+      let category: WorkflowCategory = 'txt2img';
+      if (
+        nodeTypes.some((t) => /video|vhs_videocombine|saveanimated|wan|ltx/i.test(t.nodeType)) ||
+        controls.some((c) => c.kind === 'video')
+      ) {
+        category = 'video';
+      } else if (detected.family === 'moss') {
+        category = 'moss';
+      } else if (controls.some((c) => c.kind === 'image')) {
+        category = 'img2img';
+      }
+
+      return {
+        sanitizedWorkflow: wfObj,
+        report,
+        requiredModels,
+        nodeCount,
+        baseModel,
+        category,
+        positivePrompt: posControl?.text,
+        negativePrompt: negControl?.text
+      };
+    }
+  );
+
+  ipcMain.handle(
     'workflow:checkDeps',
     async (
       _e,
@@ -1584,6 +1654,15 @@ function registerIpc(): void {
     'recipes:installHallEntry',
     (_e, entry: OnlineRecipeHallEntry, targetGroup?: string) =>
       installHallRecipe(entry, targetGroup, modelHubService)
+  );
+  ipcMain.handle(
+    'recipes:loadHallWorkflow',
+    (
+      _e,
+      entry: OnlineRecipeHallEntry,
+      repoOverride?: string,
+      apiUrlOverride?: string
+    ) => fetchHallWorkflowJson(currentConfig, modelHubService, entry, repoOverride, apiUrlOverride)
   );
   ipcMain.handle(
     'recipes:submitHall',

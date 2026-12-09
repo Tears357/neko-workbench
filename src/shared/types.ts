@@ -164,7 +164,7 @@ export interface McpK2EditorialInput {
 }
 
 export interface McpUiCommand {
-  tab?: 'create' | 'video' | 'interrogate' | 'gallery' | 'models';
+  tab?: 'create' | 'video' | 'interrogate' | 'community' | 'recipes' | 'gallery' | 'models';
   presetId?: string;
   workflowPath?: string;
   positivePrompt?: string;
@@ -270,11 +270,23 @@ export interface CustomRecipe extends LoraRecipe {
   notes?: string;
 }
 
+export type CommunityEntryKind = 'recipe' | 'workflow' | 'prompt';
+
 export interface OnlineRecipeHallEntry extends LoraRecipe {
+  entryKind?: CommunityEntryKind;
   previewUrl?: string;
   sourceUrl?: string;
   publishedAt?: string;
   workflowHint?: string;
+  workflowUrl?: string;
+  workflowJson?: Record<string, unknown>;
+  workflowCategory?: WorkflowCategory;
+  requiredModels?: string[];
+  nodeCount?: number;
+  promptKind?: UserPromptKind;
+  promptCategory?: string;
+  negativePrompt?: string;
+  aspectRatio?: string;
   likes?: number;
   downloads?: number;
   nsfw?: boolean;
@@ -294,6 +306,7 @@ export interface OnlineRecipeHallResult {
 }
 
 export interface RecipeHallSubmissionPayload {
+  entryKind?: CommunityEntryKind;
   name: string;
   targetFamily: 'krea2' | 'moss';
   baseModel?: string;
@@ -304,9 +317,28 @@ export interface RecipeHallSubmissionPayload {
   author: string;
   tags?: string[];
   workflowHint?: string;
+  workflowJson?: Record<string, unknown>;
+  workflowCategory?: WorkflowCategory;
+  requiredModels?: string[];
+  nodeCount?: number;
+  promptKind?: UserPromptKind;
+  promptCategory?: string;
+  negativePrompt?: string;
+  aspectRatio?: string;
   nsfw?: boolean;
   previewImagePath?: string;
   previewUrl?: string;
+}
+
+export interface PreparedCommunityWorkflow {
+  sanitizedWorkflow: Record<string, unknown>;
+  report: SanitizeReport;
+  requiredModels: string[];
+  nodeCount: number;
+  baseModel?: string;
+  category?: WorkflowCategory;
+  positivePrompt?: string;
+  negativePrompt?: string;
 }
 
 export interface RecipeHallSubmitResult {
