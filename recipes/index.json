@@ -37,7 +37,7 @@
       ],
       "items": [],
       "samplePrompt": "@painterly cine，鬼针草风格，16:9 horizontal composition, hand-drawn Japanese anime film still, fine expressive lineart, soft cel shading, clear sunlit water, leisurely summer atmosphere. A young adult woman with dark auburn hair in a loose braid kneels at a shallow riverbank, lowering a folded paper boat onto the current with both hands, relaxed pleased smile. Clear water flows around rounded stones, a small wicker picnic basket and a folded blue cloth beside her, a wooden footbridge across the river, tall trees leaning over the water. Bright early-afternoon sunlight filters through the canopy, scattering leaf patterns across her shoulders and the riverbed.",
-      "workflowHint": "负向一律留空走 ConditioningZeroOut；cfg 必须 1.0，改大会糊。4 步已是这套 LoRA 的收敛点，加步数只涨时间不涨质量。7 个 LoRA 缺一个都跑不出原图质感，尤其第 1 支（4 步蒸馏）和第 3 支（主画风）。",
+      "workflowHint": "负向一律留空走 ConditioningZeroOut；cfg 必须 1.0，改大会糊。4 步已是这套 LoRA 的收敛点，加步数只涨时间不涨质量。7 支 LoRA 缺一支都跑不出原图质感，尤其第 1 支（4 步蒸馏）和第 3 支（主画风）。提示词开头两段是画风开关：@painterly cine（其五触发词）+ 鬼针草风格（Chen bin 触发词），必须留着。节点依赖：其余全是 ComfyUI 原生（ModelAttentionBackend 属 comfy_extras）；另有 3 个 easy cleanGpuUsed 是 ComfyUI-Easy-Use 插件的，没装就删掉这 3 个节点——它只是阶段间清显存，删了不影响出图，8G 卡建议装。",
       "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/11",
       "publishedAt": "2026-12-10",
       "workflowJson": {
