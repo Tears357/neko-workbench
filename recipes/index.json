@@ -1,7 +1,45 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-10",
   "entries": [
+    {
+      "id": "community-mxhazz0f",
+      "name": "k2大肥鱼调色配方",
+      "targetFamily": "krea2",
+      "group": "社区投稿",
+      "author": "风间琉璃",
+      "baseModel": "Krea-2/krea2_turbo_int8_convrot.safetensors",
+      "description": "保存自 K2 白垩光标准档（猫猫工作台优化版）",
+      "items": [
+        {
+          "index": 1,
+          "lora": "wlop_c1-st4000.safetensors",
+          "strength": 0.51
+        },
+        {
+          "index": 2,
+          "lora": "Krea2Rella_c1-st8000.safetensors",
+          "strength": 0.51
+        },
+        {
+          "index": 3,
+          "lora": "Amionstyle Krea2.safetensors",
+          "strength": 0.75
+        },
+        {
+          "index": 4,
+          "lora": "z3zz4-k2-4_c1-st5000.safetensors",
+          "strength": 0.44
+        },
+        {
+          "index": 5,
+          "lora": "krea2-masterpieces-v51.safetensors",
+          "strength": 0.51
+        }
+      ],
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/10",
+      "publishedAt": "2026-12-10"
+    },
     {
       "id": "community-mxegsvrm",
       "name": "日式半厚涂柔和",
