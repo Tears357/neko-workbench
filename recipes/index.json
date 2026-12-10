@@ -3,6 +3,55 @@
   "updatedAt": "2026-12-10",
   "entries": [
     {
+      "id": "community-mxhhb108",
+      "name": "18_MOSS_七槽_群友复刻_16比9 配方",
+      "targetFamily": "moss",
+      "group": "社区投稿",
+      "author": "✨ζ何渡夕阳ོ往昔璀璨ꦿ",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors",
+      "description": "群友图七槽复刻（7 槽）· 顺序不能换：4步蒸馏在最前，细节微调在最后，可以按槽切换你需要的其它画风。",
+      "items": [
+        {
+          "index": 1,
+          "lora": "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+          "strength": 1
+        },
+        {
+          "index": 2,
+          "lora": "moss/Chen bin_MOSS-TS.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 3,
+          "lora": "moss/kzmynon-moss-v2-sec-comfy.safetensors",
+          "strength": 1.2
+        },
+        {
+          "index": 4,
+          "lora": "moss/Moss-nai5-其三.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 5,
+          "lora": "moss/Moss-画风-nai(其五).safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 6,
+          "lora": "moss/moss-masterpieces-moss-timestep.safetensors",
+          "strength": 0.75
+        },
+        {
+          "index": 7,
+          "lora": "moss/target-epoch0150-step000150.safetensors",
+          "strength": 1
+        }
+      ],
+      "samplePrompt": "@painterly cine，鬼针草风格，16:9 horizontal composition, hand-drawn Japanese anime film still, original adult woman, fine expressive lineart, soft cel shading, clear sunlit water, leisurely summer atmosphere.\n\nA young adult woman with dark auburn hair in a loose braid kneels at a shallow riverbank. She wears a pale-lavender T-shirt, light shorts, and rolled-up canvas shoes. She lowers a folded paper boa",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/14",
+      "publishedAt": "2026-12-10"
+    },
+    {
       "id": "community-mxhe421v",
       "name": "半写实风格  moss底模",
       "targetFamily": "moss",
