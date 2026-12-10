@@ -3,6 +3,78 @@
   "updatedAt": "2026-12-10",
   "entries": [
     {
+      "id": "community-mxhe421v",
+      "name": "半写实风格  moss底模",
+      "targetFamily": "moss",
+      "group": "社区投稿",
+      "author": "次元硅基猫娘喵",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors",
+      "description": "保存自 绘世MOSS工作流_PowerLora_11层.json",
+      "tags": [
+        "半写实3d cg"
+      ],
+      "items": [
+        {
+          "index": 1,
+          "lora": "moss/moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+          "strength": 1
+        },
+        {
+          "index": 2,
+          "lora": "moss/MOSS_Semi-realistic_Render.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 3,
+          "lora": "moss/target-epoch0150-step000150.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 4,
+          "lora": "moss/moss_context_detaile_tweaker_20261018_rank2.safetensors",
+          "strength": 0.2
+        },
+        {
+          "index": 5,
+          "lora": "moss/NIJI SWEET SPOT_MOSS_V1A.safetensors",
+          "strength": 0.6
+        },
+        {
+          "index": 6,
+          "lora": "moss/moss-masterpieces-moss-timestep.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 7,
+          "lora": "moss/sky02mossv1.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 8,
+          "lora": "moss/moss_lighting_slider-epoch0100.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 9,
+          "lora": "moss/shuangbatian-lora2k-comfy.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 10,
+          "lora": "moss/rebelmidjourney_(MOSS-Image).safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 11,
+          "lora": "moss/Moss-Afterlight-V1.safetensors",
+          "strength": 0.8
+        }
+      ],
+      "samplePrompt": "半写实风格，16:9 横屏，日系动画电影的一帧。灰蓝、旧木褐、米白三色撑住整张：灰蓝是窗外的雨和窗玻璃，旧木褐是窗台和地板，米白只在书页和她衬衫上。\n\n她坐在窗台下的地板上，身体落在画宽 38%，头顶落在画高 32%，下缘裁在膝盖，相机与她坐着的眼睛齐高、平视。画面停在她从书里抬起眼的那一瞬：右手还捏着书页的下角、没松开，左手搭在膝盖上，手指松着。\n\n书摊在...(truncated in URL, full JSON copied to clipboard)",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/12",
+      "publishedAt": "2026-12-10"
+    },
+    {
       "id": "community-mxhazz0f",
       "name": "k2大肥鱼调色配方",
       "targetFamily": "krea2",
