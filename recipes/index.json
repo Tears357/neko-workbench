@@ -3,6 +3,45 @@
   "updatedAt": "2026-12-10",
   "entries": [
     {
+      "id": "community-moss-7slot-16x9-4k",
+      "entryKind": "workflow",
+      "name": "MOSS 七槽·复刻原图 16:9 真4K",
+      "targetFamily": "moss",
+      "group": "MOSS 工作流",
+      "author": "milkysun",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors",
+      "description": "MOSS-Image INT8 底模 + 七槽 LoRA 串联，4 步 euler / cfg 1.0 / denoise 1.0，1888×1056 原生 16:9 直出。参数与 LoRA 栈逐字复刻参考图 PNG 内嵌的 prompt 图，适合「给一句描述就要一张电影感横版插画」的场景；8G 显存可跑，无需续跑放大。7 个 LoRA 需放在 models\\loras\\moss\\ 下。",
+      "previewUrl": "recipes/previews/community-moss-7slot-16x9-4k.png",
+      "workflowUrl": "recipes/workflows/16_MOSS_七槽_复刻原图_16比9.json",
+      "workflowCategory": "txt2img",
+      "requiredModels": [
+        "moss_image_sft_int8_convrot.safetensors",
+        "flux2-vae.safetensors",
+        "qwen3.5_9b_w4a8_gptq.safetensors",
+        "moss/moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+        "moss/Chen bin_MOSS-TS.safetensors",
+        "moss/kzmynon-moss-v2-sec-comfy.safetensors",
+        "moss/Moss-nai5-其三.safetensors",
+        "moss/Moss-画风-nai(其五).safetensors",
+        "moss/moss-masterpieces-moss-timestep.safetensors",
+        "moss/target-epoch0150-step000150.safetensors"
+      ],
+      "nodeCount": 20,
+      "tags": [
+        "MOSS",
+        "16:9",
+        "真4K",
+        "七槽LoRA",
+        "4步",
+        "8G可跑"
+      ],
+      "items": [],
+      "samplePrompt": "@painterly cine，鬼针草风格，16:9 horizontal composition, hand-drawn Japanese anime film still, fine expressive lineart, soft cel shading, clear sunlit water, leisurely summer atmosphere. A young adult woman with dark auburn hair in a loose braid kneels at a shallow riverbank, lowering a folded paper boat onto the current with both hands, relaxed pleased smile. Clear water flows around rounded stones, a small wicker picnic basket and a folded blue cloth beside her, a wooden footbridge across the river, tall trees leaning over the water. Bright early-afternoon sunlight filters through the canopy, scattering leaf patterns across her shoulders and the riverbed.",
+      "workflowHint": "负向一律留空走 ConditioningZeroOut；cfg 必须 1.0，改大会糊。4 步已是这套 LoRA 的收敛点，加步数只涨时间不涨质量。7 个 LoRA 缺一个都跑不出原图质感，尤其第 1 支（4 步蒸馏）和第 3 支（主画风）。",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/11",
+      "publishedAt": "2026-12-10"
+    },
+    {
       "id": "community-mxhe421v",
       "name": "半写实风格  moss底模",
       "targetFamily": "moss",
