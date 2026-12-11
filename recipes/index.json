@@ -1,7 +1,59 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-10",
+  "updatedAt": "2026-12-11",
   "entries": [
+    {
+      "id": "community-mxiwjoi6",
+      "name": "湿彩梦绘",
+      "targetFamily": "moss",
+      "group": "Moss",
+      "author": "漓",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors + qwen3.5_9b_w4a8_gptq(moss_image) + flux2-vae",
+      "description": "1.触发词写在正面词开头：@m8style,@painterly cine,@softglow_anime,@sby,blue archive\n2.CFG 固定 1.0，负面词留空",
+      "tags": [
+        "Moss"
+      ],
+      "items": [
+        {
+          "index": 1,
+          "lora": "HIKA-moss.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 2,
+          "lora": "Moss-nai5-其三.safetensors",
+          "strength": 0.2
+        },
+        {
+          "index": 3,
+          "lora": "Moss-画风-nai(其五).safetensors",
+          "strength": 0.2
+        },
+        {
+          "index": 4,
+          "lora": "sby2.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 5,
+          "lora": "ba_nai_style_moss_uma_v2.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 6,
+          "lora": "sei_moss_c1-st10000_fixed.safetensors",
+          "strength": 0.6
+        },
+        {
+          "index": 7,
+          "lora": "MOSS_Image_SFT_8_steps_dmd_Latest.safetensors",
+          "strength": 1
+        }
+      ],
+      "samplePrompt": "@painterly cine, @softglow_anime, masterpiece, best quality, newest, highres, full body, solo, 1girl, night, starry sky, dark blue background, field of blue flowers, floating petals, very long blue hair, twintails, hair between eyes, blue eyes, tilted mini top hat, black top hat with blue bow, slight smile, confident expression, parted lips, looking at viewer, sitting, bird on hand, white puffy long-sleeved shirt, grey vest, blue bowtie, grey cape, black pleated skirt, grey socks, black shoes, white daisies and blue flowers arranged around her, blue roses in the lower left, decorative golden floral frame patterns in the foreground, cool blue and white color palette, glowing light particles, soft rim lighting, gentle atmosphere, depth of field, detailed background.",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/16",
+      "publishedAt": "2026-12-11"
+    },
     {
       "id": "community-mxhhb108",
       "name": "18_MOSS_七槽_群友复刻_16比9 配方",
