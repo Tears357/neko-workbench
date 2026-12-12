@@ -90,4 +90,6 @@ npm run dist
 
 ## 使用许可
 
-[猫猫工作台非商业许可全文](./LICENSE) · 原作者 **Tears357**。已按 MIT 发布的 [v1.2.5](https://github.com/Tears357/neko-workbench/blob/v1.2.5/LICENSE) 和 [v1.2.6](https://github.com/Tears357/neko-workbench/blob/v1.2.6/LICENSE) 继续适用各自的 MIT 许可。
+[猫猫工作台非商业许可全文](./LICENSE) · 原作者 **Tears357**。已按 MIT 发布的 [v1.2.5](https://github.com/Tears357/neko-workbench/blob/v1.2.5/LICENSE) 和 [原版 v1.2.6](https://github.com/Tears357/neko-workbench/blob/fe81101ebb6ef911f22cac904e66166e3a2066e0/LICENSE) 继续适用各自的 MIT 许可。
+
+[适用范围与分发检查项](./LICENSE-CHECKLIST.md)
