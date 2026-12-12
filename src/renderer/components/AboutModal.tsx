@@ -1,4 +1,5 @@
 import React from 'react';
+import licenseText from '../../../LICENSE?raw';
 import { Coffee, ExternalLink, Github, Heart, Info, ShieldCheck, X } from 'lucide-react';
 import { BrandMark, SectionLabel } from './ui';
 
@@ -66,7 +67,7 @@ export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
                     猫猫工作台
                   </span>
                   <span className="pill pill-cyan tabular">v{ver}</span>
-                  <span className="pill pill-slate">MIT License</span>
+                  <span className="pill pill-slate">仅限非商业使用</span>
                   <span className="pill pill-emerald">0 MB 显存壳</span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4 }}>
@@ -79,13 +80,23 @@ export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
               禁用 Chromium GPU 硬件合成，把显存完整留给生图与视频推理；内置万能工作流反射、社区工作流/方案/词库共享、K2 可视化选图、MOSS 画板与 Agent MCP 接管。
             </div>
 
+            <details style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              <summary style={{ cursor: 'pointer' }}>许可更新版 · 原作者 Tears357 · 查看非商业许可全文</summary>
+              <pre
+                tabIndex={0}
+                style={{ maxHeight: '32vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text' }}
+              >
+                {licenseText}
+              </pre>
+            </details>
+
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={() => void window.workbench.openExternal(REPO_URL)}
               >
-                <Github size={12} /> GitHub 开源仓库 <ExternalLink size={11} />
+                <Github size={12} /> GitHub 源码仓库 <ExternalLink size={11} />
               </button>
               <button
                 type="button"
@@ -110,7 +121,7 @@ export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
           >
             <div style={{ flex: 1, minWidth: 220 }}>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                开源免费维护 · 欢迎支持作者继续更新
+                欢迎支持作者继续维护猫猫工作台
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 3 }}>
                 点击将直接调用系统默认浏览器打开爱发电主页，绝不内置任何网页组件

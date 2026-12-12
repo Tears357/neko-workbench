@@ -1,8 +1,21 @@
 # 猫猫工作台 (Neko Workbench · Zero-VRAM ComfyUI Desktop Workbench)
 
+[![许可范围：仅限非商业使用](https://img.shields.io/badge/License-Non--Commercial-B45309)](./LICENSE)
+
+> [!IMPORTANT]
+> **开源与使用许可声明｜源码公开，仅限非商业使用**
+>
+> **猫猫工作台（neko-workbench）** 由 **Tears357** 创作。欢迎免费学习、使用、修改和分享。未经权利人另行书面许可，**严禁商业售卖、打包收费、付费整合包、收费培训及卖课**，也不得借会员、订阅等方式变相收费。
+>
+> 免费分发原版或修改版时，请保留 **Tears357** 署名、项目地址、版权声明及完整许可，按相同许可免费公开对应源码。修改版须标明改动和日期。通过网络提供修改版时，须向所有远程用户显著提供免费获取对应源码的入口。
+>
+> 本项目采用[自定义非商业许可](./LICENSE)，引用 GNU AGPL-3.0 的源码共享条款，未按标准 AGPL 授权。第三方内容和旧版分别适用各自随附的许可。
+>
+> 本次为 v1.2.6 许可更新版，仅限非商业使用。原版 v1.2.6 的 MIT 授权仍然有效。
+
 一个面向 ComfyUI 创作者的轻量级、零显存占用（禁用 Chromium GPU 合成）Windows 桌面工作台，内置 **4 套开箱即用工作流**、**GitHub Releases 自动检查与更新**、**K2-Editorial 官方授权扩展一键安装与更新**、**万能工作流反射 / Subgraph 展平与悬停原生 SeedVR2 超分**、**MOSS 坐标构图画板**、**6 源模型库 + 45,023 条离线模型收录（来源：小翼）**、**离线 Prompt Forge 词库 & 自定义模板导入**、**本地反推画风解析** 以及 **内置 Agent / MCP 双模服务（HTTP + 零依赖 Stdio）**。
 
-开源仓库地址：<https://github.com/Tears357/neko-workbench>
+源码仓库地址：<https://github.com/Tears357/neko-workbench>
 
 ## 核心特性
 
@@ -71,10 +84,10 @@ npm run dist
 
 ## 支持项目 & 特别鸣谢
 
-- 本项目完全开源免费（MIT 协议）且保持零冗余、零内嵌网页与零显存开销。如果你觉得猫猫工作台帮到了你的创作，欢迎到爱发电请作者喝杯无糖饮料：
+- 如果你觉得猫猫工作台帮到了你的创作，欢迎到爱发电请作者喝杯无糖饮料：
   - ☕ **爱发电主页**：<https://ifdian.net/a/neko-workbench>
-- 工作台内可在「设置 -> 关于猫猫工作台」（或使用说明底部）打开关于弹窗查看版本信息、开源支持入口与「特别鸣谢」展示区（后续支持者昵称将随版本更新收录）。
+- 工作台内可在「设置 -> 关于猫猫工作台」（或使用说明底部）打开关于弹窗查看版本信息、作者支持入口与「特别鸣谢」展示区（后续支持者昵称将随版本更新收录）。
 
-## 开源协议
+## 使用许可
 
-[MIT License](LICENSE)
+[猫猫工作台非商业许可全文](./LICENSE) · 原作者 **Tears357**。已按 MIT 发布的 [v1.2.5](https://github.com/Tears357/neko-workbench/blob/v1.2.5/LICENSE) 和 [v1.2.6](https://github.com/Tears357/neko-workbench/blob/v1.2.6/LICENSE) 继续适用各自的 MIT 许可。

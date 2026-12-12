@@ -1,6 +1,9 @@
-猫猫工作台 v1.2.6 使用与 Agent MCP 接入说明
+猫猫工作台 v1.2.6 许可更新版 · 使用与 Agent MCP 接入说明
 
-GitHub 开源仓库：https://github.com/Tears357/neko-workbench
+原作者 Tears357 · 仅限非商业使用。许可全文见程序同级目录 LICENSE.txt 或「关于猫猫工作台」。
+严禁售卖、打包收费、付费整合及收费培训卖课。免费分发须保留署名、附上许可并依相同许可公开对应源码。
+原版 v1.2.6 已授予的 MIT 权利不受影响。对应源码见同批发布的「猫猫工作台-v1.2.6-GitHub源码包.zip」。
+GitHub 源码仓库：https://github.com/Tears357/neko-workbench
 
 1. 快速上手（全功能二合一标准版）
 - 首次启动会自动扫描本机 Comfy Desktop、官方 ComfyUI 桌面版以及常见盘符中的便携版 / 整合包目录；支持自动解析 extra_model_paths.yaml（含多盘共享目录）；如需手动指定，请在「设置」中填写 ComfyUI 主目录与额外模型目录。

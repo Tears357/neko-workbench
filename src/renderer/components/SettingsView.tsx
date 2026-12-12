@@ -499,7 +499,7 @@ export const SettingsView: React.FC<Props> = ({
           />
         </div>
         <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-          提示：开源仓库已内置 <code>.github/workflows/recipe-hall-publish.yml</code>（GitHub 审核加 <code>approved</code> 标签自动入库）与 <code>community-backend/cloudflare-worker</code> 自建后端模板，记得点击页面顶部或底部的「保存配置」生效。
+          提示：源码仓库已内置 <code>.github/workflows/recipe-hall-publish.yml</code>（GitHub 审核加 <code>approved</code> 标签自动入库）与 <code>community-backend/cloudflare-worker</code> 自建后端模板，记得点击页面顶部或底部的「保存配置」生效。
         </div>
       </div>
 
@@ -807,7 +807,7 @@ export const SettingsView: React.FC<Props> = ({
             <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.2.6'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
             <button type="button" className="btn btn-sm" onClick={onOpenAboutModal}>
-              <Info size={12} /> 关于 · 开源支持与鸣谢
+              <Info size={12} /> 关于 · 许可与鸣谢
             </button>
           </div>
         </div>

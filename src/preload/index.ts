@@ -1,3 +1,4 @@
+// 猫猫工作台 · Tears357 · 仅限非商业使用，分发及修改条件见项目根目录 LICENSE。
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ModelDownloadLinks, OnlineModelMatch } from '../core/modelLookup';
 import type {

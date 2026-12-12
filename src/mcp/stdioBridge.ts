@@ -1,3 +1,4 @@
+// 猫猫工作台 · Tears357 · 仅限非商业使用，分发及修改条件见项目根目录 LICENSE。
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
