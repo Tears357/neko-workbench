@@ -1,7 +1,267 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-11",
   "entries": [
+    {
+      "id": "community-mxiyt6vv",
+      "name": "柔光厚涂",
+      "targetFamily": "moss",
+      "group": "Moss",
+      "author": "漓",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors + qwen3.5_9b_w4a8_gptq(moss_image) + flux2-vae",
+      "description": "注意事项：\n1.不写触发词，对应 LoRA 画风只隐性起效；想完整出哪种画风就写哪个词\n2.DMD 加速件必须在链路最末位、权重 1.0，后面串东西会崩图\n3.CFG 固定 1.0、负面词留空，调浓度只动 LoRA 权重\n4.其三/其五与加速件有画风冲突，靠低权重压制，加重时小幅微调",
+      "items": [
+        {
+          "index": 1,
+          "lora": "HIKA-moss.safetensors",
+          "strength": 0.25
+        },
+        {
+          "index": 2,
+          "lora": "Moss-nai5-其三.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 3,
+          "lora": "Moss-画风-nai(其五).safetensors",
+          "strength": 0.2
+        },
+        {
+          "index": 4,
+          "lora": "sei_moss_c1-st10000_fixed.safetensors",
+          "strength": 0.25
+        },
+        {
+          "index": 5,
+          "lora": "sby2.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 6,
+          "lora": "MOSS_Image_SFT_8_steps_dmd_Latest.safetensors",
+          "strength": 1
+        }
+      ],
+      "samplePrompt": "masterpiece, best quality, newest, highres, full body, solo, 1girl, night, starry sky, dark blue background, field of blue flowers, floating petals, very long blue hair, twintails, hair between eyes, blue eyes, tilted mini top hat, black top hat with blue bow, slight smile, confident expression, parted lips, looking at viewer, sitting, bird on hand, white puffy long-sleeved shirt, grey vest, blue bowtie, grey cape, black pleated skirt, grey socks, black shoes, white daisies and blue flowers arranged around her, blue roses in the lower left, decorative golden floral frame patterns in the foreground, cool blue and white color palette, glowing light particles, soft rim lighting, gentle atmosphere, depth of field, detailed background.",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/17",
+      "publishedAt": "2026-12-11",
+      "previewUrl": "recipes/previews/community-mxiyt6vv-4mzii.jpg"
+    },
+    {
+      "id": "community-mxiwjoi6",
+      "name": "湿彩梦绘",
+      "targetFamily": "moss",
+      "group": "Moss",
+      "author": "漓",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors + qwen3.5_9b_w4a8_gptq(moss_image) + flux2-vae",
+      "description": "1.触发词写在正面词开头：@m8style,@painterly cine,@softglow_anime,@sby,blue archive\n2.CFG 固定 1.0，负面词留空",
+      "tags": [
+        "Moss"
+      ],
+      "items": [
+        {
+          "index": 1,
+          "lora": "HIKA-moss.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 2,
+          "lora": "Moss-nai5-其三.safetensors",
+          "strength": 0.2
+        },
+        {
+          "index": 3,
+          "lora": "Moss-画风-nai(其五).safetensors",
+          "strength": 0.2
+        },
+        {
+          "index": 4,
+          "lora": "sby2.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 5,
+          "lora": "ba_nai_style_moss_uma_v2.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 6,
+          "lora": "sei_moss_c1-st10000_fixed.safetensors",
+          "strength": 0.6
+        },
+        {
+          "index": 7,
+          "lora": "MOSS_Image_SFT_8_steps_dmd_Latest.safetensors",
+          "strength": 1
+        }
+      ],
+      "samplePrompt": "@painterly cine, @softglow_anime, masterpiece, best quality, newest, highres, full body, solo, 1girl, night, starry sky, dark blue background, field of blue flowers, floating petals, very long blue hair, twintails, hair between eyes, blue eyes, tilted mini top hat, black top hat with blue bow, slight smile, confident expression, parted lips, looking at viewer, sitting, bird on hand, white puffy long-sleeved shirt, grey vest, blue bowtie, grey cape, black pleated skirt, grey socks, black shoes, white daisies and blue flowers arranged around her, blue roses in the lower left, decorative golden floral frame patterns in the foreground, cool blue and white color palette, glowing light particles, soft rim lighting, gentle atmosphere, depth of field, detailed background.",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/16",
+      "publishedAt": "2026-12-11",
+      "previewUrl": "recipes/previews/community-mxiwjoi6-x6se0.jpg"
+    },
+    {
+      "id": "community-mxhhb108",
+      "name": "18_MOSS_七槽_群友复刻_16比9 配方",
+      "targetFamily": "moss",
+      "group": "社区投稿",
+      "author": "✨ζ何渡夕阳ོ往昔璀璨ꦿ",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors",
+      "description": "群友图七槽复刻（7 槽）· 顺序不能换：4步蒸馏在最前，细节微调在最后，可以按槽切换你需要的其它画风。",
+      "items": [
+        {
+          "index": 1,
+          "lora": "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+          "strength": 1
+        },
+        {
+          "index": 2,
+          "lora": "moss/Chen bin_MOSS-TS.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 3,
+          "lora": "moss/kzmynon-moss-v2-sec-comfy.safetensors",
+          "strength": 1.2
+        },
+        {
+          "index": 4,
+          "lora": "moss/Moss-nai5-其三.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 5,
+          "lora": "moss/Moss-画风-nai(其五).safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 6,
+          "lora": "moss/moss-masterpieces-moss-timestep.safetensors",
+          "strength": 0.75
+        },
+        {
+          "index": 7,
+          "lora": "moss/target-epoch0150-step000150.safetensors",
+          "strength": 1
+        }
+      ],
+      "samplePrompt": "@painterly cine，鬼针草风格，16:9 horizontal composition, hand-drawn Japanese anime film still, original adult woman, fine expressive lineart, soft cel shading, clear sunlit water, leisurely summer atmosphere.\n\nA young adult woman with dark auburn hair in a loose braid kneels at a shallow riverbank. She wears a pale-lavender T-shirt, light shorts, and rolled-up canvas shoes. She lowers a folded paper boa",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/14",
+      "publishedAt": "2026-12-10",
+      "previewUrl": "recipes/previews/community-mxhhb108-jfgry.jpg"
+    },
+    {
+      "id": "community-mxhe421v",
+      "name": "半写实风格  moss底模",
+      "targetFamily": "moss",
+      "group": "社区投稿",
+      "author": "次元硅基猫娘喵",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors",
+      "description": "保存自 绘世MOSS工作流_PowerLora_11层.json",
+      "tags": [
+        "半写实3d cg"
+      ],
+      "items": [
+        {
+          "index": 1,
+          "lora": "moss/moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+          "strength": 1
+        },
+        {
+          "index": 2,
+          "lora": "moss/MOSS_Semi-realistic_Render.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 3,
+          "lora": "moss/target-epoch0150-step000150.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 4,
+          "lora": "moss/moss_context_detaile_tweaker_20261018_rank2.safetensors",
+          "strength": 0.2
+        },
+        {
+          "index": 5,
+          "lora": "moss/NIJI SWEET SPOT_MOSS_V1A.safetensors",
+          "strength": 0.6
+        },
+        {
+          "index": 6,
+          "lora": "moss/moss-masterpieces-moss-timestep.safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 7,
+          "lora": "moss/sky02mossv1.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 8,
+          "lora": "moss/moss_lighting_slider-epoch0100.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 9,
+          "lora": "moss/shuangbatian-lora2k-comfy.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 10,
+          "lora": "moss/rebelmidjourney_(MOSS-Image).safetensors",
+          "strength": 0.4
+        },
+        {
+          "index": 11,
+          "lora": "moss/Moss-Afterlight-V1.safetensors",
+          "strength": 0.8
+        }
+      ],
+      "samplePrompt": "半写实风格，16:9 横屏，日系动画电影的一帧。灰蓝、旧木褐、米白三色撑住整张：灰蓝是窗外的雨和窗玻璃，旧木褐是窗台和地板，米白只在书页和她衬衫上。\n\n她坐在窗台下的地板上，身体落在画宽 38%，头顶落在画高 32%，下缘裁在膝盖，相机与她坐着的眼睛齐高、平视。画面停在她从书里抬起眼的那一瞬：右手还捏着书页的下角、没松开，左手搭在膝盖上，手指松着。\n\n书摊在...(truncated in URL, full JSON copied to clipboard)",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/12",
+      "publishedAt": "2026-12-10",
+      "previewUrl": "recipes/previews/community-mxhe421v-esf1n.jpg"
+    },
+    {
+      "id": "community-mxhazz0f",
+      "name": "k2大肥鱼调色配方",
+      "targetFamily": "krea2",
+      "group": "社区投稿",
+      "author": "风间琉璃",
+      "baseModel": "Krea-2/krea2_turbo_int8_convrot.safetensors",
+      "description": "保存自 K2 白垩光标准档（猫猫工作台优化版）",
+      "items": [
+        {
+          "index": 1,
+          "lora": "wlop_c1-st4000.safetensors",
+          "strength": 0.51
+        },
+        {
+          "index": 2,
+          "lora": "Krea2Rella_c1-st8000.safetensors",
+          "strength": 0.51
+        },
+        {
+          "index": 3,
+          "lora": "Amionstyle Krea2.safetensors",
+          "strength": 0.75
+        },
+        {
+          "index": 4,
+          "lora": "z3zz4-k2-4_c1-st5000.safetensors",
+          "strength": 0.44
+        },
+        {
+          "index": 5,
+          "lora": "krea2-masterpieces-v51.safetensors",
+          "strength": 0.51
+        }
+      ],
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/10",
+      "publishedAt": "2026-12-10",
+      "previewUrl": "recipes/previews/community-mxhazz0f-f95ik.jpg"
+    },
     {
       "id": "community-mxegsvrm",
       "name": "日式半厚涂柔和",
