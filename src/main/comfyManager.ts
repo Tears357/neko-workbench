@@ -39,7 +39,7 @@ export class ComfyManager {
   };
   private logs: LogEntry[] = [];
   private logSeq = 1;
-  private cachedNvidiaDriverMajor: number | null | undefined = undefined;
+  private cachedNvidiaDriverMajor?: number;
   private onStatusChange: (status: ComfyStatus) => void;
   private onLog: (entry: LogEntry) => void;
 
@@ -180,12 +180,15 @@ export class ComfyManager {
         ['--query-gpu=driver_version', '--format=csv,noheader'],
         { encoding: 'utf8', timeout: 2500, windowsHide: true }
       ).trim();
-      const m = /^(\d+)/.exec(out);
-      this.cachedNvidiaDriverMajor = m ? Number(m[1]) : null;
+      const match = /^(\d+)(?:\.\d+)*$/.exec(out.split(/\r?\n/, 1)[0].trim());
+      if (!match) return null;
+      const major = Number(match[1]);
+      if (!Number.isSafeInteger(major) || major <= 0) return null;
+      this.cachedNvidiaDriverMajor = major;
+      return major;
     } catch {
-      this.cachedNvidiaDriverMajor = null;
+      return null;
     }
-    return this.cachedNvidiaDriverMajor;
   }
 
   private detectSupportedCliFlags(comfyUiDir: string): Set<string> {
@@ -262,14 +265,17 @@ export class ComfyManager {
     if (config.attentionBackend === 'pytorch') {
       if (supportedFlags.has('--use-pytorch-cross-attention')) args.push('--use-pytorch-cross-attention');
     } else if (supportedFlags.has('--use-ck-attention')) {
-      const driverMajor = config.attentionBackend === 'ck_attention' ? null : this.detectNvidiaDriverMajor();
-      if (driverMajor !== null && driverMajor < 570) {
+      const forceCk = config.attentionBackend === 'ck_attention';
+      const driverMajor = forceCk ? null : this.detectNvidiaDriverMajor();
+      if (forceCk || (driverMajor !== null && driverMajor >= 570)) {
+        args.push('--use-ck-attention');
+      } else if (driverMajor === null) {
+        this.pushLog('system', '未能确认 NVIDIA 驱动版本，自动跳过 --use-ck-attention，下次启动将重新探测。');
+      } else {
         this.pushLog(
           'system',
           `检测到 NVIDIA 驱动 ${driverMajor} (< 570)，自动跳过 --use-ck-attention 以防 CUDA 核函数报错，改用 PyTorch 默认注意力后端。`
         );
-      } else {
-        args.push('--use-ck-attention');
       }
     }
     const reserveGb = Number(config.reserveVramGb || 0);

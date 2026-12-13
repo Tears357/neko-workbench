@@ -54,6 +54,10 @@ export function MultiRefSlotsPanel({
             ? `${inputDir.replace(/[\\/]$/, '')}\\${ctrl.filename}`
             : '';
           const src = staged?.previewUrl || (defaultPath ? toMediaUrl(defaultPath) : '');
+          const leftDisabled = index > 0 && !staged && !uploadedImages[controls[index - 1].nodeId];
+          const rightDisabled =
+            index < controls.length - 1 && !staged && !uploadedImages[controls[index + 1].nodeId];
+          const defaultHint = '两侧都是工作流默认槽位，请先上传至少一张图片再互换';
 
           return (
             <div
@@ -119,7 +123,8 @@ export function MultiRefSlotsPanel({
                   <button
                     type="button"
                     className="btn btn-sm"
-                    title="与左侧互换"
+                    disabled={leftDisabled}
+                    title={leftDisabled ? defaultHint : '与左侧互换'}
                     onClick={() => onSwap(ctrl.nodeId, controls[index - 1].nodeId)}
                   >
                     <ArrowLeft size={12} />
@@ -129,7 +134,8 @@ export function MultiRefSlotsPanel({
                   <button
                     type="button"
                     className="btn btn-sm"
-                    title="与右侧互换"
+                    disabled={rightDisabled}
+                    title={rightDisabled ? defaultHint : '与右侧互换'}
                     onClick={() => onSwap(ctrl.nodeId, controls[index + 1].nodeId)}
                   >
                     <ArrowRight size={12} />

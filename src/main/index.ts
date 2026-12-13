@@ -1573,10 +1573,10 @@ function registerIpc(): void {
         }
       };
 
+      // Only real relative paths: synthetic basename entries would hide ambiguous candidates.
       for (const m of scanned.items) {
         const normRel = m.relativePath.replace(/\\/g, '/');
         pushCandidate(m.category, normRel, m.fullPath);
-        pushCandidate(m.category, m.name, m.fullPath);
       }
 
       const st = comfyManager.getStatus();
@@ -1608,9 +1608,7 @@ function registerIpc(): void {
                 for (const rawOpt of list) {
                   if (typeof rawOpt !== 'string' || !MODEL_RE.test(rawOpt)) continue;
                   const normOpt = rawOpt.replace(/\\/g, '/');
-                  const baseOpt = path.posix.basename(normOpt);
                   pushCandidate(inferredCat, normOpt, 'ComfyUI 已加载 (实时 object_info)');
-                  pushCandidate(inferredCat, baseOpt, 'ComfyUI 已加载 (实时 object_info)');
                 }
               }
             }

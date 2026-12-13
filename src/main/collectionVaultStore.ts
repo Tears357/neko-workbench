@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -31,19 +32,19 @@ function normalizeRarity(v: unknown): VaultRarity {
   return 'crystal';
 }
 
+let vaultLoadError: Error | undefined;
+
 export function loadCollectionVault(): CollectionVaultData {
   const filePath = getVaultFilePath();
-  if (!fs.existsSync(filePath)) {
-    return {
-      lighting: DEFAULT_VAULT.lighting,
-      artworks: [...DEFAULT_VAULT.artworks],
-      characters: [...DEFAULT_VAULT.characters],
-      featuredLoras: [...DEFAULT_VAULT.featuredLoras]
-    };
-  }
   try {
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<CollectionVaultData>;
-    return {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
+        [raw.artworks, raw.characters, raw.featuredLoras, raw.albums].some(
+          (field) => field !== undefined && !Array.isArray(field)
+        )) {
+      throw new Error('收藏档格式无效');
+    }
+    const vault: CollectionVaultData = {
       lighting: normalizeLighting(raw.lighting),
       sparklesEnabled: raw.sparklesEnabled !== false,
       artworks: Array.isArray(raw.artworks)
@@ -96,12 +97,25 @@ export function loadCollectionVault(): CollectionVaultData {
             }))
         : []
     };
-  } catch {
-    return { ...DEFAULT_VAULT };
+    vaultLoadError = undefined;
+    return vault;
+  } catch (error) {
+    if (!vaultLoadError && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { ...DEFAULT_VAULT, artworks: [], characters: [], featuredLoras: [] };
+    }
+    vaultLoadError = new Error('收藏档读取或解析失败，已暂停写入。请恢复有效的收藏档后重新加载收藏室。', { cause: error });
+    throw vaultLoadError;
   }
 }
 
 export function saveCollectionVault(next: CollectionVaultData): CollectionVaultData {
+  // Direct vault:save may arrive without a prior vault:get. Never replace an unreadable file.
+  if (vaultLoadError) throw vaultLoadError;
+  loadCollectionVault();
+  return writeLoadedVault(next);
+}
+
+function writeLoadedVault(next: CollectionVaultData): CollectionVaultData {
   const filePath = getVaultFilePath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const normalized: CollectionVaultData = {
@@ -112,7 +126,20 @@ export function saveCollectionVault(next: CollectionVaultData): CollectionVaultD
     featuredLoras: Array.from(new Set((next.featuredLoras || []).filter(Boolean))),
     albums: Array.isArray(next.albums) ? next.albums : []
   };
-  fs.writeFileSync(filePath, JSON.stringify(normalized, null, 2), 'utf8');
+  const tempPath = filePath + '.' + randomUUID() + '.tmp';
+  const fd = fs.openSync(tempPath, 'wx');
+  try {
+    try {
+      fs.writeFileSync(fd, JSON.stringify(normalized, null, 2), 'utf8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tempPath, filePath);
+  } catch (error) {
+    try { fs.unlinkSync(tempPath); } catch { /* Preserve the original write error. */ }
+    throw error;
+  }
   return normalized;
 }
 
@@ -134,7 +161,7 @@ export function toggleVaultArtwork(input: {
     for (const album of vault.albums || []) {
       album.artworkIds = album.artworkIds.filter((id) => id !== removed.id);
     }
-    return { added: false, vault: saveCollectionVault(vault) };
+    return { added: false, vault: writeLoadedVault(vault) };
   }
   const fname = input.filename || path.basename(input.fullPath);
   const item: VaultArtworkItem = {
@@ -149,7 +176,7 @@ export function toggleVaultArtwork(input: {
     addedAt: Date.now()
   };
   vault.artworks.unshift(item);
-  return { added: true, vault: saveCollectionVault(vault) };
+  return { added: true, vault: writeLoadedVault(vault) };
 }
 
 export function updateVaultArtwork(
@@ -158,7 +185,7 @@ export function updateVaultArtwork(
 ): CollectionVaultData {
   const vault = loadCollectionVault();
   vault.artworks = vault.artworks.map((a) => (a.id === id ? { ...a, ...patch } : a));
-  return saveCollectionVault(vault);
+  return writeLoadedVault(vault);
 }
 
 export function toggleVaultCharacter(input: {
@@ -175,7 +202,7 @@ export function toggleVaultCharacter(input: {
   );
   if (idx >= 0) {
     vault.characters.splice(idx, 1);
-    return { added: false, vault: saveCollectionVault(vault) };
+    return { added: false, vault: writeLoadedVault(vault) };
   }
   const entry: VaultCharacterItem = {
     id: `char_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -189,7 +216,7 @@ export function toggleVaultCharacter(input: {
     addedAt: Date.now()
   };
   vault.characters.unshift(entry);
-  return { added: true, vault: saveCollectionVault(vault) };
+  return { added: true, vault: writeLoadedVault(vault) };
 }
 
 export function toggleVaultFeaturedLora(loraName: string): CollectionVaultData {
@@ -201,5 +228,5 @@ export function toggleVaultFeaturedLora(loraName: string): CollectionVaultData {
   } else {
     vault.featuredLoras.unshift(clean);
   }
-  return saveCollectionVault(vault);
+  return writeLoadedVault(vault);
 }

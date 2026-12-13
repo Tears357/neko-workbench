@@ -13,6 +13,7 @@ interface Props {
   rawWorkflow: unknown;
   controls: EditableControl[];
   overrides: WorkflowOverrides;
+  prepareQueueOverrides: () => Promise<WorkflowOverrides>;
   customRecipes: CustomRecipe[];
   isComfyConnected: boolean;
   onNotify: (msg: string) => void;
@@ -52,6 +53,7 @@ export const BatchSweepModal: React.FC<Props> = ({
   rawWorkflow,
   controls,
   overrides,
+  prepareQueueOverrides,
   customRecipes,
   isComfyConnected,
   onNotify
@@ -128,11 +130,8 @@ export const BatchSweepModal: React.FC<Props> = ({
     return Number.isFinite(n) && n >= 0 ? Math.floor(n) : Math.floor(Math.random() * 1000000000);
   })();
 
-  const buildSeedLockedBase = (): WorkflowOverrides => {
-    const next: WorkflowOverrides = {
-      ...overrides,
-      loraPanels: overrides.loraPanels ? { ...overrides.loraPanels } : undefined
-    };
+  const buildSeedLockedBase = async (): Promise<WorkflowOverrides> => {
+    const next = await prepareQueueOverrides();
     for (const c of controls) {
       if (c.kind === 'sampler') {
         next[c.nodeId] = {
@@ -167,8 +166,7 @@ export const BatchSweepModal: React.FC<Props> = ({
       onNotify('当前工作流没有可锁定的 Seed');
       return;
     }
-    const variants: Array<{ label: string; overrides: WorkflowOverrides }> = [];
-
+    const picked = customRecipes.filter((r) => selectedRecipeIds.includes(r.id));
     if (mode === 'lora_weight') {
       if (!selectedLoraKey) {
         onNotify('当前工作流没有可测的 LoRA 槽位');
@@ -178,36 +176,7 @@ export const BatchSweepModal: React.FC<Props> = ({
         onNotify('请输入至少一个有效权重数值（例如 0.3, 0.5, 0.7）');
         return;
       }
-
-      for (const w of weights) {
-        const base = buildSeedLockedBase();
-        if (selectedLoraKey.startsWith('panel:') && loraPanelCtrl) {
-          const slotIdx = Number(selectedLoraKey.split(':').pop());
-          const curSlots = overrides.loraPanels?.[loraPanelCtrl.nodeId] ?? loraPanelCtrl.slots;
-          base.loraPanels = {
-            ...(base.loraPanels || {}),
-            [loraPanelCtrl.nodeId]: curSlots.map((s) =>
-              s.index === slotIdx
-                ? {
-                    ...s,
-                    on: true,
-                    strength: w,
-                    strengthTwo: loraPanelCtrl.loaderKind === 'lora_manager' ? w : s.strengthTwo
-                  }
-                : s
-            )
-          };
-        } else if (selectedLoraKey.startsWith('single:')) {
-          const nodeId = selectedLoraKey.slice('single:'.length);
-          base[nodeId] = {
-            ...(base[nodeId] || {}),
-            strength_model: w
-          };
-        }
-        variants.push({ label: `权重 ${w}`, overrides: base });
-      }
     } else {
-      const picked = customRecipes.filter((r) => selectedRecipeIds.includes(r.id));
       if (picked.length === 0) {
         onNotify('请至少勾选 1 套画风配方进行对照测试');
         return;
@@ -216,31 +185,64 @@ export const BatchSweepModal: React.FC<Props> = ({
         onNotify('当前工作流未检测到 Power Lora Loader 面板，无法切换多配方');
         return;
       }
-
-      for (const rec of picked) {
-        const base = buildSeedLockedBase();
-        const slots: PowerLoraSlot[] = rec.items.map((it, idx) => ({
-          index: idx + 1,
-          on: true,
-          lora: it.lora,
-          strength: it.strength,
-          strengthTwo: loraPanelCtrl.loaderKind === 'lora_manager' ? it.strength : null
-        }));
-        base.loraPanels = {
-          ...(base.loraPanels || {}),
-          [loraPanelCtrl.nodeId]: slots
-        };
-        variants.push({ label: rec.name, overrides: base });
-      }
     }
 
     setSubmitting(true);
     try {
+      // 上传和布局注入每批只做一次。各组复用同一份锁种子快照，按需复制改动的节点。
+      const locked = await buildSeedLockedBase();
+      const variants: WorkflowOverrides[] = [];
+      if (mode === 'lora_weight') {
+        for (const w of weights) {
+          const base = { ...locked };
+          if (selectedLoraKey.startsWith('panel:') && loraPanelCtrl) {
+            const slotIdx = Number(selectedLoraKey.split(':').pop());
+            const curSlots = locked.loraPanels?.[loraPanelCtrl.nodeId] ?? loraPanelCtrl.slots;
+            base.loraPanels = {
+              ...(base.loraPanels || {}),
+              [loraPanelCtrl.nodeId]: curSlots.map((s) =>
+                s.index === slotIdx
+                  ? {
+                      ...s,
+                      on: true,
+                      strength: w,
+                      strengthTwo: loraPanelCtrl.loaderKind === 'lora_manager' ? w : s.strengthTwo
+                    }
+                  : s
+              )
+            };
+          } else if (selectedLoraKey.startsWith('single:')) {
+            const nodeId = selectedLoraKey.slice('single:'.length);
+            base[nodeId] = {
+              ...(base[nodeId] || {}),
+              strength_model: w
+            };
+          }
+          variants.push(base);
+        }
+      } else if (loraPanelCtrl) {
+        for (const rec of picked) {
+          const base = { ...locked };
+          const slots: PowerLoraSlot[] = rec.items.map((it, idx) => ({
+            index: idx + 1,
+            on: true,
+            lora: it.lora,
+            strength: it.strength,
+            strengthTwo: loraPanelCtrl.loaderKind === 'lora_manager' ? it.strength : null
+          }));
+          base.loraPanels = {
+            ...(base.loraPanels || {}),
+            [loraPanelCtrl.nodeId]: slots
+          };
+          variants.push(base);
+        }
+      }
+
       let okCount = 0;
-      for (const v of variants) {
+      for (const variant of variants) {
         await window.workbench.queueWorkflow({
           rawWorkflow,
-          overrides: v.overrides,
+          overrides: variant,
           skipMissingLoras: false
         });
         okCount++;

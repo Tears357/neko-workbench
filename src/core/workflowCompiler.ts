@@ -791,35 +791,27 @@ export function matchModelFilename(
   const targetBaseNoExt = stripModelExtension(targetBase);
   const targetCanonical = canonicalModelStem(targetNorm);
 
-  let relNoExtHit: string | undefined;
-  let baseHit: string | undefined;
-  let baseNoExtHit: string | undefined;
-  let canonicalHit: string | undefined;
-
+  const relativeHits = new Map<string, string>();
+  const filenameHits = new Map<string, string>();
   for (const cand of candidates) {
     const candNorm = normalizeModelPathKey(cand);
     if (candNorm === targetNorm) {
       return { matched: cand };
     }
-    if (!relNoExtHit && stripModelExtension(candNorm) === targetNormNoExt) {
-      relNoExtHit = cand;
+    if (stripModelExtension(candNorm) === targetNormNoExt) {
+      relativeHits.set(candNorm, cand);
     }
     const candBase = getNormalizedBasename(candNorm);
-    if (!baseHit && candBase === targetBase) {
-      baseHit = cand;
-    }
-    if (!baseNoExtHit && stripModelExtension(candBase) === targetBaseNoExt) {
-      baseNoExtHit = cand;
-    }
-    if (!canonicalHit && targetCanonical.length >= 2 && canonicalModelStem(candNorm) === targetCanonical) {
-      canonicalHit = cand;
+    if (candBase === targetBase || stripModelExtension(candBase) === targetBaseNoExt ||
+        (targetCanonical.length >= 2 && canonicalModelStem(candNorm) === targetCanonical)) {
+      filenameHits.set(candNorm, cand);
     }
   }
 
-  if (relNoExtHit) return { matched: relNoExtHit };
-  if (baseHit) return { matched: baseHit };
-  if (baseNoExtHit) return { matched: baseNoExtHit };
-  if (canonicalHit) return { matched: canonicalHit };
+  // Keep a matching relative path ahead of filename aliases, but never guess between directories.
+  const hits = relativeHits.size ? relativeHits : filenameHits;
+  if (hits.size === 1) return { matched: hits.values().next().value };
+  if (hits.size > 1) return {};
 
   if (targetBaseNoExt.length >= 3) {
     const targetTokens = splitSignificantTokens(targetBaseNoExt);

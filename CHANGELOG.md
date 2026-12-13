@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.3.1
+- **批测预处理与多参考图交互修复 (`StudioView.tsx`, `BatchSweepModal.tsx`, `MultiRefSlotsPanel.tsx`)**:
+  - 固定种子单变量批测复用普通生成的参考图/局部重绘遮罩上传与 MOSS 坐标布局注入预处理，再锁定种子逐项入队。
+  - 两个参考图槽位仅持有默认图时禁用无效互换并提示原因；替换普通参考图或切换复用同节点 ID 的预设时自动清除旧遮罩标记。
+- **局部重绘遮罩内存优化与重试修复 (`InpaintMaskModal.tsx`)**:
+  - 撤销/重做历史由全画布 RGBA 快照改为单通道 `Uint8Array` + 缓冲区复用，并设置 `64 MiB` 总字节上限，大幅降低 4K 画布内存占用。
+  - 拆离底图加载错误与保存失败状态，保存出错时保留画布并支持原地重试。
+- **收藏档安全写入、驱动探测与路径匹配加固 (`collectionVaultStore.ts`, `index.ts`, `comfyManager.ts`, `workflowCompiler.ts`)**:
+  - 收藏档仅在文件不存在时初始化建库，读取或解析失败时保留原档并拒绝覆写；正常保存改用同目录临时文件、`fsyncSync` 刷盘与原子替换。
+  - 自动注意力后端仅在明确识别 NVIDIA 驱动 `>= 570` 时附加 `--use-ck-attention`，探测失败不缓存并记录系统日志，下次启动重新探测；Windows 跨子目录同名模型仅在候选唯一时自动回退。
+
 ## v1.3.0
 - **水晶收藏室（Crystal Vault）与 4 套零显存水晶主题 (`VaultView.tsx`, `crystal-evolution.css`, `collectionVaultStore.ts`, `vaultPosterExporter.ts`, `CrystalCard.tsx`)**:
   - 新增「收藏室」独立顶栏页面，拆分为**典藏画作、主题画集、水晶卡册、角色亚克力立牌**四大分页，支持 3D 翻转藏品配方铭牌赏析、展厅轮播巡礼与高清典藏海报 PNG 导出。

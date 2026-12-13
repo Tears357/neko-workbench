@@ -940,6 +940,8 @@ export const StudioView: React.FC<Props> = ({
       }
     }
     setUploadedImages(restoredImages);
+    setMaskedImageNodes({});
+    setMaskTarget(null);
     setUploadedVideos(cached?.uploadedVideos || {});
     setPoseCapturedPreview({});
     setQueueError('');
@@ -2042,6 +2044,42 @@ export const StudioView: React.FC<Props> = ({
     return triggers;
   }, [loraControls, overrides.loraPanels, activeCatalogMap]);
 
+  const prepareQueueOverrides = async (): Promise<WorkflowOverrides> => {
+    const finalOverrides: WorkflowOverrides = JSON.parse(JSON.stringify(overrides));
+
+    for (const [nodeId, imgData] of Object.entries(uploadedImages)) {
+      const uploaded = await window.workbench.uploadImage(imgData.localPath);
+      finalOverrides[nodeId] = {
+        ...(finalOverrides[nodeId] || {}),
+        image: uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name
+      };
+    }
+
+    for (const [nodeId, vidData] of Object.entries(uploadedVideos)) {
+      finalOverrides[nodeId] = {
+        ...(finalOverrides[nodeId] || {}),
+        video: vidData.localPath
+      };
+    }
+
+    if (mossLayoutEnabled && mossBoxes.length > 0 && mainPrompts.length > 0) {
+      const primaryPrompt = mainPrompts[0];
+      const fieldKey = primaryPrompt.field || 'text';
+      const summaryText = getNodeValue(primaryPrompt.nodeId, fieldKey, primaryPrompt.text);
+      const canvasRes = inferCanvasResolution(controls, finalOverrides);
+      finalOverrides[primaryPrompt.nodeId] = {
+        ...(finalOverrides[primaryPrompt.nodeId] || {}),
+        [fieldKey]: buildMossLayoutPromptJson(
+          summaryText,
+          mossBoxes,
+          canvasRes.width,
+          canvasRes.height
+        )
+      };
+    }
+    return finalOverrides;
+  };
+
   const handleQueue = async () => {
     if (!rawWorkflow) return;
     if (mainPrompts.length > 0) {
@@ -2067,22 +2105,7 @@ export const StudioView: React.FC<Props> = ({
     ]);
 
     try {
-      const finalOverrides: WorkflowOverrides = JSON.parse(JSON.stringify(overrides));
-
-      for (const [nodeId, imgData] of Object.entries(uploadedImages)) {
-        const uploaded = await window.workbench.uploadImage(imgData.localPath);
-        finalOverrides[nodeId] = {
-          ...(finalOverrides[nodeId] || {}),
-          image: uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name
-        };
-      }
-
-      for (const [nodeId, vidData] of Object.entries(uploadedVideos)) {
-        finalOverrides[nodeId] = {
-          ...(finalOverrides[nodeId] || {}),
-          video: vidData.localPath
-        };
-      }
+      const finalOverrides = await prepareQueueOverrides();
 
       for (const c of samplerControls) {
         if (randomSeedNodes[c.nodeId]) {
@@ -2100,22 +2123,6 @@ export const StudioView: React.FC<Props> = ({
             [c.field]: -1
           };
         }
-      }
-
-      if (mossLayoutEnabled && mossBoxes.length > 0 && mainPrompts.length > 0) {
-        const primaryPrompt = mainPrompts[0];
-        const fieldKey = primaryPrompt.field || 'text';
-        const summaryText = getNodeValue(primaryPrompt.nodeId, fieldKey, primaryPrompt.text);
-        const canvasRes = inferCanvasResolution(controls, finalOverrides);
-        finalOverrides[primaryPrompt.nodeId] = {
-          ...(finalOverrides[primaryPrompt.nodeId] || {}),
-          [fieldKey]: buildMossLayoutPromptJson(
-            summaryText,
-            mossBoxes,
-            canvasRes.width,
-            canvasRes.height
-          )
-        };
       }
 
       const res = await window.workbench.queueWorkflow({
@@ -2414,7 +2421,7 @@ export const StudioView: React.FC<Props> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, canStartQueue, isGenerating, overrides, uploadedImages, uploadedVideos, randomSeedNodes]);
+  }, [active, canStartQueue, isGenerating, overrides, uploadedImages, uploadedVideos, randomSeedNodes, mossLayoutEnabled, mossBoxes, controls, rawWorkflow]);
 
   const isMossWorkflow =
     workspaceMode !== 'video' &&
@@ -2826,23 +2833,25 @@ export const StudioView: React.FC<Props> = ({
     }
   };
 
+  const replaceReferenceImage = (nodeId: string, localPath: string, previewUrl = toMediaUrl(localPath)) => {
+    setUploadedImages((prev) => ({ ...prev, [nodeId]: { localPath, previewUrl } }));
+    setMaskedImageNodes((prev) => ({ ...prev, [nodeId]: false }));
+  };
   const pickReferenceImage = async (nodeId: string) => {
     const picked = await window.workbench.pickImageFile();
-    if (!picked) return;
-    setUploadedImages((prev) => ({ ...prev, [nodeId]: { localPath: picked.filePath, previewUrl: picked.dataUrl } }));
-    setMaskedImageNodes((prev) => ({ ...prev, [nodeId]: false }));
+    if (picked) replaceReferenceImage(nodeId, picked.filePath, picked.dataUrl);
   };
   const dropReferenceImage = (nodeId: string, file: File) => {
     const localPath = window.workbench.getPathForFile(file);
     if (!localPath || !/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(localPath)) { onNotify('请拖入 PNG / JPG / WebP / GIF / BMP 图片'); return; }
-    setUploadedImages((prev) => ({ ...prev, [nodeId]: { localPath, previewUrl: toMediaUrl(localPath) } }));
-    setMaskedImageNodes((prev) => ({ ...prev, [nodeId]: false }));
+    replaceReferenceImage(nodeId, localPath);
   };
   const clearReferenceImage = (nodeId: string) => {
     setUploadedImages((prev) => { const next = { ...prev }; delete next[nodeId]; return next; });
     setMaskedImageNodes((prev) => { const next = { ...prev }; delete next[nodeId]; return next; });
   };
   const swapReferenceImages = (a: string, b: string) => {
+    if (!uploadedImages[a] && !uploadedImages[b]) return;
     setUploadedImages((prev) => {
       const next = { ...prev }; const av = next[a]; const bv = next[b];
       if (av) next[b] = av; else delete next[b];
@@ -3621,13 +3630,7 @@ export const StudioView: React.FC<Props> = ({
                       e.stopPropagation();
                       setDragTargetId(null);
                       if (p && /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(p)) {
-                        setUploadedImages((prev) => ({
-                          ...prev,
-                          [ctrl.nodeId]: {
-                            localPath: p,
-                            previewUrl: toMediaUrl(p)
-                          }
-                        }));
+                        replaceReferenceImage(ctrl.nodeId, p);
                         onNotify(`已载入参考图: ${p.split(/[\\/]/).pop()}`);
                       } else {
                         onNotify('请拖入 PNG / JPG / WebP / GIF / BMP 格式的图片');
@@ -3639,17 +3642,7 @@ export const StudioView: React.FC<Props> = ({
                       <button
                         type="button"
                         className="btn btn-sm"
-                        onClick={async () => {
-                          const picked = await window.workbench.pickImageFile();
-                          if (!picked) return;
-                          setUploadedImages((prev) => ({
-                            ...prev,
-                            [ctrl.nodeId]: {
-                              localPath: picked.filePath,
-                              previewUrl: picked.dataUrl
-                            }
-                          }));
-                        }}
+                        onClick={() => void pickReferenceImage(ctrl.nodeId)}
                       >
                         <Upload size={11} /> 上传图片
                       </button>
@@ -4063,13 +4056,7 @@ export const StudioView: React.FC<Props> = ({
                         }
                         const filename = p.split(/[\\/]/).pop() || p;
                         if (!poseSourceIs3D && poseRefImage) {
-                          setUploadedImages((prev) => ({
-                            ...prev,
-                            [poseRefImage.nodeId]: {
-                              localPath: p,
-                              previewUrl: toMediaUrl(p)
-                            }
-                          }));
+                          replaceReferenceImage(poseRefImage.nodeId, p);
                           onNotify(`已载入动作参考图: ${filename}`);
                         } else if (poseSourceIs3D && poseStudioCtrl) {
                           setPoseCapturedPreview((prev) => ({
@@ -4155,17 +4142,7 @@ export const StudioView: React.FC<Props> = ({
                           <button
                             type="button"
                             className="btn btn-sm"
-                            onClick={async () => {
-                              const picked = await window.workbench.pickImageFile();
-                              if (!picked) return;
-                              setUploadedImages((prev) => ({
-                                ...prev,
-                                [poseRefImage.nodeId]: {
-                                  localPath: picked.filePath,
-                                  previewUrl: picked.dataUrl
-                                }
-                              }));
-                            }}
+                            onClick={() => void pickReferenceImage(poseRefImage.nodeId)}
                           >
                             <Upload size={11} /> 更换动作参考图
                           </button>
@@ -6484,6 +6461,7 @@ export const StudioView: React.FC<Props> = ({
         rawWorkflow={rawWorkflow}
         controls={controls}
         overrides={overrides}
+        prepareQueueOverrides={prepareQueueOverrides}
         customRecipes={customRecipes}
         isComfyConnected={isComfyConnected}
         onNotify={onNotify}

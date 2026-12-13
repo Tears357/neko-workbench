@@ -12,13 +12,14 @@ interface Props {
 }
 
 const MAX_HISTORY = 20;
+const MAX_HISTORY_BYTES = 64 * 1024 * 1024;
 
 export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, onApplied }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseImgRef = useRef<HTMLImageElement | null>(null);
   const maskRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
-  const historyRef = useRef<ImageData[]>([]);
+  const historyRef = useRef<Uint8Array[]>([]);
   const historyIndex = useRef(-1);
   const drawing = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
@@ -28,6 +29,7 @@ export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, 
   const [mode, setMode] = useState<MaskMode>('rgba');
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
 
   const paintPreview = useCallback(() => {
@@ -60,15 +62,24 @@ export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, 
     const mask = maskRef.current;
     const ctx = mask?.getContext('2d');
     if (!mask || !ctx) return;
-    const next = historyRef.current.slice(0, historyIndex.current + 1);
-    next.push(ctx.getImageData(0, 0, mask.width, mask.height));
-    historyRef.current = next.slice(-MAX_HISTORY);
-    historyIndex.current = historyRef.current.length - 1;
+    const pixels = mask.width * mask.height;
+    const capacity = Math.min(MAX_HISTORY, Math.floor(MAX_HISTORY_BYTES / pixels));
+    if (!capacity) return; // 单帧已超预算时只保留当前画布，不分配超限历史。
+    const rgba = ctx.getImageData(0, 0, mask.width, mask.height).data;
+    const history = historyRef.current;
+    const redo = history[historyIndex.current + 1];
+    history.length = historyIndex.current + 1;
+    // 优先复用被丢弃的重做帧，或滚动复用最旧的一帧。
+    const alpha = redo ?? (history.length >= capacity ? history.shift()! : new Uint8Array(pixels));
+    for (let i = 0; i < pixels; i++) alpha[i] = rgba[i * 4 + 3];
+    history.push(alpha);
+    historyIndex.current = history.length - 1;
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     setLoadError(null);
+    setSaveError(null);
     const load = async () => {
       const img = new Image();
       let loaded = false;
@@ -135,6 +146,11 @@ export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, 
     void load();
     return () => {
       cancelled = true;
+      historyRef.current = [];
+      historyIndex.current = -1;
+      maskRef.current = null;
+      overlayRef.current = null;
+      baseImgRef.current = null;
     };
   }, [paintPreview, previewUrl, pushHistory, sourcePath]);
 
@@ -193,7 +209,11 @@ export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, 
     const mask = maskRef.current;
     const ctx = mask?.getContext('2d');
     if (!mask || !ctx) return;
-    ctx.putImageData(historyRef.current[next], 0, 0);
+    const alpha = historyRef.current[next];
+    const frame = ctx.createImageData(mask.width, mask.height);
+    frame.data.fill(255);
+    for (let i = 0; i < alpha.length; i++) frame.data[i * 4 + 3] = alpha[i];
+    ctx.putImageData(frame, 0, 0);
     paintPreview();
   };
 
@@ -224,6 +244,7 @@ export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, 
     const baseImg = baseImgRef.current;
     const mask = maskRef.current;
     if (!canvas || !baseImg || !mask) return;
+    setSaveError(null);
     setBusy(true);
     try {
       const out = document.createElement('canvas');
@@ -231,7 +252,7 @@ export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, 
       out.height = canvas.height;
       const ctx = out.getContext('2d');
       const mctx = mask.getContext('2d');
-      if (!ctx || !mctx) return;
+      if (!ctx || !mctx) throw new Error('无法创建遮罩导出画布');
 
       const m = mctx.getImageData(0, 0, out.width, out.height);
       if (mode === 'rgba') {
@@ -256,9 +277,11 @@ export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, 
         dataUrl: out.toDataURL('image/png'),
         sourceName: sourceName || 'mask'
       });
-      onApplied(saved);
+      if (maskRef.current === mask) onApplied(saved);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : '导出遮罩失败');
+      if (maskRef.current === mask) {
+        setSaveError(err instanceof Error && err.message ? err.message : '导出遮罩失败');
+      }
     } finally {
       setBusy(false);
     }
@@ -334,6 +357,11 @@ export function InpaintMaskModal({ sourcePath, previewUrl, sourceName, onClose, 
         </div>
 
         <div className="inpaint-footer">
+          {saveError && (
+            <span role="alert" style={{ flexBasis: '100%', color: '#f87171', overflowWrap: 'anywhere' }}>
+              {saveError}，请重试
+            </span>
+          )}
           <label>
             <input
               type="radio"
