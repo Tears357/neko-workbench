@@ -1318,6 +1318,7 @@ function parseIssueRecipeEntry(
   const wfLinkMatch =
     /\[[^\]]*\.json[^\]]*\]\((https?:\/\/[^\s)]+)\)/i.exec(issueBody) ||
     /(https:\/\/github\.com\/user-attachments\/files\/[^\s)]+\.json)/i.exec(issueBody);
+  let lastValidationError: string | undefined;
 
   for (const m of blocks) {
     try {
@@ -1353,9 +1354,18 @@ function parseIssueRecipeEntry(
           ? String(raw.prompt).trim()
           : undefined;
 
-      if (entryKind === 'recipe' && items.length === 0) continue;
-      if (entryKind === 'workflow' && !workflowUrl && !workflowJson) continue;
-      if (entryKind === 'prompt' && !samplePrompt) continue;
+      if (entryKind === 'recipe' && items.length === 0) {
+        lastValidationError = '配方投稿 JSON 中缺少有效的 LoRA items 列表';
+        continue;
+      }
+      if (entryKind === 'workflow' && !workflowUrl && !workflowJson) {
+        lastValidationError = '工作流投稿缺少 .json 附件链接或内嵌 workflowJson';
+        continue;
+      }
+      if (entryKind === 'prompt' && !samplePrompt) {
+        lastValidationError = '提示词投稿缺少有效的 samplePrompt 内容';
+        continue;
+      }
 
       const mdImg = /!\[[^\]]*\]\((https?:\/\/[^\s)]+)\)/i.exec(issueBody);
       const htmlImg = /<img[^>]+src=["'](https?:\/\/[^"']+)["']/i.exec(issueBody);
@@ -1411,7 +1421,10 @@ function parseIssueRecipeEntry(
       // try next code block
     }
   }
-  return { entry: null, parseError: '未找到有效的 ```json``` 社区分享代码块' };
+  return {
+    entry: null,
+    parseError: lastValidationError || '未找到有效的 ```json``` 社区分享代码块'
+  };
 }
 
 async function checkGitHubRepoPermissions(
