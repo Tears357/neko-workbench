@@ -1,4 +1,5 @@
 // 猫猫工作台 · Tears357 · 仅限非商业使用，分发及修改条件见项目根目录 LICENSE。
+import { diagnoseEnv } from './envDiagnostics';
 import {
   app,
   BrowserWindow,
@@ -25,7 +26,9 @@ import type WebSocket from 'ws';
 import {
   buildComfyViewUrl,
   clearObjectInfoCache,
+  clearPendingQueue,
   connectWebSocket,
+  deleteQueueItems,
   getHistory,
   getObjectInfo,
   getQueue,
@@ -59,8 +62,11 @@ import {
 } from '../core/workflowCompiler';
 import type {
   AgentClientId,
+  BatchCharacterJobInput,
   ComfyConfig,
   ComfyLiveObjectInfo,
+  ComfyQueueJobSummary,
+  ComfyQueueSnapshot,
   CustomRecipe,
   GenerationEvent,
   HubModelCard,
@@ -77,6 +83,8 @@ import type {
   PreparedCommunityWorkflow,
   PresetCoverMap,
   ThemeTone,
+  VaultRarity,
+  CollectionVaultData,
   WorkflowCategory,
   WorkflowDepCheckItem,
   WorkflowNodeCheckResult,
@@ -90,6 +98,15 @@ import {
   normalizeRepoSlug
 } from './appUpdater';
 import { listBuiltinPresets } from './builtinPresetStore';
+import {
+  loadCollectionVault,
+  saveCollectionVault,
+  toggleVaultArtwork,
+  toggleVaultCharacter,
+  toggleVaultFeaturedLora,
+  updateVaultArtwork
+} from './collectionVaultStore';
+import { bindCharacterLora } from '../shared/types';
 import { ComfyManager } from './comfyManager';
 import { detectComfyDesktop, loadConfig, saveConfig } from './configStore';
 import { ModelHubService, resolveModelDestDir } from './modelHubService';
@@ -207,6 +224,84 @@ let reconcileInFlight = false;
 let activeNodeTitles: Record<string, string> = {};
 let activeUiSnapshot: ActiveWorkflowSnapshot | null = null;
 const wsEventListeners = new Set<(ev: GenerationEvent) => void>();
+
+function resolveModelAlias(
+  rawFilename: string,
+  aliases?: Record<string, string>
+): string | null {
+  if (!rawFilename || !aliases) return null;
+  const norm = rawFilename.replace(/\\/g, '/').trim();
+  const base = path.posix.basename(norm);
+  const lowNorm = norm.toLowerCase();
+  const lowBase = base.toLowerCase();
+  for (const [k, v] of Object.entries(aliases)) {
+    const kn = k.replace(/\\/g, '/').trim().toLowerCase();
+    const kb = path.posix.basename(kn);
+    if (kn === lowNorm || kn === lowBase || kb === lowBase) {
+      return v;
+    }
+  }
+  return null;
+}
+
+const MODEL_INPUT_KEYS = new Set([
+  'unet_name',
+  'ckpt_name',
+  'clip_name',
+  'clip_name1',
+  'clip_name2',
+  'vae_name',
+  'lora_name',
+  'model_name',
+  'control_lora_name',
+  'control_net_name'
+]);
+
+function applyModelAliasesToApiPrompt(
+  apiPrompt: ApiPrompt,
+  objectInfo: Record<string, any> | null,
+  aliases?: Record<string, string>
+): void {
+  if (!aliases || Object.keys(aliases).length === 0) return;
+  for (const node of Object.values(apiPrompt)) {
+    if (!node || typeof node !== 'object' || !node.inputs) continue;
+    for (const [k, v] of Object.entries(node.inputs)) {
+      if (typeof v === 'string' && MODEL_INPUT_KEYS.has(k)) {
+        const mapped = resolveModelAlias(v, aliases);
+        if (mapped) {
+          const input = objectInfo?.[node.class_type]?.input;
+          const options = extractComboOptionsFromSpec(input?.required?.[k] ?? input?.optional?.[k]) || [];
+          const normalize = (s: string) => s.replace(/\\/g, '/').toLowerCase();
+          const key = normalize(mapped);
+          node.inputs[k] = options.find((s) => typeof s === 'string' && normalize(s) === key)
+            ?? matchModelFilename(mapped, options).matched ?? mapped;
+        }
+      }
+    }
+  }
+}
+
+function summarizeQueueEntry(entry: any, state: 'running' | 'pending'): ComfyQueueJobSummary {
+  const num = Number(entry?.[0] ?? 0);
+  const promptId = String(entry?.[1] || '');
+  const graph = entry?.[2] && typeof entry[2] === 'object' ? entry[2] : {};
+  let label = `任务 #${num}`;
+  for (const node of Object.values<any>(graph)) {
+    if (!node || typeof node !== 'object') continue;
+    if (node.class_type === 'K2EditorialBuilder' && node.inputs) {
+      const ch = String(node.inputs['角色'] || '').trim();
+      const mt = String(node.inputs['母题'] || '').trim();
+      if (ch || mt) {
+        label = `K2 · ${ch || '原创'}${mt ? ` (${mt})` : ''}`;
+        break;
+      }
+    }
+    if (node.class_type === 'SaveImage' && node.inputs?.filename_prefix) {
+      label = String(node.inputs.filename_prefix);
+    }
+  }
+  return { promptId, number: num, state, label };
+}
 
 function emitGenerationEvent(ev: GenerationEvent): void {
   for (const listener of wsEventListeners) {
@@ -433,6 +528,7 @@ async function runInterrogateTask(payload: {
     objectInfo,
     payload.modelName
   );
+  applyModelAliasesToApiPrompt(apiPrompt, objectInfo, currentConfig.modelAliases);
   const queued = await queuePrompt(st.port, apiPrompt, `neko-interrogate-${Date.now()}`);
   const promptId = queued.prompt_id;
 
@@ -974,6 +1070,7 @@ function registerIpc(): void {
     };
   });
 
+  ipcMain.handle('system:diagnoseEnv', () => diagnoseEnv(currentConfig, comfyManager.getStatus()));
   ipcMain.handle('comfy:status', () => comfyManager.getStatus());
   ipcMain.handle('comfy:logs', () => comfyManager.getLogs());
   ipcMain.handle('comfy:clearLogs', () => {
@@ -1101,28 +1198,65 @@ function registerIpc(): void {
       }
 
       ensureWebSocket(st.port);
-      const objectInfo = await getObjectInfo(st.port);
-      const skippedLoras: string[] = [];
-      const apiPrompt = compileLiteGraphToApiPrompt(
-        payload.rawWorkflow,
-        objectInfo,
-        payload.overrides,
-        {
-          skipMissingLoras: payload.skipMissingLoras !== false,
-          skippedLorasOut: skippedLoras
-        }
-      );
+      const compileForObjectInfo = (info: Record<string, any> | null) => {
+        const skipped: string[] = [];
 
-      activeNodeTitles = {};
-      for (const [id, node] of Object.entries(apiPrompt)) {
-        activeNodeTitles[id] = node._meta?.title || node.class_type;
-      }
+        // Resolve LoRAs before compilation so missing-file pruning sees the local name.
+        const aliases = currentConfig.modelAliases;
+        const effective: WorkflowOverrides = { ...payload.overrides };
+        if (aliases && Object.keys(aliases).length) {
+          effective.loraPanels = { ...effective.loraPanels };
+          for (const ctrl of extractEditableControls(payload.rawWorkflow, info)) {
+            const id = ctrl.nodeId;
+            if (ctrl.kind === 'lora_panel') {
+              effective.loraPanels[id] = (effective.loraPanels[id] ?? ctrl.slots).map((slot) => ({
+                ...slot, lora: resolveModelAlias(slot.lora, aliases) ?? slot.lora
+              }));
+            } else if (ctrl.kind === 'lora_single') {
+              const mapped = resolveModelAlias(String(effective[id]?.lora_name ?? ctrl.loraName), aliases);
+              if (mapped) effective[id] = { ...effective[id], lora_name: mapped };
+            }
+          }
+        }
+        const prompt = compileLiteGraphToApiPrompt(
+          payload.rawWorkflow,
+          info,
+          effective,
+          {
+            skipMissingLoras: payload.skipMissingLoras !== false,
+            skippedLorasOut: skipped
+          }
+        );
+        applyModelAliasesToApiPrompt(prompt, info, aliases);
+        activeNodeTitles = {};
+        for (const [id, node] of Object.entries(prompt)) {
+          activeNodeTitles[id] = node._meta?.title || node.class_type;
+        }
+        return { apiPrompt: prompt, skippedLoras: skipped };
+      };
+
+      const objectInfo = await getObjectInfo(st.port);
+      let { apiPrompt, skippedLoras } = compileForObjectInfo(objectInfo);
 
       activeRunStartMs = Date.now();
       activeRunPeakVram = telemetry.getLatest().vramUsedMiB;
       activePromptOutputsEmitted = false;
 
-      const queued = await queuePrompt(st.port, apiPrompt, wsClientId);
+      let queued: Awaited<ReturnType<typeof queuePrompt>>;
+      try {
+        queued = await queuePrompt(st.port, apiPrompt, wsClientId);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/value_not_in_list|not in list/i.test(msg)) {
+          throw err;
+        }
+        const freshObjectInfo = await getObjectInfo(st.port, true).catch(() => null);
+        if (!freshObjectInfo) {
+          throw err;
+        }
+        ({ apiPrompt, skippedLoras } = compileForObjectInfo(freshObjectInfo));
+        queued = await queuePrompt(st.port, apiPrompt, wsClientId);
+      }
       activePromptId = queued.prompt_id;
       if (lastCompletedPromptId === queued.prompt_id) {
         lastCompletedPromptId = null;
@@ -1143,6 +1277,29 @@ function registerIpc(): void {
   ipcMain.handle('gallery:readImageDataUrl', (_e, filePath: string) => {
     return readImageAsDataUrl(filePath);
   });
+
+  ipcMain.handle(
+    'files:saveTempMaskPng',
+    async (_e, payload: { dataUrl: string; sourceName?: string }) => {
+      if (!payload || typeof payload.dataUrl !== 'string' || !payload.dataUrl.startsWith('data:image/png;base64,')) {
+        throw new Error('仅支持 PNG data URL');
+      }
+      const encoded = payload.dataUrl.slice('data:image/png;base64,'.length);
+      const buffer = Buffer.from(encoded, 'base64');
+      if (buffer.length > 40 * 1024 * 1024) throw new Error('遮罩图片超过 40 MiB 限制');
+      const safeSource = String(payload.sourceName || 'mask')
+        .replace(/\.png$/i, '')
+        .replace(/[^a-zA-Z0-9\u4e00-\u9fff_-]+/g, '_')
+        .replace(/^\.+|\.+$/g, '')
+        .slice(0, 80) || 'mask';
+      const dir = path.join(app.getPath('userData'), 'temp-masks');
+      await fs.promises.mkdir(dir, { recursive: true });
+      const filename = `${safeSource}-${Date.now()}.png`;
+      const filePath = path.join(dir, filename);
+      await fs.promises.writeFile(filePath, buffer);
+      return { filePath, filename, dataUrl: payload.dataUrl };
+    }
+  );
 
   ipcMain.handle('gallery:openFolder', async () => {
     const derived =
@@ -1462,15 +1619,22 @@ function registerIpc(): void {
       }
 
       return deps.map((d) => {
+        const aliasedTarget = resolveModelAlias(d.filename, currentConfig.modelAliases);
+        const effectiveName = aliasedTarget || d.filename;
         const catList = catCandidateLists.get(d.category);
         const catMap = catCandidateMaps.get(d.category);
-        const catHit = catList ? matchModelFilename(d.filename, catList) : {};
-        const globalHit = catHit.matched ? catHit : matchModelFilename(d.filename, allCandidates);
-        const matchedPath = catHit.matched
+        const catHit = catList ? matchModelFilename(effectiveName, catList) : {};
+        const globalHit = catHit.matched ? catHit : matchModelFilename(effectiveName, allCandidates);
+        const matchedRaw = catHit.matched
           ? catMap?.get(catHit.matched) || allCandidateMap.get(catHit.matched)
           : globalHit.matched
             ? allCandidateMap.get(globalHit.matched)
             : undefined;
+        const matchedPath = matchedRaw
+          ? aliasedTarget
+            ? `别名自动映射 → ${aliasedTarget}`
+            : matchedRaw
+          : undefined;
         const suggestedMatch = !matchedPath
           ? catHit.suggested || globalHit.suggested || undefined
           : undefined;
@@ -2252,6 +2416,7 @@ function registerIpc(): void {
       }
 
       activeNodeTitles = {};
+      applyModelAliasesToApiPrompt(apiPrompt, objectInfo, currentConfig.modelAliases);
       for (const [id, node] of Object.entries(apiPrompt)) {
         activeNodeTitles[id] = node._meta?.title || node.class_type;
       }
@@ -2549,6 +2714,224 @@ function registerIpc(): void {
     }
     return false;
   });
+
+  // Collection Vault (收藏室) IPC handlers
+  ipcMain.handle('vault:get', () => loadCollectionVault());
+  ipcMain.handle('vault:save', (_e, next: CollectionVaultData) => saveCollectionVault(next));
+  ipcMain.handle(
+    'vault:toggleArtwork',
+    (
+      _e,
+      input: {
+        fullPath: string;
+        filename?: string;
+        subfolder?: string;
+        title?: string;
+        note?: string;
+        rarity?: VaultRarity;
+      }
+    ) => toggleVaultArtwork(input)
+  );
+  ipcMain.handle(
+    'vault:updateArtwork',
+    (
+      _e,
+      id: string,
+      patch: { title?: string; note?: string; rarity?: VaultRarity; pinned?: boolean }
+    ) => updateVaultArtwork(id, patch)
+  );
+  ipcMain.handle(
+    'vault:toggleCharacter',
+    (
+      _e,
+      input: {
+        charId: string;
+        name: string;
+        work?: string;
+        thumb?: string;
+        customPrompt?: string;
+        accent?: string;
+      }
+    ) => toggleVaultCharacter(input)
+  );
+  ipcMain.handle('vault:toggleFeaturedLora', (_e, loraName: string) =>
+    toggleVaultFeaturedLora(loraName)
+  );
+
+  // Hot-refresh ComfyUI node definitions without restarting Electron
+  ipcMain.handle('comfy:refreshNodes', async () => {
+    const st = comfyManager.getStatus();
+    clearObjectInfoCache();
+    if (st.state !== 'running' && st.state !== 'attached') {
+      return { ok: false, nodeCount: 0, message: 'ComfyUI 未连接' };
+    }
+    const info = await getObjectInfo(st.port, true).catch(() => null);
+    const nodeCount = info && typeof info === 'object' ? Object.keys(info).length : 0;
+    return {
+      ok: nodeCount > 0,
+      nodeCount,
+      message: nodeCount > 0 ? `已热刷新 ${nodeCount} 个 ComfyUI 节点定义` : '刷新失败，请确认 ComfyUI 已就绪'
+    };
+  });
+
+  // Live ComfyUI Queue inspection & cancellation
+  ipcMain.handle('comfy:getQueue', async (): Promise<ComfyQueueSnapshot> => {
+    const st = comfyManager.getStatus();
+    if (st.state !== 'running' && st.state !== 'attached') {
+      return { connected: false, running: [], pending: [] };
+    }
+    try {
+      const q = await getQueue(st.port);
+      return {
+        connected: true,
+        running: q.queue_running.map((e) => summarizeQueueEntry(e, 'running')),
+        pending: q.queue_pending.map((e) => summarizeQueueEntry(e, 'pending'))
+      };
+    } catch {
+      return { connected: false, running: [], pending: [] };
+    }
+  });
+
+  ipcMain.handle('comfy:deleteQueueItem', async (_e, promptId: string): Promise<boolean> => {
+    const st = comfyManager.getStatus();
+    if (st.state !== 'running' && st.state !== 'attached') return false;
+    return deleteQueueItems(st.port, [promptId]).catch(() => false);
+  });
+
+  ipcMain.handle('comfy:clearQueue', async (): Promise<boolean> => {
+    const st = comfyManager.getStatus();
+    if (st.state !== 'running' && st.state !== 'attached') return false;
+    return clearPendingQueue(st.port).catch(() => false);
+  });
+
+  // Persistent Model Alias Map helpers
+  ipcMain.handle('config:setModelAlias', (_e, sourceName: string, targetName: string) => {
+    const key = String(sourceName || '').replace(/\\/g, '/').trim();
+    const baseKey = path.posix.basename(key);
+    const val = String(targetName || '').trim();
+    if (!baseKey || !val) return currentConfig;
+    const nextAliases = { ...(currentConfig.modelAliases || {}), [baseKey]: val };
+    currentConfig = saveConfig({ ...currentConfig, modelAliases: nextAliases });
+    return currentConfig;
+  });
+
+  ipcMain.handle('config:removeModelAlias', (_e, sourceKey: string) => {
+    const nextAliases = { ...(currentConfig.modelAliases || {}) };
+    delete nextAliases[sourceKey];
+    currentConfig = saveConfig({ ...currentConfig, modelAliases: nextAliases });
+    return currentConfig;
+  });
+
+  // Batch-generate series from selected Vault Character Standees
+  ipcMain.handle(
+    'vault:batchGenerateCharacters',
+    async (_e, input: BatchCharacterJobInput): Promise<{ queuedCount: number; promptIds: string[] }> => {
+      const st = comfyManager.getStatus();
+      if (st.state !== 'running' && st.state !== 'attached') {
+        throw new Error('请先启动或探测 ComfyUI 引擎后再发起系列批量出图');
+      }
+      const allPresets = [...listBuiltinPresets(), ...listUserPresets()];
+      const preset =
+        allPresets.find((p) => p.id === input.presetId) ||
+        allPresets.find((p) => p.id === 'builtin-k2-editorial-chalk');
+      if (!preset || !preset.filePath || !fs.existsSync(preset.filePath)) {
+        throw new Error('未找到可用的 K2 预设工作流文件');
+      }
+
+      ensureWebSocket(st.port);
+      const objectInfo = await getObjectInfo(st.port);
+      const rawWorkflow = JSON.parse(fs.readFileSync(preset.filePath, 'utf8'));
+      const controls = extractEditableControls(rawWorkflow, objectInfo);
+
+      if (!controls.some((c) => c.kind === 'dynamic_node' && c.nodeType === 'K2EditorialBuilder')) {
+        throw new Error('所选预设不支持 K2 角色立牌');
+      }
+      const promptIds: string[] = [];
+      const baseSeed =
+        input.seed !== undefined && input.seed >= 0
+          ? input.seed
+          : Math.floor(Math.random() * 1000000000);
+
+      for (let i = 0; i < input.characters.length; i++) {
+        const ch = input.characters[i];
+        const overrides: WorkflowOverrides = {};
+
+        for (const ctrl of controls) {
+          if (ctrl.kind === 'dynamic_node' && ctrl.nodeType === 'K2EditorialBuilder') {
+            overrides[ctrl.nodeId] = {
+              ...(overrides[ctrl.nodeId] || {}),
+              '角色': ch.charId,
+              '每次重随机': false,
+              '覆盖提示词': '',
+              '母题': input.motifId || 'k2s_cx_022',
+              ...(input.aspect ? { '画幅': input.aspect } : {}),
+              ...(ch.costume ? { '服装': ch.costume } : {})
+            };
+          } else if (ctrl.kind === 'dimensions' && input.aspect) {
+            const aspectDims: Record<string, [number, number]> = {
+              '3:4': [1248, 1664],
+              '1:1': [1536, 1536],
+              '2:3': [1152, 1728],
+              '3:2': [1728, 1152],
+              '4:3': [1664, 1248],
+              '4:5': [1344, 1664],
+              '16:9': [1664, 960],
+              '9:16': [960, 1664]
+            };
+            const mapped = aspectDims[input.aspect];
+            if (mapped) {
+              overrides[ctrl.nodeId] = {
+                ...(overrides[ctrl.nodeId] || {}),
+                width: mapped[0],
+                height: mapped[1]
+              };
+            }
+          } else if (ctrl.kind === 'sampler') {
+            overrides[ctrl.nodeId] = {
+              ...(overrides[ctrl.nodeId] || {}),
+              seed: input.seed !== undefined && input.seed >= 0 ? baseSeed : baseSeed + i
+            };
+          } else if (ctrl.kind === 'seed') {
+            overrides[ctrl.nodeId] = { [ctrl.field]: input.seed !== undefined && input.seed >= 0 ? baseSeed : baseSeed + i };
+          }
+        }
+
+        const panel = controls.find((c) => c.kind === 'lora_panel');
+        const recipe = ch.recipe || input.recipe;
+        if (recipe?.items.length || ch.preferredLora) {
+          if (panel?.kind !== 'lora_panel') throw new Error('所选工作流没有 LoRA 面板');
+          const manager = panel.loaderKind === 'lora_manager';
+          const localName = (name: string) => resolveModelAlias(name, currentConfig.modelAliases) || name;
+          const slots = recipe?.items.length
+            ? recipe.items.map((item, idx) => ({
+                index: idx + 1, on: true, lora: localName(item.lora), strength: item.strength,
+                strengthTwo: manager ? item.strength : null
+              }))
+            : panel.slots.map((slot) => ({ ...slot, lora: localName(slot.lora) }));
+          overrides.loraPanels = {
+            [panel.nodeId]: ch.preferredLora
+              ? bindCharacterLora(slots, localName(ch.preferredLora), ch.preferredLoraStrength, manager)
+              : slots
+          };
+        }
+
+        const apiPrompt = compileLiteGraphToApiPrompt(rawWorkflow, objectInfo, overrides, {
+          skipMissingLoras: false
+        });
+        applyModelAliasesToApiPrompt(apiPrompt, objectInfo, currentConfig.modelAliases);
+        const queued = await queuePrompt(st.port, apiPrompt, wsClientId);
+        promptIds.push(queued.prompt_id);
+        if (i === 0) {
+          activeRunStartMs = Date.now();
+          activePromptId = queued.prompt_id;
+          activePromptOutputsEmitted = false;
+          startReconcileTimer();
+        }
+      }
+
+      return { queuedCount: promptIds.length, promptIds };
+    }
+  );
 }
 
 app.whenReady().then(async () => {

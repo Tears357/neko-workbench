@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { MascotPopoutApp } from './components/NekoMascot';
 import './styles.css';
+import './crystal-evolution.css';
 
 const isMascotPopout = window.location.hash === '#mascot';
 

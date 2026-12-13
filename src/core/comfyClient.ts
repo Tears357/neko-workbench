@@ -209,6 +209,25 @@ export async function getQueue(
   };
 }
 
+export async function deleteQueueItems(port: number, deleteIds: string[]): Promise<boolean> {
+  if (!deleteIds.length) return true;
+  const payload = JSON.stringify({ delete: deleteIds });
+  const res = await httpRequest(port, 'POST', '/queue', payload, {
+    'Content-Type': 'application/json',
+    'Content-Length': String(Buffer.byteLength(payload))
+  });
+  return res.statusCode >= 200 && res.statusCode < 300;
+}
+
+export async function clearPendingQueue(port: number): Promise<boolean> {
+  const payload = JSON.stringify({ clear: true });
+  const res = await httpRequest(port, 'POST', '/queue', payload, {
+    'Content-Type': 'application/json',
+    'Content-Length': String(Buffer.byteLength(payload))
+  });
+  return res.statusCode >= 200 && res.statusCode < 300;
+}
+
 export function buildComfyViewUrl(
   port: number,
   filename: string,

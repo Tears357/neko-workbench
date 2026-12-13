@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Bot, CheckCircle2, Copy, Download, ExternalLink, EyeOff, FolderOpen, Globe, Info, PackagePlus, Palette, Play, Plug, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, Bot, CheckCircle2, Copy, Cpu, Download, ExternalLink, EyeOff, FolderOpen, Globe, Info, Link2, PackagePlus, Palette, Play, Plug, Plus, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX, Zap } from 'lucide-react';
 import { clearAllWorkflowDrafts } from '../../core/draftStore';
 import type {
   AgentClientId,
@@ -31,6 +31,7 @@ interface Props {
   onAddonReloaded: (next: PrivateAddonState) => void;
   onOpenAppearanceModal: () => void;
   onOpenGuideModal: () => void;
+  onDiagnose: () => void;
   onOpenAboutModal: () => void;
   onNotify: (msg: string) => void;
 }
@@ -44,6 +45,7 @@ export const SettingsView: React.FC<Props> = ({
   onAddonReloaded,
   onOpenAppearanceModal,
   onOpenGuideModal,
+  onDiagnose,
   onOpenAboutModal,
   onNotify
 }) => {
@@ -65,6 +67,10 @@ export const SettingsView: React.FC<Props> = ({
   const [appUpdateProgress, setAppUpdateProgress] = useState<AppUpdateProgress | null>(null);
   const [liveInfo, setLiveInfo] = useState<ComfyLiveObjectInfo | null>(null);
   const [modelScanPreview, setModelScanPreview] = useState<ModelScanResult | null>(null);
+  const [refreshingNodes, setRefreshingNodes] = useState(false);
+  const [refreshedNodeCount, setRefreshedNodeCount] = useState<number | null>(null);
+  const [aliasSourceInput, setAliasSourceInput] = useState('');
+  const [aliasTargetInput, setAliasTargetInput] = useState('');
   const splashSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -804,7 +810,7 @@ export const SettingsView: React.FC<Props> = ({
             工作台版本与 GitHub 自动更新
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.2.6'}</span>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.3.0'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
             <button type="button" className="btn btn-sm" onClick={onOpenAboutModal}>
               <Info size={12} /> 关于 · 许可与鸣谢
@@ -1608,6 +1614,226 @@ export const SettingsView: React.FC<Props> = ({
           </button>
           {savedNotice && <span className="pill pill-emerald">{savedNotice}</span>}
         </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Cpu size={14} color="#38bdf8" /> 引擎启动参数 & 节点缓存热刷新
+          </span>
+          <button type="button" className="btn btn-sm" onClick={onDiagnose}>环境体检</button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={refreshingNodes}
+            onClick={async () => {
+              setRefreshingNodes(true);
+              try {
+                const res = await window.workbench.refreshComfyNodes();
+                if (res.ok) {
+                  setRefreshedNodeCount(res.nodeCount);
+                  window.dispatchEvent(new Event('comfy-nodes-refreshed'));
+                }
+                onNotify(res.message);
+                void window.workbench.getComfyObjectInfo().then(setLiveInfo).catch(() => {});
+              } catch (err) {
+                onNotify(`热刷新节点失败: ${err instanceof Error ? err.message : String(err)}`);
+              } finally {
+                setRefreshingNodes(false);
+              }
+            }}
+            title="向运行中的 ComfyUI 重新拉取节点定义，新装插件后无需重启工作台"
+          >
+            <Zap size={12} color="#f59e0b" /> {refreshingNodes ? '刷新中...' : '热刷新 ComfyUI 节点缓存'}
+          </button>
+        </div>
+
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.55 }}>
+          可视化控制 ComfyUI 启动命令行参数（修改并保存后，下次启动引擎生效）。默认「自动兼容」会在 NVIDIA 驱动版本低于 570 时自动跳过 <code>--use-ck-attention</code> 以防 CUDA 内核崩溃。
+        </div>
+
+        <div className="field-row">
+          <div className="field">
+            <label>注意力加速后端 (Attention Backend)</label>
+            <select
+              className="select"
+              value={draft.attentionBackend || 'auto'}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  attentionBackend: e.target.value as 'auto' | 'pytorch' | 'ck_attention'
+                })
+              }
+            >
+              <option value="auto">自动兼容（驱动 &lt; 570 自动回退 PyTorch）</option>
+              <option value="pytorch">强制 PyTorch SDPA（最稳兼容）</option>
+              <option value="ck_attention">强制 CK-Attention（需 570+ 驱动）</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>保留显存 --reserve-vram (GB，0 表示使用默认 headroom)</label>
+            <input
+              type="number"
+              className="input"
+              min={0}
+              max={12}
+              step={0.5}
+              value={draft.reserveVramGb ?? 0}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setDraft({
+                  ...draft,
+                  reserveVramGb: Number.isFinite(v) && v >= 0 ? v : 0
+                });
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="field">
+          <label>附加自定义启动参数（空格分隔，如 --preview-method auto --fp16-vae）</label>
+          <input
+            className="input"
+            placeholder="留空则使用默认参数"
+            value={draft.extraLaunchArgs || ''}
+            onChange={(e) => setDraft({ ...draft, extraLaunchArgs: e.target.value })}
+          />
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6 }}>
+          <button className="btn btn-primary btn-sm" onClick={() => void handleSave()}>
+            <Save size={12} /> 保存引擎参数
+          </button>
+          {refreshedNodeCount !== null ? (
+            <span className="pill pill-emerald">已热刷新节点定义：{refreshedNodeCount} 个</span>
+          ) : liveInfo ? (
+            <span className="pill pill-emerald">
+              已同步引擎节点（{liveInfo.unetNames.length} 底模 · {liveInfo.loraNames.length} LoRA）
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Link2 size={14} color="#a855f7" /> 模型智能别名映射表（不同量化 / 版本自动代换）
+          </span>
+          <span className="pill pill-violet">
+            {Object.keys(draft.modelAliases || {}).length} 条映射
+          </span>
+        </div>
+
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.55 }}>
+          当导入外部工作流或预设引用了本机没有的量化版本/步数版本（例如 <code>krea2_turbo_int8_convrot.safetensors</code>），系统在检测依赖与排队出图时会自动将其无缝替换为你指定的本机模型，不再标红拦截。
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+          <input
+            className="input"
+            style={{ flex: '1 1 200px' }}
+            placeholder="原工作流引用的模型文件名（如 krea2_turbo_int8_convrot.safetensors）"
+            value={aliasSourceInput}
+            onChange={(e) => setAliasSourceInput(e.target.value)}
+          />
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 700 }}>→</span>
+          <select
+            className="select"
+            style={{ flex: '1 1 220px' }}
+            value={aliasTargetInput}
+            onChange={(e) => setAliasTargetInput(e.target.value)}
+          >
+            <option value="">选择本机替代模型...</option>
+            {(modelScanPreview?.items || []).map((m) => (
+              <option key={m.fullPath} value={m.relativePath}>
+                [{m.category}] {m.relativePath}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={!aliasSourceInput.trim() || !aliasTargetInput.trim()}
+            onClick={async () => {
+              const src = aliasSourceInput.trim();
+              const dst = aliasTargetInput.trim();
+              if (!src || !dst) return;
+              const updated = await window.workbench.setModelAlias(src, dst);
+              setDraft(updated);
+              onConfigSaved(updated);
+              setAliasSourceInput('');
+              setAliasTargetInput('');
+              onNotify(`已记住模型映射：${src} → ${dst}`);
+            }}
+          >
+            <Plus size={12} /> 添加映射
+          </button>
+        </div>
+
+        {Object.keys(draft.modelAliases || {}).length === 0 ? (
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', padding: '6px 2px' }}>
+            暂无映射规则。你也可以在「创作」页缺少模型提示栏中点击「记住别名」一键添加。
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {Object.entries(draft.modelAliases || {}).map(([srcKey, target]) => (
+              <div
+                key={srcKey}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '7px 10px',
+                  borderRadius: 10,
+                  background: 'var(--glass-well)',
+                  border: '1px solid var(--border-glow)',
+                  fontSize: 11.5
+                }}
+              >
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    color: 'var(--text-secondary)'
+                  }}
+                  title={srcKey}
+                >
+                  {srcKey}
+                </span>
+                <span style={{ color: '#a855f7', fontWeight: 700 }}>→</span>
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    color: 'var(--text-primary)',
+                    fontWeight: 600
+                  }}
+                  title={target}
+                >
+                  {target}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    const updated = await window.workbench.removeModelAlias(srcKey);
+                    setDraft(updated);
+                    onConfigSaved(updated);
+                    onNotify(`已删除映射：${srcKey}`);
+                  }}
+                >
+                  <Trash2 size={11} /> 删除
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="card">

@@ -8,12 +8,16 @@ import type {
   AppUpdateDownloadResult,
   AppUpdateInfo,
   AppUpdateProgress,
+  BatchCharacterJobInput,
   CivitaiCatalogMeta,
   CivitaiCatalogQueryParams,
   CivitaiCatalogQueryResult,
+  CollectionVaultData,
   ComfyConfig,
   ComfyLiveObjectInfo,
+  ComfyQueueSnapshot,
   ComfyStatus,
+  EnvDiagnostic,
   CustomRecipe,
   EditableControl,
   GalleryItem,
@@ -55,11 +59,14 @@ import type {
   RecipeHallSubmitResult,
   RecipeImportResult,
   SanitizeReport,
+  SaveTempMaskPngPayload,
+  SavedTempMaskPng,
   SplashVideoItem,
   ThemeTone,
   UserPromptEntry,
   UserPromptImportResult,
   UserPromptKind,
+  VaultRarity,
   WorkflowCategory,
   WorkflowDepCheckItem,
   WorkflowNodeCheckResult,
@@ -100,6 +107,7 @@ const workbenchApi = {
   ): Promise<{ links: ModelDownloadLinks; matches: OnlineModelMatch[] }> =>
     ipcRenderer.invoke('models:lookupOnline', filename),
 
+  diagnoseEnv: (): Promise<EnvDiagnostic[]> => ipcRenderer.invoke('system:diagnoseEnv'),
   getComfyStatus: (): Promise<ComfyStatus> => ipcRenderer.invoke('comfy:status'),
   getComfyLogs: (): Promise<LogEntry[]> => ipcRenderer.invoke('comfy:logs'),
   clearComfyLogs: (): Promise<boolean> => ipcRenderer.invoke('comfy:clearLogs'),
@@ -143,6 +151,10 @@ const workbenchApi = {
     ipcRenderer.invoke('gallery:readMeta', filePath),
   readImageDataUrl: (filePath: string): Promise<string> =>
     ipcRenderer.invoke('gallery:readImageDataUrl', filePath),
+  readGalleryImageDataUrl: (filePath: string): Promise<string> =>
+    ipcRenderer.invoke('gallery:readImageDataUrl', filePath),
+  saveTempMaskPng: (payload: SaveTempMaskPngPayload): Promise<SavedTempMaskPng> =>
+    ipcRenderer.invoke('files:saveTempMaskPng', payload),
   openOutputFolder: (): Promise<string> => ipcRenderer.invoke('gallery:openFolder'),
   revealGalleryFile: (filePath: string): Promise<boolean> =>
     ipcRenderer.invoke('gallery:revealFile', filePath),
@@ -500,6 +512,47 @@ const workbenchApi = {
   getSystemWallpaper: (): Promise<{ filePath: string; title: string } | null> =>
     ipcRenderer.invoke('appearance:getSystemWallpaper'),
   openReadmeFile: (): Promise<boolean> => ipcRenderer.invoke('help:openReadme'),
+  getVault: (): Promise<CollectionVaultData> => ipcRenderer.invoke('vault:get'),
+  saveVault: (next: CollectionVaultData): Promise<CollectionVaultData> =>
+    ipcRenderer.invoke('vault:save', next),
+  toggleVaultArtwork: (input: {
+    fullPath: string;
+    filename?: string;
+    subfolder?: string;
+    title?: string;
+    note?: string;
+    rarity?: VaultRarity;
+  }): Promise<{ added: boolean; vault: CollectionVaultData }> =>
+    ipcRenderer.invoke('vault:toggleArtwork', input),
+  updateVaultArtwork: (
+    id: string,
+    patch: { title?: string; note?: string; rarity?: VaultRarity; pinned?: boolean }
+  ): Promise<CollectionVaultData> => ipcRenderer.invoke('vault:updateArtwork', id, patch),
+  toggleVaultCharacter: (input: {
+    charId: string;
+    name: string;
+    work?: string;
+    thumb?: string;
+    customPrompt?: string;
+    accent?: string;
+  }): Promise<{ added: boolean; vault: CollectionVaultData }> =>
+    ipcRenderer.invoke('vault:toggleCharacter', input),
+  toggleVaultFeaturedLora: (loraName: string): Promise<CollectionVaultData> =>
+    ipcRenderer.invoke('vault:toggleFeaturedLora', loraName),
+  refreshComfyNodes: (): Promise<{ ok: boolean; nodeCount: number; message: string }> =>
+    ipcRenderer.invoke('comfy:refreshNodes'),
+  getComfyQueue: (): Promise<ComfyQueueSnapshot> => ipcRenderer.invoke('comfy:getQueue'),
+  deleteComfyQueueItem: (promptId: string): Promise<boolean> =>
+    ipcRenderer.invoke('comfy:deleteQueueItem', promptId),
+  clearComfyQueue: (): Promise<boolean> => ipcRenderer.invoke('comfy:clearQueue'),
+  setModelAlias: (sourceName: string, targetName: string): Promise<ComfyConfig> =>
+    ipcRenderer.invoke('config:setModelAlias', sourceName, targetName),
+  removeModelAlias: (sourceKey: string): Promise<ComfyConfig> =>
+    ipcRenderer.invoke('config:removeModelAlias', sourceKey),
+  batchGenerateVaultCharacters: (
+    input: BatchCharacterJobInput
+  ): Promise<{ queuedCount: number; promptIds: string[] }> =>
+    ipcRenderer.invoke('vault:batchGenerateCharacters', input),
   openMascotWindow: (): Promise<boolean> => ipcRenderer.invoke('mascot:open'),
   closeMascotWindow: (): Promise<boolean> => ipcRenderer.invoke('mascot:close'),
   focusMainWindow: (): Promise<boolean> => ipcRenderer.invoke('mascot:focusMain'),

@@ -1,5 +1,9 @@
 export type LaunchProfile = '8g_main' | '6g_ultra';
 export type BuiltinThemeBg =
+  | 'starlight-cosmos'
+  | 'obsidian-prism'
+  | 'aurora-crystal'
+  | 'dreamy-prism'
   | 'pastel-sakura'
   | 'pastel-lavender'
   | 'pastel-cloud'
@@ -19,6 +23,7 @@ export interface AppearanceConfig {
   cardOpacity: number;
   followSystemTheme?: boolean;
   userCustomized?: boolean;
+  crystalMotionEnabled?: boolean;
 }
 
 export interface SplashConfig {
@@ -111,6 +116,11 @@ export interface ComfyConfig {
   outputDir: string;
   launchProfile: LaunchProfile;
   preferredPort: number;
+  loraFamilyOverrides?: Record<string, string>;
+  attentionBackend?: 'auto' | 'pytorch' | 'ck_attention';
+  reserveVramGb?: number;
+  extraLaunchArgs?: string;
+  modelAliases?: Record<string, string>;
   privateAddonDir: string;
   minimizeToTrayOnClose: boolean;
   showNsfwPromptTags: boolean;
@@ -153,6 +163,9 @@ export interface McpServerInfo {
 }
 
 export interface McpK2EditorialInput {
+  vaultRecipe?: LoraRecipe | null;
+  preferredLora?: string;
+  preferredLoraStrength?: number;
   charId?: string;
   customCharacter?: string;
   motifId?: string;
@@ -164,7 +177,7 @@ export interface McpK2EditorialInput {
 }
 
 export interface McpUiCommand {
-  tab?: 'create' | 'video' | 'interrogate' | 'community' | 'recipes' | 'gallery' | 'models';
+  tab?: 'create' | 'video' | 'interrogate' | 'vault' | 'community' | 'recipes' | 'gallery' | 'models';
   presetId?: string;
   workflowPath?: string;
   positivePrompt?: string;
@@ -206,6 +219,15 @@ export interface RunHistoryItem {
   startedAt: number;
   elapsedSec?: number;
   stepText?: string;
+}
+
+export interface EnvDiagnostic {
+  id: string;
+  title: string;
+  status: 'ok' | 'warn' | 'error';
+  summary: string;
+  detail?: string;
+  fixHint?: string;
 }
 
 export interface ComfyStatus {
@@ -391,6 +413,17 @@ export interface PowerLoraSlot {
   lora: string;
   strength: number;
   strengthTwo: number | null;
+}
+
+export interface SaveTempMaskPngPayload {
+  dataUrl: string;
+  sourceName?: string;
+}
+
+export interface SavedTempMaskPng {
+  filePath: string;
+  filename: string;
+  dataUrl: string;
 }
 
 export type EditableControl =
@@ -762,7 +795,20 @@ export interface GalleryMetadata {
   promptJson: Record<string, unknown> | null;
   workflowJson: Record<string, unknown> | null;
   positivePrompts: string[];
+  negativePrompt?: string;
   seed?: number;
+  imageWidth?: number;
+  imageHeight?: number;
+  unet?: string;
+  clip?: string;
+  vae?: string;
+  steps?: number;
+  cfg?: number;
+  sampler?: string;
+  scheduler?: string;
+  loras?: Array<{ lora: string; strength: number }>;
+  k2Char?: string;
+  k2Motif?: string;
 }
 
 export interface PrivateAddonState {
@@ -1040,4 +1086,128 @@ export interface AppUpdateDownloadResult {
   filePath?: string;
   launched?: boolean;
   message: string;
+}
+
+export type VaultRarity = 'prism' | 'gold' | 'amethyst' | 'crystal';
+export type VaultLighting = 'aurora' | 'warm-gold' | 'sakura-star' | 'emerald-mist';
+
+export interface VaultArtworkItem {
+  id: string;
+  fullPath: string;
+  filename: string;
+  subfolder?: string;
+  title: string;
+  note: string;
+  rarity: VaultRarity;
+  pinned?: boolean;
+  addedAt: number;
+}
+
+export interface VaultCharacterItem {
+  id: string;
+  charId: string;
+  name: string;
+  work?: string;
+  thumb?: string;
+  customPrompt?: string;
+  accent?: string;
+  preferredRecipeId?: string;
+  preferredCostume?: string;
+  preferredLora?: string;
+  preferredLoraStrength?: number;
+  addedAt: number;
+}
+
+export interface ComfyQueueJobSummary {
+  promptId: string;
+  number: number;
+  state: 'running' | 'pending';
+  label: string;
+}
+
+export interface ComfyQueueSnapshot {
+  connected: boolean;
+  running: ComfyQueueJobSummary[];
+  pending: ComfyQueueJobSummary[];
+}
+
+export interface FullRecreatePatch {
+  negativePrompt?: string;
+  label?: string;
+  unet?: string;
+  clip?: string;
+  vae?: string;
+  positivePrompt?: string;
+  seed?: number;
+  steps?: number;
+  cfg?: number;
+  sampler?: string;
+  scheduler?: string;
+  width?: number;
+  height?: number;
+  loras?: Array<{ lora: string; strength: number }>;
+}
+
+export interface BatchCharacterJobInput {
+  presetId: string;
+  motifId: string;
+  aspect?: string;
+  seed?: number;
+  recipe?: LoraRecipe | null;
+  characters: Array<{
+    charId: string;
+    name: string;
+    preferredLora?: string;
+    preferredLoraStrength?: number;
+    costume?: string;
+    recipe?: LoraRecipe | null;
+  }>;
+}
+
+export interface VaultAlbumItem {
+  id: string;
+  name: string;
+  subtitle?: string;
+  accent: string;
+  artworkIds: string[];
+  createdAt: number;
+}
+
+export interface CollectionVaultData {
+  lighting: VaultLighting;
+  sparklesEnabled?: boolean;
+  artworks: VaultArtworkItem[];
+  characters: VaultCharacterItem[];
+  featuredLoras: string[];
+  albums?: VaultAlbumItem[];
+}
+
+/** Apply one character binding after the recipe, preserving unrelated slots. */
+export function bindCharacterLora(
+  slots: PowerLoraSlot[], filename: string, weight = 0.75, manager = false
+): PowerLoraSlot[] {
+  const clean = filename.trim();
+  if (!clean) return slots;
+  const key = (name: string) => name.trim().replace(/\\/g, '/').toLowerCase()
+    .replace(/\.(safetensors|ckpt|pt|pth|bin)$/i, '');
+  const target = key(clean);
+  const matches = (name: string) => {
+    const other = key(name);
+    return target === other || ((manager || !target.includes('/') || !other.includes('/')) &&
+      target.split('/').pop() === other.split('/').pop());
+  };
+  const strength = Number.isFinite(weight) ? Math.min(2, Math.max(0, weight)) : 0.75;
+  const lora = manager ? (clean.split(/[\\/]/).pop() || clean).replace(/\.(safetensors|ckpt|pt|pth|bin)$/i, '') : clean;
+  const patch = { lora, on: true, strength, strengthTwo: manager ? strength : null };
+  let found = false;
+  const result: PowerLoraSlot[] = [];
+  for (const slot of slots) {
+    if (!matches(slot.lora)) result.push(slot);
+    else if (!found) {
+      result.push({ ...slot, ...patch });
+      found = true;
+    }
+  }
+  if (!found) result.push({ ...patch, index: slots.reduce((n, s) => Math.max(n, s.index), 0) + 1 });
+  return result;
 }

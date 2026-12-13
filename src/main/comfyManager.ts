@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -39,6 +39,7 @@ export class ComfyManager {
   };
   private logs: LogEntry[] = [];
   private logSeq = 1;
+  private cachedNvidiaDriverMajor: number | null | undefined = undefined;
   private onStatusChange: (status: ComfyStatus) => void;
   private onLog: (entry: LogEntry) => void;
 
@@ -169,6 +170,24 @@ export class ComfyManager {
     return yamlPath;
   }
 
+  private detectNvidiaDriverMajor(): number | null {
+    if (this.cachedNvidiaDriverMajor !== undefined) {
+      return this.cachedNvidiaDriverMajor;
+    }
+    try {
+      const out = execFileSync(
+        'nvidia-smi',
+        ['--query-gpu=driver_version', '--format=csv,noheader'],
+        { encoding: 'utf8', timeout: 2500, windowsHide: true }
+      ).trim();
+      const m = /^(\d+)/.exec(out);
+      this.cachedNvidiaDriverMajor = m ? Number(m[1]) : null;
+    } catch {
+      this.cachedNvidiaDriverMajor = null;
+    }
+    return this.cachedNvidiaDriverMajor;
+  }
+
   private detectSupportedCliFlags(comfyUiDir: string): Set<string> {
     const supported = new Set<string>();
     const cliArgsPath = path.join(comfyUiDir, 'comfy', 'cli_args.py');
@@ -178,6 +197,7 @@ export class ComfyManager {
       const candidates = [
         '--enable-manager',
         '--use-ck-attention',
+        '--use-pytorch-cross-attention',
         '--vram-headroom',
         '--disable-pinned-memory',
         '--fast-disk',
@@ -239,8 +259,23 @@ export class ComfyManager {
     const args: string[] = ['main.py', '--listen', '127.0.0.1', '--port', String(pickedPort)];
 
     if (supportedFlags.has('--enable-manager')) args.push('--enable-manager');
-    if (supportedFlags.has('--use-ck-attention')) args.push('--use-ck-attention');
-    if (supportedFlags.has('--vram-headroom')) {
+    if (config.attentionBackend === 'pytorch') {
+      if (supportedFlags.has('--use-pytorch-cross-attention')) args.push('--use-pytorch-cross-attention');
+    } else if (supportedFlags.has('--use-ck-attention')) {
+      const driverMajor = config.attentionBackend === 'ck_attention' ? null : this.detectNvidiaDriverMajor();
+      if (driverMajor !== null && driverMajor < 570) {
+        this.pushLog(
+          'system',
+          `检测到 NVIDIA 驱动 ${driverMajor} (< 570)，自动跳过 --use-ck-attention 以防 CUDA 核函数报错，改用 PyTorch 默认注意力后端。`
+        );
+      } else {
+        args.push('--use-ck-attention');
+      }
+    }
+    const reserveGb = Number(config.reserveVramGb || 0);
+    if (Number.isFinite(reserveGb) && reserveGb > 0) {
+      args.push('--reserve-vram', String(reserveGb));
+    } else if (supportedFlags.has('--vram-headroom')) {
       args.push('--vram-headroom', config.launchProfile === '6g_ultra' ? '0.8' : '0.6');
     }
     if (supportedFlags.has('--disable-pinned-memory')) args.push('--disable-pinned-memory');
@@ -251,6 +286,14 @@ export class ComfyManager {
     if (supportedFlags.has('--preview-method')) {
       args.push('--preview-method', 'auto');
     }
+
+    // Keep Windows backslashes and quoted segments, including --flag="a b".
+    const extra = config.extraLaunchArgs?.trim() || '';
+    const tokens = extra.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+    if (/["']/.test(extra.replace(/"[^"]*"|'[^']*'/g, ''))) {
+      throw new Error('额外启动参数的引号未闭合');
+    }
+    args.push(...tokens.map((token) => token.replace(/"([^"]*)"|'([^']*)'/g, '$1$2')));
 
     if (config.inputDir && fs.existsSync(config.inputDir)) {
       args.push('--input-directory', config.inputDir);

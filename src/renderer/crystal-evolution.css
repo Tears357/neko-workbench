@@ -1,0 +1,994 @@
+/* --- 1. Signature Crystal Themes --- */
+.app-root[data-bg-mode='preset'][data-bg-preset='starlight-cosmos'] {
+  --bg-base: #040714;
+  --glass-bg: rgba(11, 16, 36, var(--card-alpha, 0.84));
+  --glass-bg-hover: rgba(16, 22, 46, 0.96);
+  --glass-well: rgba(7, 11, 26, 0.88);
+  --glass-chrome: rgba(10, 14, 32, 0.93);
+  --glass-input: rgba(7, 10, 24, 0.92);
+  --border-glow: rgba(125, 211, 252, 0.26);
+  --border-glow-strong: rgba(165, 243, 252, 0.62);
+  --card-shadow:
+    0 14px 30px -14px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(224, 242, 254, 0.26),
+    inset 0 -1px 0 rgba(129, 140, 248, 0.16);
+  background:
+    radial-gradient(ellipse 80% 42% at 22% 14%, rgba(56, 189, 248, 0.2), transparent 62%),
+    radial-gradient(ellipse 75% 46% at 82% 24%, rgba(139, 92, 246, 0.24), transparent 62%),
+    radial-gradient(ellipse 68% 44% at 48% 88%, rgba(30, 64, 175, 0.26), transparent 65%),
+    linear-gradient(160deg, #030510 0%, #080e26 46%, #0c0d28 76%, #050919 100%) !important;
+}
+
+/* Zero-Blur Twinkling Starfield & Gentle Shooting Stars */
+.cosmos-sky-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.cosmos-dust-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0.52;
+  background-image:
+    radial-gradient(1px 1px at 12% 16%, #ffffff, transparent),
+    radial-gradient(1px 1px at 26% 42%, #bae6fd, transparent),
+    radial-gradient(1.5px 1.5px at 38% 12%, #ffffff, transparent),
+    radial-gradient(1px 1px at 49% 64%, #e9d5ff, transparent),
+    radial-gradient(1px 1px at 62% 28%, #ffffff, transparent),
+    radial-gradient(1.5px 1.5px at 74% 72%, #fef08a, transparent),
+    radial-gradient(1px 1px at 84% 38%, #bae6fd, transparent),
+    radial-gradient(1px 1px at 92% 62%, #ffffff, transparent),
+    radial-gradient(1px 1px at 18% 82%, #e9d5ff, transparent),
+    radial-gradient(1.5px 1.5px at 66% 90%, #ffffff, transparent);
+  background-size: 360px 260px;
+}
+
+.cosmos-star {
+  position: absolute;
+  width: var(--sz, 3px);
+  height: var(--sz, 3px);
+  border-radius: 50%;
+  background: var(--c, #ffffff);
+  box-shadow: 0 0 6px var(--c, #bae6fd);
+  opacity: 0.22;
+  will-change: transform, opacity;
+  animation: cosmosTwinkle var(--dur, 3.4s) ease-in-out var(--delay, 0s) infinite;
+}
+
+.cosmos-star-diamond {
+  border-radius: 0;
+  box-shadow: none;
+  background: radial-gradient(circle, #ffffff 0%, var(--c, #a5f3fc) 55%, transparent 100%);
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+}
+
+@keyframes cosmosTwinkle {
+  0%, 100% {
+    opacity: 0.16;
+    transform: scale(0.72);
+  }
+  50% {
+    opacity: 0.96;
+    transform: scale(1.24);
+  }
+}
+
+.cosmos-meteor {
+  position: absolute;
+  width: 130px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.95) 0%, rgba(125, 211, 252, 0.6) 35%, transparent 100%);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.cosmos-meteor-1 {
+  top: 12%;
+  left: 72%;
+  animation: meteorGlide 10s linear 1.5s infinite;
+}
+
+.cosmos-meteor-2 {
+  top: 28%;
+  left: 88%;
+  width: 105px;
+  animation: meteorGlide 15s linear 6.5s infinite;
+}
+
+@keyframes meteorGlide {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(-28deg);
+  }
+  2% {
+    opacity: 0.92;
+  }
+  9% {
+    opacity: 0;
+    transform: translate3d(-440px, 230px, 0) rotate(-28deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-440px, 230px, 0) rotate(-28deg);
+  }
+}
+
+.app-root[data-bg-mode='preset'][data-bg-preset='obsidian-prism'] {
+  --bg-base: #080a16;
+  --glass-bg: rgba(20, 23, 44, var(--card-alpha, 0.9));
+  --glass-bg-hover: rgba(25, 29, 54, 0.97);
+  --glass-well: rgba(12, 14, 28, 0.92);
+  --glass-chrome: rgba(17, 20, 38, 0.96);
+  --glass-input: rgba(11, 13, 27, 0.95);
+  --border-glow: rgba(165, 180, 252, 0.25);
+  --border-glow-strong: rgba(125, 211, 252, 0.6);
+  --card-shadow:
+    0 12px 28px -14px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(125, 211, 252, 0.14);
+  background:
+    radial-gradient(ellipse 76% 56% at 12% 6%, rgba(124, 58, 237, 0.36), transparent 58%),
+    radial-gradient(ellipse 70% 54% at 88% 12%, rgba(14, 165, 233, 0.3), transparent 58%),
+    radial-gradient(ellipse 66% 54% at 52% 96%, rgba(236, 72, 153, 0.24), transparent 58%),
+    linear-gradient(155deg, #070914 0%, #0f1329 48%, #090c1c 100%) !important;
+}
+
+.app-root[data-bg-mode='preset'][data-bg-preset='dreamy-prism'] {
+  --bg-base: #120922;
+  --glass-bg: rgba(29, 17, 54, var(--card-alpha, 0.9));
+  --glass-bg-hover: rgba(38, 22, 68, 0.97);
+  --glass-well: rgba(18, 10, 36, 0.92);
+  --glass-chrome: rgba(24, 14, 46, 0.96);
+  --glass-input: rgba(16, 9, 32, 0.95);
+  --border-glow: rgba(244, 114, 182, 0.34);
+  --border-glow-strong: rgba(103, 232, 249, 0.68);
+  --card-shadow:
+    0 14px 30px -14px rgba(10, 4, 24, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(244, 114, 182, 0.24);
+  background:
+    radial-gradient(ellipse 74% 58% at 10% 10%, rgba(236, 72, 153, 0.44), transparent 56%),
+    radial-gradient(ellipse 72% 56% at 90% 12%, rgba(6, 182, 212, 0.38), transparent 56%),
+    radial-gradient(ellipse 70% 56% at 50% 96%, rgba(168, 85, 247, 0.42), transparent 58%),
+    linear-gradient(148deg, #130824 0%, #200f3d 48%, #0e1936 100%) !important;
+}
+
+.app-root[data-bg-mode='preset'][data-bg-preset='aurora-crystal'] {
+  --bg-base: #eaf1ff;
+  --glass-bg: rgba(255, 255, 255, var(--card-alpha, 0.88));
+  --glass-bg-hover: rgba(255, 255, 255, 0.98);
+  --glass-well: rgba(240, 245, 255, 0.94);
+  --glass-chrome: rgba(252, 253, 255, 0.97);
+  --glass-input: rgba(255, 255, 255, 0.97);
+  --border-glow: rgba(129, 140, 248, 0.32);
+  --border-glow-strong: rgba(139, 92, 246, 0.62);
+  --card-shadow:
+    0 12px 26px -14px rgba(79, 70, 229, 0.22),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(147, 197, 253, 0.38);
+  background:
+    radial-gradient(ellipse 78% 60% at 14% 10%, rgba(165, 243, 252, 0.76), transparent 58%),
+    radial-gradient(ellipse 72% 58% at 86% 12%, rgba(233, 213, 255, 0.8), transparent 58%),
+    radial-gradient(ellipse 68% 60% at 50% 95%, rgba(251, 207, 232, 0.66), transparent 58%),
+    linear-gradient(145deg, #edf4ff 0%, #f3eeff 50%, #fdf2f8 100%) !important;
+}
+
+/* --- 2. Faceted Crystal Surfaces (Zero CPU Blur) --- */
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .topbar,
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .nav-rail,
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .pane,
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .crystal-surface {
+  background-image: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(255, 255, 255, 0.015) 40%,
+    rgba(139, 92, 246, 0.045) 100%
+  );
+}
+
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .topbar {
+  position: relative;
+  border-bottom: 1px solid var(--border-glow) !important;
+  box-shadow:
+    0 6px 20px -14px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+
+/* Prismatic hairline crystal edge along topbar bottom */
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(103, 232, 249, 0.65) 22%,
+    rgba(167, 139, 250, 0.75) 50%,
+    rgba(244, 114, 182, 0.72) 78%,
+    transparent 100%
+  );
+}
+
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .brand-title {
+  background: linear-gradient(90deg, #e0f2fe 0%, #ddd6fe 48%, #fbcfe8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+}
+
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal'])[data-theme='light'] .brand-title {
+  background: linear-gradient(90deg, #4f46e5 0%, #9333ea 52%, #db2777 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+}
+
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .pane {
+  border: 1px solid var(--border-glow) !important;
+  box-shadow: var(--card-shadow) !important;
+}
+
+/* Subtle darkroom gallery frame around Studio preview viewport */
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .viewport-stage {
+  border: 1px solid var(--border-glow-strong) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 24px 48px -28px rgba(56, 189, 248, 0.16) !important;
+}
+
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .modal-backdrop {
+  background: rgba(7, 9, 20, 0.74) !important;
+}
+
+.app-root[data-bg-mode='preset']:is([data-bg-preset='starlight-cosmos'], [data-bg-preset='obsidian-prism'], [data-bg-preset='dreamy-prism'], [data-bg-preset='aurora-crystal']) .modal-panel {
+  background: var(--glass-bg-hover) !important;
+  border: 1px solid var(--border-glow-strong) !important;
+  box-shadow:
+    0 22px 48px -16px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+}
+
+/* Fix theme swatch preview width */
+.theme-swatch-card {
+  align-items: stretch !important;
+  text-align: left;
+}
+.theme-swatch-preview {
+  width: 100% !important;
+  display: block;
+}
+
+.nav-btn.nav-btn-vault {
+  border: 1px solid rgba(125, 211, 252, 0.24) !important;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.1), rgba(139, 92, 246, 0.12)) !important;
+}
+
+.nav-btn.nav-btn-vault.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.32), rgba(139, 92, 246, 0.38), rgba(236, 72, 153, 0.28)) !important;
+  border-color: rgba(165, 243, 252, 0.72) !important;
+  color: var(--text-primary) !important;
+  box-shadow:
+    0 8px 18px -10px rgba(56, 189, 248, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
+}
+/* --- 4. Faceted 3D Crystal Card (Diagonal Sheen + Corner Gem Accents) --- */
+.crystal-3d-card {
+  position: relative;
+  border-radius: 16px;
+  background: var(--glass-bg);
+  background-image:
+    linear-gradient(132deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.02) 32%, transparent 52%, rgba(125, 211, 252, 0.06) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 12px 24px -14px rgba(0, 0, 0, 0.54),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -2px 0 rgba(15, 23, 42, 0.24);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease;
+  overflow: hidden;
+  --mx: 50%;
+  --my: 20%;
+}
+
+/* Static diagonal crystal facet glint (0% CPU idle cost) */
+.crystal-3d-card::before {
+  content: '';
+  position: absolute;
+  top: -40%;
+  left: -30%;
+  width: 70%;
+  height: 180%;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
+  transform: rotate(24deg);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Holographic SSR Rainbow Foil Sweep (Zero-Blur, follows cursor --mx / --my) */
+.crystal-holo-foil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  background: linear-gradient(
+    125deg,
+    transparent 12%,
+    rgba(103, 232, 249, 0.22) 30%,
+    rgba(167, 139, 250, 0.24) 44%,
+    rgba(244, 114, 182, 0.22) 58%,
+    rgba(253, 224, 71, 0.2) 72%,
+    transparent 88%
+  );
+  background-size: 220% 220%;
+  background-position: var(--mx) var(--my);
+  mix-blend-mode: screen;
+}
+
+.crystal-rarity-prism:hover .crystal-holo-foil,
+.crystal-rarity-gold:hover .crystal-holo-foil,
+.crystal-rarity-amethyst:hover .crystal-holo-foil {
+  opacity: 0.95;
+}
+
+.crystal-rarity-crystal:hover .crystal-holo-foil {
+  opacity: 0.55;
+}
+
+.crystal-glare-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  background: radial-gradient(
+    circle 190px at var(--mx) var(--my),
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(165, 243, 252, 0.1) 38%,
+    transparent 70%
+  );
+}
+
+[data-crystal-motion='on'] .crystal-3d-card:hover .crystal-glare-layer {
+  opacity: 1;
+}
+
+.crystal-prism-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0.78;
+  transition: opacity 0.18s ease;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+[data-crystal-motion='on'] .crystal-3d-card:hover .crystal-prism-rim {
+  opacity: 1;
+}
+
+.crystal-rarity-prism .crystal-prism-rim {
+  background: linear-gradient(135deg, #67e8f9 0%, #a78bfa 35%, #f472b6 68%, #fde68a 100%);
+}
+
+.crystal-rarity-gold .crystal-prism-rim {
+  background: linear-gradient(135deg, #fef08a 0%, #f59e0b 45%, #fde68a 75%, #b45309 100%);
+}
+
+.crystal-rarity-amethyst .crystal-prism-rim {
+  background: linear-gradient(135deg, #e9d5ff 0%, #a855f7 48%, #ec4899 100%);
+}
+
+.crystal-rarity-crystal .crystal-prism-rim {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.88) 0%, rgba(125, 211, 252, 0.68) 52%, rgba(196, 181, 253, 0.62) 100%);
+}
+
+.crystal-card-inner {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- 5. Collection Vault (豪华水晶收藏馆) --- */
+.vault-root {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  overflow: hidden;
+}
+
+.vault-root[data-lighting='aurora'] {
+  --vault-spot: rgba(56, 189, 248, 0.36);
+  --vault-spot-2: rgba(139, 92, 246, 0.24);
+  --vault-beam: linear-gradient(180deg, rgba(125, 211, 252, 0.24) 0%, transparent 72%);
+  --vault-shelf-glow: rgba(56, 189, 248, 0.42);
+}
+
+.vault-root[data-lighting='warm-gold'] {
+  --vault-spot: rgba(251, 191, 36, 0.36);
+  --vault-spot-2: rgba(245, 158, 11, 0.22);
+  --vault-beam: linear-gradient(180deg, rgba(253, 224, 71, 0.24) 0%, transparent 72%);
+  --vault-shelf-glow: rgba(251, 191, 36, 0.45);
+}
+
+.vault-root[data-lighting='sakura-star'] {
+  --vault-spot: rgba(244, 114, 182, 0.36);
+  --vault-spot-2: rgba(168, 85, 247, 0.24);
+  --vault-beam: linear-gradient(180deg, rgba(249, 168, 212, 0.26) 0%, transparent 72%);
+  --vault-shelf-glow: rgba(244, 114, 182, 0.45);
+}
+
+.vault-root[data-lighting='emerald-mist'] {
+  --vault-spot: rgba(16, 185, 129, 0.34);
+  --vault-spot-2: rgba(56, 189, 248, 0.22);
+  --vault-beam: linear-gradient(180deg, rgba(110, 231, 183, 0.24) 0%, transparent 72%);
+  --vault-shelf-glow: rgba(52, 211, 153, 0.45);
+}
+
+.vault-banner {
+  position: relative;
+  border-radius: 16px;
+  padding: 13px 18px;
+  border: 1px solid var(--border-glow-strong);
+  background: var(--glass-bg);
+  box-shadow: var(--card-shadow);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  overflow: hidden;
+}
+
+.vault-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 52% 130% at 12% 0%, var(--vault-spot), transparent 70%),
+    radial-gradient(ellipse 46% 120% at 88% 100%, var(--vault-spot-2), transparent 70%);
+}
+
+/* Collector Rank Progress Bar */
+.vault-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass-well);
+  border: 1px solid var(--border-glow-strong);
+  font-size: 11px;
+}
+
+.vault-rank-bar {
+  width: 64px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.vault-rank-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #a855f7, #f472b6);
+}
+
+/* Hero Masterpiece C-Stage (镇馆之宝主展台) */
+.vault-hero-stage {
+  position: relative;
+  border-radius: 20px;
+  border: 1.5px solid var(--border-glow-strong);
+  background: var(--glass-bg);
+  background-image:
+    radial-gradient(ellipse 55% 90% at 24% 0%, var(--vault-spot), transparent 68%),
+    radial-gradient(ellipse 48% 80% at 85% 95%, var(--vault-spot-2), transparent 68%);
+  padding: 20px 24px;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  overflow: hidden;
+  box-shadow:
+    0 18px 36px -18px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.vault-hero-frame-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.vault-hero-spotlight-cone {
+  position: absolute;
+  top: -20px;
+  left: -14px;
+  right: -14px;
+  height: 110px;
+  background: var(--vault-beam);
+  clip-path: polygon(22% 0%, 78% 0%, 100% 100%, 0% 100%);
+  pointer-events: none;
+}
+
+.vault-hero-pedestal-floor {
+  width: 92%;
+  height: 12px;
+  margin-top: 8px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, var(--vault-shelf-glow) 0%, transparent 76%);
+}
+
+/* Corner crystal facet markers */
+.vault-corner-tl,
+.vault-corner-br {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 4;
+}
+.vault-corner-tl {
+  top: 8px;
+  left: 8px;
+  border-top: 2px solid rgba(165, 243, 252, 0.78);
+  border-left: 2px solid rgba(165, 243, 252, 0.78);
+  border-top-left-radius: 5px;
+}
+.vault-corner-br {
+  bottom: 8px;
+  right: 8px;
+  border-bottom: 2px solid rgba(244, 114, 182, 0.75);
+  border-right: 2px solid rgba(244, 114, 182, 0.75);
+  border-bottom-right-radius: 5px;
+}
+
+.vault-cabinet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 4px 22px;
+}
+
+.vault-artwork-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 18px;
+}
+
+.vault-pedestal-spotlight {
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 64px;
+  background: var(--vault-beam);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.vault-frame-wrap {
+  padding: 10px 10px 0;
+  position: relative;
+}
+
+.vault-frame-media {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 12px;
+  overflow: hidden;
+  position: relative;
+  background: var(--glass-well);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+.vault-frame-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.28s ease;
+}
+
+[data-crystal-motion='on'] .crystal-3d-card:hover .vault-frame-media img {
+  transform: scale(1.035);
+}
+
+.vault-plaque {
+  padding: 11px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vault-rarity-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.vault-rarity-badge.r-prism {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.34), rgba(168, 85, 247, 0.38), rgba(244, 114, 182, 0.34));
+  color: #e0f2fe;
+}
+.app-root[data-theme='light'] .vault-rarity-badge.r-prism {
+  color: #4f46e5;
+}
+
+.vault-rarity-badge.r-gold {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.36), rgba(245, 158, 11, 0.28));
+  color: #fde68a;
+}
+.app-root[data-theme='light'] .vault-rarity-badge.r-gold {
+  color: #b45309;
+}
+
+.vault-rarity-badge.r-amethyst {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.36), rgba(236, 72, 153, 0.28));
+  color: #f3e8ff;
+}
+.app-root[data-theme='light'] .vault-rarity-badge.r-amethyst {
+  color: #7e22ce;
+}
+
+.vault-rarity-badge.r-crystal {
+  background: rgba(148, 163, 184, 0.22);
+  color: var(--text-secondary);
+}
+
+/* --- 6. Illuminated Glass Display Shelves (亚克力立牌玻璃层板) --- */
+.vault-shelf-unit {
+  position: relative;
+  padding: 16px 16px 22px;
+  border-radius: 18px;
+  background: var(--glass-well);
+  border: 1px solid var(--border-glow);
+}
+
+.vault-shelf-ledge {
+  height: 11px;
+  margin-top: 14px;
+  border-radius: 6px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.48) 0%,
+    var(--vault-shelf-glow) 45%,
+    rgba(15, 23, 42, 0.45) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 10px 18px -6px rgba(0, 0, 0, 0.55),
+    0 0 18px -4px var(--vault-shelf-glow);
+}
+
+.vault-standee-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 20px;
+}
+
+.vault-standee-stage {
+  position: relative;
+  padding: 16px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.vault-standee-cutout {
+  width: 142px;
+  height: 192px;
+  border-radius: 16px 16px 6px 6px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 14px 24px -10px rgba(0, 0, 0, 0.54);
+  background: var(--glass-well);
+  transition: transform 0.24s ease;
+  z-index: 2;
+}
+
+[data-crystal-motion='on'] .crystal-3d-card:hover .vault-standee-cutout {
+  transform: translateY(-6px);
+}
+
+.vault-standee-cutout img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vault-standee-pedestal {
+  width: 164px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, var(--standee-accent, rgba(139, 92, 246, 0.48)) 0%, rgba(255, 255, 255, 0.16) 55%, transparent 80%);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  z-index: 1;
+}
+
+/* --- 7. 3D Flip Inspection Modal & Fullscreen Exhibition Tour --- */
+.vault-flip-scene {
+  perspective: 1400px;
+  width: 100%;
+  max-width: 440px;
+  aspect-ratio: 3 / 4;
+  max-height: 70vh;
+}
+
+.vault-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vault-flip-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.vault-flip-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+.vault-flip-front {
+  background: var(--glass-well);
+}
+
+.vault-flip-front img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.vault-flip-back {
+  transform: rotateY(180deg);
+  background: var(--glass-bg-hover);
+  background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.1) 0%, rgba(139, 92, 246, 0.08) 100%);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.vault-tour-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 0%, var(--vault-spot, rgba(56, 189, 248, 0.28)), transparent 68%),
+    #060711;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 24px 24px;
+  gap: 18px;
+}
+
+.vault-tour-frame {
+  max-width: 78vw;
+  max-height: 74vh;
+  padding: 12px;
+  border-radius: 20px;
+  background: rgba(18, 21, 38, 0.92);
+  border: 1.5px solid rgba(165, 243, 252, 0.45);
+  box-shadow:
+    0 28px 64px -20px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  position: relative;
+}
+
+.vault-tour-frame img {
+  max-width: 74vw;
+  max-height: 68vh;
+  border-radius: 12px;
+  display: block;
+  object-fit: contain;
+}
+
+.vault-lora-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
+  gap: 14px;
+}
+
+.vault-sweet-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--glass-well);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border-glow);
+}
+
+.vault-sweet-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #a855f7, #ec4899);
+}
+
+/* --- 8. Zero-Blur 4-Point Diamond Starlight Sparkles --- */
+.vault-star-field {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.vault-star {
+  position: absolute;
+  width: var(--sz, 10px);
+  height: var(--sz, 10px);
+  background: radial-gradient(circle, #ffffff 0%, var(--star-color, #a5f3fc) 55%, transparent 100%);
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  opacity: 0.2;
+  animation: starTwinkle var(--dur, 3.6s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes starTwinkle {
+  0%, 100% {
+    opacity: 0.16;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.18);
+  }
+}
+
+/* --- 9. Character Standee Aura Color Picker Dots --- */
+.standee-aura-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.standee-aura-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.standee-aura-dot:hover {
+  transform: scale(1.22);
+}
+
+.standee-aura-dot.active {
+  border-color: #ffffff;
+  transform: scale(1.2);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+}
+
+/* --- 10. Curated Albums Fan-Stack Grid --- */
+.vault-album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+}
+
+.vault-album-fan {
+  height: 170px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 12px;
+}
+
+.vault-album-fan-card {
+  width: 96px;
+  height: 132px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.42);
+  background: var(--glass-well);
+  box-shadow: 0 12px 22px -10px rgba(0, 0, 0, 0.6);
+  position: absolute;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vault-album-fan-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vault-album-fan-card.pos-0 {
+  z-index: 3;
+  transform: translateY(-2px);
+}
+.vault-album-fan-card.pos-1 {
+  z-index: 2;
+  transform: translateX(-42px) rotate(-10deg) translateY(8px);
+}
+.vault-album-fan-card.pos-2 {
+  z-index: 1;
+  transform: translateX(42px) rotate(10deg) translateY(8px);
+}
+
+[data-crystal-motion='on'] .crystal-3d-card:hover .vault-album-fan-card.pos-1 {
+  transform: translateX(-56px) rotate(-14deg) translateY(4px);
+}
+[data-crystal-motion='on'] .crystal-3d-card:hover .vault-album-fan-card.pos-2 {
+  transform: translateX(56px) rotate(14deg) translateY(4px);
+}
+
+[data-crystal-motion='off'] :is(.cosmos-star, .cosmos-meteor, .vault-star) {
+  animation: none !important;
+  will-change: auto;
+}
+[data-crystal-motion='off'] :is(.vault-star-field, .cosmos-sky-layer) { display: none; }
+[data-crystal-motion='off'] :is(.crystal-3d-card, .vault-flip-inner, .vault-flip-back) {
+  transform: none !important;
+  transition: none;
+  transform-style: flat;
+}
+[data-crystal-motion='off'] .vault-flip-inner:not(.is-flipped) .vault-flip-back,
+[data-crystal-motion='off'] .vault-flip-inner.is-flipped .vault-flip-front { display: none; }
+
+.vault-tour-frame .privacy-media-box { width: 74vw; height: 65vh; }
+.vault-character-binding {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.vault-character-binding :is(.input, .select) {
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  font-size: 11px;
+}
+.vault-root .modal-backdrop { overflow-y: auto; }

@@ -931,6 +931,15 @@ export function resolveMatchingComboOption(rawValue: unknown, options?: string[]
   const modelHit = matchModelFilename(str, options).matched;
   if (modelHit !== undefined) return modelHit;
 
+  if (str.includes('/') || str.includes('\\')) {
+    const prefersBackslash = options.some((opt) => opt.includes('\\'));
+    const sepNormalized = prefersBackslash ? str.replace(/\//g, '\\') : str.replace(/\\/g, '/');
+    if (options.includes(sepNormalized)) return sepNormalized;
+    const sepLower = sepNormalized.trim().toLowerCase();
+    const sepCiHit = options.find((opt) => opt.trim().toLowerCase() === sepLower);
+    if (sepCiHit !== undefined) return sepCiHit;
+  }
+
   return rawValue;
 }
 
@@ -1900,7 +1909,7 @@ export function compileLiteGraphToApiPrompt(
       inputs.text = formatLoraManagerText(slots);
       inputs.loras = {
         __value__: slots.map((s) => ({
-          name: s.lora,
+          name: matchModelFilename(String(s.lora), loraComboOptions).matched ?? String(s.lora),
           strength: Number(s.strength),
           active: Boolean(s.on),
           expanded: false,
@@ -2178,7 +2187,16 @@ export function compileLiteGraphToApiPrompt(
               const defVal = meta.default != null ? String(meta.default) : '';
               inputs[k] = defVal && comboOpts.includes(defVal) ? defVal : comboOpts[0];
             } else {
-              inputs[k] = resolved;
+              if (
+                typeof resolved === 'string' &&
+                k !== 'filename_prefix' &&
+                comboOpts.some((opt) => opt.includes('\\')) &&
+                resolved.includes('/')
+              ) {
+                inputs[k] = resolved.replace(/\//g, '\\');
+              } else {
+                inputs[k] = resolved;
+              }
             }
           }
         }

@@ -61,6 +61,7 @@ const DEFAULT_APPEARANCE: AppearanceConfig = {
   dimOpacity: 0.28,
   cardOpacity: 0.86,
   followSystemTheme: false,
+  crystalMotionEnabled: false,
   userCustomized: false
 };
 
@@ -88,6 +89,22 @@ export const DEFAULT_PRIVACY: PrivacyConfig = {
   excludedNsfwModelIds: [],
   nsfwGalleryPaths: []
 };
+
+function normalizeModelAliases(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanK = String(k || '').trim();
+    const cleanV = String(v || '').trim();
+    if (cleanK && cleanV) out[cleanK] = cleanV;
+  }
+  return out;
+}
+
+function normalizeAttentionBackend(v: unknown): 'auto' | 'pytorch' | 'ck_attention' {
+  if (v === 'pytorch' || v === 'ck_attention') return v;
+  return 'auto';
+}
 
 function dedupeStringList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -150,6 +167,10 @@ export function normalizeSplashConfig(raw?: Partial<SplashConfig>): SplashConfig
 }
 
 const VALID_PRESETS = new Set([
+  'starlight-cosmos',
+  'aurora-crystal',
+  'obsidian-prism',
+  'dreamy-prism',
   'pastel-sakura',
   'pastel-lavender',
   'pastel-cloud',
@@ -159,7 +180,14 @@ const VALID_PRESETS = new Set([
 ]);
 
 function isDarkBgPreset(preset: string): boolean {
-  return preset === 'nebula-dark' || preset === 'aurora-dark' || preset === 'charcoal-dark';
+  return (
+    preset === 'starlight-cosmos' ||
+    preset === 'obsidian-prism' ||
+    preset === 'dreamy-prism' ||
+    preset === 'nebula-dark' ||
+    preset === 'aurora-dark' ||
+    preset === 'charcoal-dark'
+  );
 }
 
 function normalizeAppearance(
@@ -214,7 +242,8 @@ function normalizeAppearance(
         ? Number(raw.cardOpacity)
         : DEFAULT_APPEARANCE.cardOpacity,
     followSystemTheme,
-    userCustomized: Boolean(raw.userCustomized)
+    userCustomized: Boolean(raw.userCustomized),
+    crystalMotionEnabled: raw.crystalMotionEnabled === true
   };
 }
 
@@ -677,6 +706,11 @@ export function loadConfig(): ComfyConfig {
     outputDir: (savedComfyValid ? saved.outputDir : '') || defaults.outputDir,
     launchProfile: saved.launchProfile === '6g_ultra' ? '6g_ultra' : '8g_main',
     preferredPort: Number(saved.preferredPort) || 8188,
+    loraFamilyOverrides: normalizeModelAliases(saved.loraFamilyOverrides),
+    attentionBackend: normalizeAttentionBackend(saved.attentionBackend),
+    reserveVramGb: Number.isFinite(Number(saved.reserveVramGb)) ? Math.max(0, Number(saved.reserveVramGb)) : 0,
+    extraLaunchArgs: String(saved.extraLaunchArgs || '').trim(),
+    modelAliases: normalizeModelAliases(saved.modelAliases),
     privateAddonDir: resolvePrivateAddonDir(saved.privateAddonDir),
     minimizeToTrayOnClose: Boolean(saved.minimizeToTrayOnClose),
     showNsfwPromptTags: Boolean(saved.showNsfwPromptTags),
@@ -712,6 +746,11 @@ export function saveConfig(next: ComfyConfig): ComfyConfig {
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   const normalized: ComfyConfig = applyDerivedComfyPaths({
     ...next,
+    attentionBackend: normalizeAttentionBackend(next.attentionBackend),
+    reserveVramGb: Number.isFinite(Number(next.reserveVramGb)) ? Math.max(0, Number(next.reserveVramGb)) : 0,
+    extraLaunchArgs: String(next.extraLaunchArgs || '').trim(),
+    loraFamilyOverrides: normalizeModelAliases(next.loraFamilyOverrides),
+    modelAliases: normalizeModelAliases(next.modelAliases),
     extraModelDirs: normalizeExtraModelDirs(next.extraModelDirs),
     privateAddonDir: resolvePrivateAddonDir(next.privateAddonDir),
     showNsfwPromptTags: Boolean(next.showNsfwPromptTags),

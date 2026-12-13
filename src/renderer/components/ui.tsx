@@ -118,6 +118,30 @@ const PRESET_SWATCHES: Array<{
   gradient: string;
 }> = [
   {
+    id: 'starlight-cosmos',
+    name: '深空星海 (闪烁星空)',
+    tone: 'dark',
+    gradient: 'radial-gradient(circle at 25% 30%, #e0f2fe 0%, transparent 12%), radial-gradient(circle at 72% 45%, #fde68a 0%, transparent 10%), linear-gradient(135deg, #040717 0%, #0d163a 48%, #1e1348 82%, #071b30 100%)'
+  },
+  {
+    id: 'obsidian-prism',
+    name: '黑曜星晶 (3D水晶暗色)',
+    tone: 'dark',
+    gradient: 'linear-gradient(135deg, #0b0d24 0%, #3b1d68 42%, #0c4a6e 76%, #831843 100%)'
+  },
+  {
+    id: 'dreamy-prism',
+    name: '星梦琉璃 (霓虹极光幻彩)',
+    tone: 'dark',
+    gradient: 'linear-gradient(135deg, #1b0e36 0%, #701a75 38%, #1d4ed8 72%, #06b6d4 100%)'
+  },
+  {
+    id: 'aurora-crystal',
+    name: '极光冰晶 (通透亮色水晶)',
+    tone: 'light',
+    gradient: 'linear-gradient(135deg, #cffafe 0%, #ddd6fe 48%, #fbcfe8 100%)'
+  },
+  {
     id: 'pastel-sakura',
     name: '樱紫晴空 (默认)',
     tone: 'light',
@@ -188,7 +212,12 @@ export const AppearanceModal: React.FC<{
               border: '1px solid var(--border-glow)'
             }}
           >
-            为保持 0 MB 显存占用与界面丝滑流畅，工作台已移除动态视频壁纸与实时模糊滤镜，推荐使用内置纯色渐变或静态壁纸。
+            水晶动效默认关闭。开启后，深空星海会显示闪烁星光和流星，收藏室卡片会跟随鼠标轻微倾斜。
+          </div>
+          <div className="switch-row">
+            <span>水晶动效</span>
+            <ToggleSwitch checked={appearance.crystalMotionEnabled === true} label="水晶动效"
+              onChange={(next) => onChange({ ...appearance, crystalMotionEnabled: next, userCustomized: true })} />
           </div>
 
           <SectionLabel title="跟随本机系统外观与壁纸" />
@@ -207,6 +236,9 @@ export const AppearanceModal: React.FC<{
                   if (next) {
                     const sysTone = await window.workbench.getSystemTheme();
                     const isDarkPreset =
+                      appearance.preset === 'starlight-cosmos' ||
+                      appearance.preset === 'obsidian-prism' ||
+                      appearance.preset === 'dreamy-prism' ||
                       appearance.preset === 'nebula-dark' ||
                       appearance.preset === 'aurora-dark' ||
                       appearance.preset === 'charcoal-dark';
@@ -286,7 +318,16 @@ export const AppearanceModal: React.FC<{
                       themeTone: p.tone,
                       mediaPath: '',
                       wallpaperTitle: p.name,
-                      cardOpacity: p.tone === 'light' ? 0.86 : 0.88,
+                      cardOpacity:
+                        p.id === 'starlight-cosmos'
+                          ? 0.84
+                          : p.id === 'obsidian-prism' || p.id === 'dreamy-prism'
+                            ? 0.9
+                            : p.id === 'aurora-crystal'
+                              ? 0.88
+                              : p.tone === 'light'
+                                ? 0.86
+                                : 0.88,
                       userCustomized: true
                     })
                   }

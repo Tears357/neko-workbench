@@ -302,6 +302,31 @@ export function resolveK2ThumbPath(config: ComfyConfig, tail: string): string | 
   const clean = tail.replace(/\\/g, '/').replace(/^\/+/, '');
   if (!clean || clean.includes('..')) return null;
 
+  if (clean.startsWith('char/')) {
+    const rawId = clean.slice('char/'.length).replace(/\.webp$/i, '').trim();
+    if (!rawId) return null;
+    const { chars } = buildMergedChars(k2Dir);
+    const hit = chars.find((c) => c.id.toLowerCase() === rawId.toLowerCase());
+    if (hit?.thumb && hit.thumb.startsWith('neko-media://k2-thumb/')) {
+      const innerTail = decodeURIComponent(hit.thumb.slice('neko-media://k2-thumb/'.length));
+      if (!innerTail.startsWith('char/')) {
+        const resolvedHit = resolveK2ThumbPath(config, innerTail);
+        if (resolvedHit) return resolvedHit;
+      }
+    }
+    const sanitized = rawId.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+    const fallbacks = [
+      path.join(k2Dir, 'thumbs', `${rawId}.webp`),
+      path.join(k2Dir, 'thumbs', `${sanitized}.webp`),
+      path.join(k2Dir, 'thumbs', 'anima', `${sanitized}.webp`),
+      path.join(k2Dir, 'thumbs', 'anima', `${rawId}.webp`)
+    ];
+    for (const f of fallbacks) {
+      if (fs.existsSync(f) && fs.statSync(f).isFile()) return f;
+    }
+    return null;
+  }
+
   if (clean.startsWith('anima/')) {
     const filename = path.basename(clean);
     const candidates = [

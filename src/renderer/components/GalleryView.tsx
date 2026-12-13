@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Columns, Copy, Eye, EyeOff, FileJson, Film, FolderOpen, Lock, Maximize2, RefreshCw, ScanEye, Settings, Sparkles, Trash2, Unlock, X } from 'lucide-react';
+import { Columns, Copy, Eye, EyeOff, FileJson, Film, FolderOpen, Gem, Lock, Maximize2, RefreshCw, ScanEye, Settings, Sparkles, Trash2, Unlock, X, Zap } from 'lucide-react';
 import { isPathInNsfwGallery, normalizePrivacyKey } from '../../core/privacyHelper';
-import type { ComfyStatus, GalleryItem, GalleryMetadata, PrivacyConfig, PrivacyMaskMode, UpscaleConfig } from '../../shared/types';
+import type { ComfyStatus, FullRecreatePatch, GalleryItem, GalleryMetadata, PrivacyConfig, PrivacyMaskMode, UpscaleConfig } from '../../shared/types';
+import { exportGalleryCollage, type CollageEntry, type CollageLayout } from './galleryCollageExporter';
 import { PrivacyMedia } from './PrivacyMedia';
 import { SectionLabel, toMediaUrl } from './ui';
 
@@ -10,9 +11,12 @@ interface Props {
   comfyStatus?: ComfyStatus;
   privacy?: PrivacyConfig;
   bossKeyActive: boolean;
+  vaultedPaths?: string[];
+  onToggleVaultArtwork?: (item: GalleryItem) => void;
   onUpdatePrivacy: (patch: Partial<PrivacyConfig>) => void;
   onLoadWorkflowToStudio: (filePath: string, raw: unknown) => void;
   onSendToInterrogate: (filePath: string) => void;
+  onFullRecreateToStudio?: (patch: FullRecreatePatch) => void;
   onOpenSettings?: () => void;
   onUpscaleStarted?: () => void;
   onNotify: (msg: string) => void;
@@ -23,9 +27,12 @@ export const GalleryView: React.FC<Props> = ({
   comfyStatus,
   privacy,
   bossKeyActive,
+  vaultedPaths = [],
+  onToggleVaultArtwork,
   onUpdatePrivacy,
   onLoadWorkflowToStudio,
   onSendToInterrogate,
+  onFullRecreateToStudio,
   onOpenSettings,
   onUpscaleStarted,
   onNotify
@@ -36,6 +43,12 @@ export const GalleryView: React.FC<Props> = ({
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [meta, setMeta] = useState<GalleryMetadata | null>(null);
 
+  const [collageMode, setCollageMode] = useState(false);
+  const [entries, setEntries] = useState<CollageEntry[]>([]);
+  const [layout, setLayout] = useState<CollageLayout>('2x1');
+  const [showParams, setShowParams] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const pending = useRef<{ entries: CollageEntry[]; blocked?: string } | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const [comparePeek, setComparePeek] = useState(false);
   const [slotA, setSlotA] = useState<GalleryItem | null>(null);
@@ -140,6 +153,7 @@ export const GalleryView: React.FC<Props> = ({
     const idx = items.findIndex((it) => it.fullPath === target.fullPath);
     const remaining = items.filter((it) => it.fullPath !== target.fullPath);
     setItems(remaining);
+    setEntries(prev => prev.filter(e => e.item.fullPath !== target.fullPath));
     if (slotA?.fullPath === target.fullPath) setSlotA(null);
     if (slotB?.fullPath === target.fullPath) setSlotB(null);
     if (selectedItem?.fullPath === target.fullPath) {
@@ -208,6 +222,49 @@ export const GalleryView: React.FC<Props> = ({
     return false;
   };
 
+  const blockedReason = (selection: CollageEntry[]) => {
+    if (bossKeyActive) return '老板键已开启，禁止导出原图拼图。';
+    if (selection.some(e => shouldMaskItem(e.item))) return '所选图片受隐私遮罩保护，禁止导出原图拼图。';
+    return '';
+  };
+
+  React.useLayoutEffect(() => {
+    const job = pending.current;
+    if (job) job.blocked ||= blockedReason(job.entries);
+  });
+
+  React.useLayoutEffect(() => () => {
+    if (pending.current) pending.current.blocked = '已离开画廊，取消拼图导出。';
+  }, []);
+
+  const toggleEntry = (item: GalleryItem) => {
+    if (exporting || item.isVideo) return;
+    if (entries.some(e => e.item.fullPath === item.fullPath)) {
+      setEntries(entries.filter(e => e.item.fullPath !== item.fullPath));
+    } else if (entries.length < 4) {
+      if (entries.length === 2 && layout === '2x1') setLayout('2x2');
+      setEntries([...entries, { item, label: '' }]);
+    } else onNotify('拼图最多选择 4 张图片');
+  };
+
+  const exportCollage = async () => {
+    if (pending.current) return;
+    const job = { entries, blocked: blockedReason(entries) };
+    pending.current = job;
+    setExporting(true);
+    try {
+      await exportGalleryCollage(entries, layout, showParams, () => {
+        if (job.blocked) throw new Error(job.blocked);
+      });
+      onNotify('已生成 PNG 拼图，已请求下载');
+    } catch (err) {
+      onNotify(job.blocked || (err instanceof Error ? err.message : '拼图导出失败'));
+    } finally {
+      pending.current = null;
+      setExporting(false);
+    }
+  };
+
   const handleToggleGalleryPrivate = (target: GalleryItem) => {
     const key = normalizePrivacyKey(target.fullPath);
     const cur = privacy?.nsfwGalleryPaths || [];
@@ -242,7 +299,7 @@ export const GalleryView: React.FC<Props> = ({
   return (
     <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 410px', gap: 10, minWidth: 0, minHeight: 0 }}>
       <section className="pane">
-        <div className="pane-header">
+        <div className="pane-header" style={{ flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>出图画廊</span>
             <select
@@ -298,9 +355,14 @@ export const GalleryView: React.FC<Props> = ({
             </button>
             <button
               className={`btn btn-sm ${compareMode ? 'btn-primary' : ''}`}
-              onClick={() => setCompareMode((v) => !v)}
+              disabled={exporting}
+              onClick={() => { setCollageMode(false); setCompareMode((v) => !v); }}
             >
               <Columns size={12} /> {compareMode ? '退出 A/B 对比' : 'A/B 滑块对比'}
+            </button>
+            <button className={`btn btn-sm ${collageMode ? 'btn-primary' : ''}`} disabled={exporting}
+              onClick={() => { setCompareMode(false); setCollageMode(!collageMode); }}>
+              {collageMode ? '退出拼图' : '拼图对比'}
             </button>
             <button className="btn btn-sm" onClick={() => void refresh()}>
               <RefreshCw size={12} /> 刷新
@@ -324,6 +386,7 @@ export const GalleryView: React.FC<Props> = ({
           ) : (
             <div className="gallery-grid">
               {visibleItems.map((item) => {
+                const position = entries.findIndex(e => e.item.fullPath === item.fullPath);
                 const isA = slotA?.fullPath === item.fullPath;
                 const isB = slotB?.fullPath === item.fullPath;
                 const itemIsPriv = isPathInNsfwGallery(item.fullPath, privacy);
@@ -331,8 +394,8 @@ export const GalleryView: React.FC<Props> = ({
                 return (
                   <div
                     key={item.fullPath}
-                    className={`gallery-card ${selectedItem?.fullPath === item.fullPath ? 'active' : ''}`}
-                    onClick={() => void handleSelectItem(item)}
+                    className={`gallery-card ${(collageMode ? position >= 0 : selectedItem?.fullPath === item.fullPath) ? 'active' : ''}`}
+                    onClick={() => collageMode ? toggleEntry(item) : void handleSelectItem(item)}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -386,6 +449,13 @@ export const GalleryView: React.FC<Props> = ({
                         <span style={{ fontSize: 10, color: 'var(--text-tertiary)' }} className="tabular">
                           {item.subfolder || '根目录'} · {(item.sizeBytes / 1048576).toFixed(1)}M
                         </span>
+                        {collageMode && !item.isVideo && (
+                          <label className="collage-check" onClick={e => e.stopPropagation()}>
+                            <input type="checkbox" checked={position >= 0} disabled={exporting}
+                              onChange={() => toggleEntry(item)} />
+                            {position >= 0 ? '#' + (position + 1) : '选择'}
+                          </label>
+                        )}
                         {compareMode && (
                           <div style={{ display: 'flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                             <button
@@ -416,9 +486,40 @@ export const GalleryView: React.FC<Props> = ({
 
       <section className="pane">
         <div className="pane-header">
-          <span>{compareMode ? 'A / B 滑块对比 & 参数' : 'PNG 参数回溯'}</span>
+          <span>{collageMode ? '拼图对比' : compareMode ? 'A / B 滑块对比 & 参数' : 'PNG 参数回溯'}</span>
         </div>
         <div className="pane-scroll">
+          {collageMode && (
+            <div className="card collage-controls">
+              <div className="card-title">
+                按勾选顺序排列 · 已选 {entries.length}/4
+                <button className="btn btn-sm" disabled={exporting} onClick={() => setEntries([])}>清空</button>
+              </div>
+              <select className="select" aria-label="拼图布局" value={layout} disabled={exporting}
+                onChange={e => setLayout(e.target.value as CollageLayout)}>
+                <option value="2x1" disabled={entries.length > 2}>2×1 横排</option>
+                <option value="2x2">2×2 网格</option>
+                <option value="4x1">4×1 横排</option>
+              </select>
+              <label className="collage-check">
+                <input type="checkbox" checked={showParams} disabled={exporting} onChange={e => setShowParams(e.target.checked)} />
+                显示参数角标，标签留空时使用文件名
+              </label>
+              {entries.map(({ item, label }, i) => (
+                <div key={item.fullPath} className="collage-check">
+                  #{i + 1}
+                  <input aria-label={`图片 ${i + 1} 标签`} value={label} maxLength={70} disabled={!showParams || exporting}
+                    placeholder={item.filename} title={item.filename}
+                    onChange={e => setEntries(entries.map((v, j) => i === j ? { ...v, label: e.target.value } : v))} />
+                  <button className="btn btn-sm" disabled={exporting} aria-label="移除" onClick={() => toggleEntry(item)}><X size={12} /></button>
+                </div>
+              ))}
+              {blockedReason(entries) && <span role="alert">{blockedReason(entries)}</span>}
+              <button className="btn btn-primary" disabled={entries.length < 2 || exporting} onClick={exportCollage}>
+                {exporting ? '正在生成…' : '导出 PNG 拼图'}
+              </button>
+            </div>
+          )}
           {compareMode && (
             <div className="card">
               <SectionLabel
@@ -526,7 +627,7 @@ export const GalleryView: React.FC<Props> = ({
             </div>
           )}
 
-          {!selectedItem ? (
+          {collageMode ? <div>勾选左侧 2～4 张非视频图片。未填满的格子会留空。</div> : !selectedItem ? (
             <div style={{ color: 'var(--text-tertiary)' }}>点击左侧任意 PNG 图片查看内嵌参数与工作流。</div>
           ) : (
             <>
@@ -667,6 +768,21 @@ export const GalleryView: React.FC<Props> = ({
                     <Copy size={12} /> 复制提示词
                   </button>
                 )}
+                {!selectedItem.isVideo && onToggleVaultArtwork && (
+                  <button
+                    className={`btn btn-sm ${
+                      vaultedPaths.some((p) => normalizePrivacyKey(p) === normalizePrivacyKey(selectedItem.fullPath))
+                        ? 'btn-primary'
+                        : ''
+                    }`}
+                    onClick={() => onToggleVaultArtwork(selectedItem)}
+                  >
+                    <Gem size={12} />{' '}
+                    {vaultedPaths.some((p) => normalizePrivacyKey(p) === normalizePrivacyKey(selectedItem.fullPath))
+                      ? '已收入水晶收藏室'
+                      : '收入水晶收藏室'}
+                  </button>
+                )}
                 {!selectedItem.isVideo && (
                   <button
                     className="btn btn-sm"
@@ -675,6 +791,38 @@ export const GalleryView: React.FC<Props> = ({
                     <ScanEye size={12} /> 送去反推扒画风
                   </button>
                 )}
+                {!selectedItem.isVideo &&
+                  onFullRecreateToStudio &&
+                  meta &&
+                  (meta.unet ||
+                    meta.positivePrompts.length > 0 ||
+                    (meta.loras && meta.loras.length > 0) ||
+                    meta.seed !== undefined) && (
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() =>
+                        onFullRecreateToStudio({
+                          label: selectedItem.filename,
+                          unet: meta.unet,
+                          clip: meta.clip,
+                          vae: meta.vae,
+                          positivePrompt: meta.positivePrompts[0],
+                          negativePrompt: meta.negativePrompt,
+                          seed: meta.seed,
+                          steps: meta.steps,
+                          cfg: meta.cfg,
+                          sampler: meta.sampler,
+                          scheduler: meta.scheduler,
+                          width: meta.imageWidth,
+                          height: meta.imageHeight,
+                          loras: meta.loras
+                        })
+                      }
+                      title="把原图的底模、CLIP、VAE、LoRA、提示词、Seed、步数、CFG 与尺寸一键填入当前创作页"
+                    >
+                      <Zap size={12} /> 全参数一键复现到创作页
+                    </button>
+                  )}
                 {meta?.workflowJson && (
                   <button
                     className="btn btn-primary"

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  Stethoscope,
   BookOpen,
   Box,
   Download,
   ExternalLink,
   EyeOff,
   Film,
+  Gem,
   Globe,
   HelpCircle,
   Image as ImageIcon,
@@ -27,9 +29,11 @@ import { loadSessionDraft, patchSessionDraft } from '../core/draftStore';
 import type {
   AppearanceConfig,
   AppUpdateInfo,
+  CollectionVaultData,
   ComfyConfig,
   ComfyStatus,
   CustomRecipe,
+  FullRecreatePatch,
   GenerationEvent,
   GpuTelemetry,
   LogEntry,
@@ -45,6 +49,7 @@ import type {
   WorkflowOverrides,
   WorkflowPreset
 } from '../shared/types';
+import { EnvDiagnosticsModal } from './components/EnvDiagnosticsModal';
 import { AboutModal } from './components/AboutModal';
 import { CommunityView } from './components/CommunityView';
 import { GalleryView } from './components/GalleryView';
@@ -53,16 +58,19 @@ import { InterrogateView } from './components/InterrogateView';
 import { ModelsView } from './components/ModelsView';
 import { NekoMascot } from './components/NekoMascot';
 import { ProcessLogView } from './components/ProcessLogView';
+import { QueuePopover } from './components/QueuePopover';
 import { RecipesView } from './components/RecipesView';
 import { SettingsView } from './components/SettingsView';
 import { SplashOverlay } from './components/SplashOverlay';
 import { StudioView } from './components/StudioView';
+import { VaultView } from './components/VaultView';
 import { AppearanceModal, BrandMark, Toast, toMediaUrl } from './components/ui';
 
 type NavTab =
   | 'create'
   | 'video'
   | 'interrogate'
+  | 'vault'
   | 'community'
   | 'recipes'
   | 'models'
@@ -71,6 +79,41 @@ type NavTab =
   | 'settings';
 
 const LAST_SPLASH_STORAGE_KEY = 'neko_last_splash_v1';
+
+const COSMOS_STARS: Array<{
+  left: string;
+  top: string;
+  size: number;
+  dur: string;
+  delay: string;
+  color: string;
+  diamond?: boolean;
+}> = [
+  { left: '4%', top: '8%', size: 10, dur: '3.2s', delay: '0s', color: '#e0f2fe', diamond: true },
+  { left: '11%', top: '22%', size: 3, dur: '2.7s', delay: '0.6s', color: '#ffffff' },
+  { left: '17%', top: '12%', size: 4, dur: '4.1s', delay: '1.3s', color: '#bae6fd' },
+  { left: '24%', top: '34%', size: 9, dur: '3.9s', delay: '0.4s', color: '#e9d5ff', diamond: true },
+  { left: '29%', top: '7%', size: 3, dur: '3.0s', delay: '2.1s', color: '#fef08a' },
+  { left: '36%', top: '19%', size: 4, dur: '4.6s', delay: '0.9s', color: '#ffffff' },
+  { left: '44%', top: '10%', size: 12, dur: '3.5s', delay: '1.7s', color: '#a5f3fc', diamond: true },
+  { left: '51%', top: '28%', size: 3, dur: '2.8s', delay: '0.2s', color: '#fbcfe8' },
+  { left: '58%', top: '14%', size: 4, dur: '4.2s', delay: '2.5s', color: '#ffffff' },
+  { left: '66%', top: '9%', size: 11, dur: '3.7s', delay: '1.1s', color: '#fef08a', diamond: true },
+  { left: '73%', top: '25%', size: 3, dur: '3.1s', delay: '0.5s', color: '#bae6fd' },
+  { left: '81%', top: '13%', size: 4, dur: '4.4s', delay: '1.9s', color: '#ffffff' },
+  { left: '89%', top: '18%', size: 10, dur: '3.3s', delay: '0.8s', color: '#e0f2fe', diamond: true },
+  { left: '95%', top: '9%', size: 3, dur: '2.9s', delay: '2.2s', color: '#e9d5ff' },
+  { left: '8%', top: '52%', size: 3, dur: '3.8s', delay: '1.4s', color: '#bae6fd' },
+  { left: '14%', top: '74%', size: 9, dur: '4.3s', delay: '0.3s', color: '#a5f3fc', diamond: true },
+  { left: '21%', top: '89%', size: 3, dur: '3.1s', delay: '1.8s', color: '#ffffff' },
+  { left: '39%', top: '83%', size: 4, dur: '4.0s', delay: '0.7s', color: '#fef08a' },
+  { left: '54%', top: '91%', size: 10, dur: '3.6s', delay: '2.0s', color: '#e9d5ff', diamond: true },
+  { left: '69%', top: '81%', size: 3, dur: '2.6s', delay: '1.2s', color: '#ffffff' },
+  { left: '79%', top: '67%', size: 9, dur: '4.5s', delay: '0.5s', color: '#fbcfe8', diamond: true },
+  { left: '86%', top: '88%', size: 4, dur: '3.4s', delay: '1.6s', color: '#bae6fd' },
+  { left: '93%', top: '56%', size: 3, dur: '3.0s', delay: '2.4s', color: '#ffffff' },
+  { left: '96%', top: '78%', size: 8, dur: '4.2s', delay: '0.9s', color: '#a5f3fc', diamond: true }
+];
 
 function pickRandomSplashVideo(videos: SplashVideoItem[]): SplashVideoItem | null {
   if (!videos || videos.length === 0) return null;
@@ -112,10 +155,17 @@ export default function App() {
   const [addon, setAddon] = useState<PrivateAddonState | null>(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [systemTone, setSystemTone] = useState<'light' | 'dark'>('light');
   const [appVersion, setAppVersion] = useState('');
   const [toastMsg, setToastMsg] = useState('');
+  const [vaultData, setVaultData] = useState<CollectionVaultData>({
+    lighting: 'aurora',
+    artworks: [],
+    characters: [],
+    featuredLoras: []
+  });
 
   const [comfyStatus, setComfyStatus] = useState<ComfyStatus>({
     state: 'stopped',
@@ -161,6 +211,7 @@ export default function App() {
   >(null);
   const [pendingPresetId, setPendingPresetId] = useState<string | null>(null);
   const [pendingK2Patch, setPendingK2Patch] = useState<McpK2EditorialInput | null>(null);
+  const [pendingRecreatePatch, setPendingRecreatePatch] = useState<FullRecreatePatch | null>(null);
   const [pendingPromptPatch, setPendingPromptPatch] = useState<{
     mode: 'replace' | 'append' | 'style';
     positive: string;
@@ -220,9 +271,10 @@ export default function App() {
           window.workbench.getMcpInfo(),
           window.workbench.getSplashStartupInfo(),
           window.workbench.getSystemTheme(),
-          window.workbench.getAppVersion().catch(() => '1.2.6')
+          window.workbench.getAppVersion().catch(() => '1.3.0')
         ]);
       if (currentVer) setAppVersion(currentVer);
+      void window.workbench.getVault().then(setVaultData).catch(() => {});
       setSystemTone(sysTone);
       setConfig(cfg);
       setAddon(add);
@@ -317,6 +369,9 @@ export default function App() {
   const effectiveAppearance: AppearanceConfig = React.useMemo(() => {
     if (!appearance.followSystemTheme) return appearance;
     const isDarkPreset =
+      appearance.preset === 'starlight-cosmos' ||
+      appearance.preset === 'obsidian-prism' ||
+      appearance.preset === 'dreamy-prism' ||
       appearance.preset === 'nebula-dark' ||
       appearance.preset === 'aurora-dark' ||
       appearance.preset === 'charcoal-dark';
@@ -621,6 +676,7 @@ export default function App() {
       data-theme={effectiveAppearance.themeTone || 'light'}
       data-bg-mode={effectiveAppearance.mode}
       data-bg-preset={effectiveAppearance.preset}
+      data-crystal-motion={effectiveAppearance.crystalMotionEnabled === true ? 'on' : 'off'}
       style={
         {
           '--bg-dim': String(effectiveAppearance.dimOpacity),
@@ -633,6 +689,27 @@ export default function App() {
       }}
       onDrop={(e) => void handleDrop(e)}
     >
+      {effectiveAppearance.crystalMotionEnabled && effectiveAppearance.mode !== 'image' && effectiveAppearance.preset === 'starlight-cosmos' && (
+        <div className="cosmos-sky-layer" aria-hidden="true">
+          <div className="cosmos-dust-layer" />
+          {COSMOS_STARS.map((st, idx) => (
+            <span
+              key={idx}
+              className={st.diamond ? 'cosmos-star cosmos-star-diamond' : 'cosmos-star'}
+              style={{
+                left: st.left,
+                top: st.top,
+                ['--sz' as string]: `${st.size}px`,
+                ['--dur' as string]: st.dur,
+                ['--delay' as string]: st.delay,
+                ['--c' as string]: st.color
+              }}
+            />
+          ))}
+          <span className="cosmos-meteor cosmos-meteor-1" />
+          <span className="cosmos-meteor cosmos-meteor-2" />
+        </div>
+      )}
       {effectiveAppearance.mode === 'image' && effectiveAppearance.mediaPath && (
         <img
           className="bg-media-layer"
@@ -647,7 +724,7 @@ export default function App() {
           <div className="brand-group">
             <BrandMark size={22} />
             <span className="brand-title">猫猫工作台</span>
-            <span className="pill pill-cyan">v{appVersion || '1.2.6'}</span>
+            <span className="pill pill-cyan">v{appVersion || '1.3.0'}</span>
             {addon?.loaded && (
               <span className="pill pill-violet brand-addon-pill">
                 扩展包 · {addon.presets.length} 预设
@@ -741,6 +818,9 @@ export default function App() {
           <div className="topbar-divider" aria-hidden="true" />
 
           <div className="topbar-controls">
+            <button type="button" className="btn btn-sm" title="环境体检" aria-label="环境体检" onClick={() => setDiagnosticsOpen(true)}>
+              <Stethoscope size={14} />
+            </button>
             <button
               type="button"
               className={`btn btn-sm ${bossKeyActive ? 'btn-danger' : ''}`}
@@ -821,6 +901,12 @@ export default function App() {
               </button>
             )}
 
+            <QueuePopover
+              comfyStatus={comfyStatus}
+              isGenerating={studioIsGenerating}
+              onNotify={notify}
+            />
+
             <select
               className="select"
               style={{ width: 108, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
@@ -899,6 +985,14 @@ export default function App() {
               <ScanEye size={18} />
               <span>反推</span>
             </button>
+            <button
+              className={`nav-btn nav-btn-vault ${tab === 'vault' ? 'active' : ''}`}
+              onClick={() => setTab('vault')}
+              title="水晶收藏室：典藏画作展柜、LoRA 水晶卡册与角色亚克力立牌"
+            >
+              <Gem size={18} />
+              <span>收藏室</span>
+            </button>
 
             <div className="nav-divider" />
 
@@ -973,6 +1067,18 @@ export default function App() {
                 upscaleConfig={config?.upscale}
                 modelScan={modelScan}
                 baseModelRules={config?.baseModelRules || []}
+                loraFamilyOverrides={config?.loraFamilyOverrides}
+                onLoraFamilyChange={async (key, label) => {
+                  if (!config) return;
+                  const next = { ...config.loraFamilyOverrides };
+                  if (label) next[key] = label;
+                  else delete next[key];
+                  try {
+                    setConfig(await window.workbench.saveConfig({ ...config, loraFamilyOverrides: next }));
+                  } catch {
+                    notify('LoRA 家族保存失败');
+                  }
+                }}
                 customRecipes={customRecipes}
                 recipeGroups={recipeGroups}
                 favoriteLoras={config?.favoriteLoras || []}
@@ -985,12 +1091,29 @@ export default function App() {
                 pendingRecipe={pendingRecipe}
                 pendingPresetId={pendingPresetId}
                 pendingK2Patch={pendingK2Patch}
+                pendingRecreatePatch={pendingRecreatePatch}
                 pendingPromptPatch={pendingPromptPatch}
+                vaultedPaths={vaultData.artworks.map((a) => a.fullPath)}
+                onToggleVaultArtworkPath={async (fullPath, filename) => {
+                  const res = await window.workbench.toggleVaultArtwork({
+                    fullPath,
+                    filename,
+                    rarity: 'prism'
+                  });
+                  setVaultData(res.vault);
+                  notify(res.added ? `已收入水晶收藏室：${filename || '作品'}` : `已移出收藏室：${filename || '作品'}`);
+                }}
+                onSaveModelAlias={async (sourceName, targetName) => {
+                  const updated = await window.workbench.setModelAlias(sourceName, targetName);
+                  setConfig(updated);
+                  notify(`已记住模型别名：${sourceName} → ${targetName}`);
+                }}
                 onGeneratingChange={setStudioIsGenerating}
                 onClearExternalWorkflow={() => setImportedWorkflow(null)}
                 onClearPendingRecipe={() => setPendingRecipe(null)}
                 onClearPendingPresetId={() => setPendingPresetId(null)}
                 onClearPendingK2Patch={() => setPendingK2Patch(null)}
+                onClearPendingRecreatePatch={() => setPendingRecreatePatch(null)}
                 onClearPendingPromptPatch={() => setPendingPromptPatch(null)}
                 onOpenInterrogate={() => setTab('interrogate')}
                 onWorkflowSnapshotChange={handleSnapshotChange}
@@ -1028,6 +1151,49 @@ export default function App() {
                 onNotify={notify}
               />
             </div>
+
+            {tab === 'vault' && (
+              <VaultView
+                vault={vaultData}
+                privacyModeActive={bossKeyActive}
+                privacyConfig={config?.privacy}
+                crystalMotionEnabled={effectiveAppearance.crystalMotionEnabled === true}
+                customRecipes={customRecipes}
+                modelScan={modelScan}
+                onVaultChanged={setVaultData}
+                onApplyRecipeToStudio={(rec) => {
+                  setPendingRecipe(rec);
+                  setTab('create');
+                }}
+                onLoadWorkflowToStudio={(filePath, raw) => {
+                  setImportedWorkflow({ filePath, raw });
+                  setTab('create');
+                }}
+                onSendToInterrogate={(filePath) => {
+                  setIncomingInterrogatePath(filePath);
+                  setTab('interrogate');
+                }}
+                onApplyK2CharToStudio={(character, preferredRecipe) => {
+                  const { charId, name, preferredLora, preferredLoraStrength, preferredCostume } = character;
+                  setPendingK2Patch({
+                    charId, preferredLora, preferredLoraStrength, costume: preferredCostume,
+                    vaultRecipe: preferredRecipe || null
+                  });
+                  setTab('create');
+                  notify(
+                    preferredRecipe
+                      ? `已将立牌角色「${name}」与绑定配方「${preferredRecipe.name}」带入创作页`
+                      : `已将立牌角色「${name}」带入 K2 创作页`
+                  );
+                }}
+                onFullRecreateToStudio={(patch) => {
+                  setPendingRecreatePatch(patch);
+                  setTab('create');
+                  notify(`已提取「${patch.label || '藏品'}」全套参数注入创作页`);
+                }}
+                onNotify={notify}
+              />
+            )}
 
             {tab === 'community' && (
               <CommunityView
@@ -1125,6 +1291,17 @@ export default function App() {
                 comfyStatus={comfyStatus}
                 privacy={config?.privacy}
                 bossKeyActive={bossKeyActive}
+                vaultedPaths={vaultData.artworks.map((a) => a.fullPath)}
+                onToggleVaultArtwork={async (item) => {
+                  const res = await window.workbench.toggleVaultArtwork({
+                    fullPath: item.fullPath,
+                    filename: item.filename,
+                    subfolder: item.subfolder,
+                    rarity: 'prism'
+                  });
+                  setVaultData(res.vault);
+                  notify(res.added ? `已收入水晶收藏室：${item.filename}` : `已移出收藏室：${item.filename}`);
+                }}
                 onUpdatePrivacy={(patch) => void handleUpdatePrivacy(patch)}
                 onLoadWorkflowToStudio={(filePath, raw) => {
                   setImportedWorkflow({ filePath, raw });
@@ -1133,6 +1310,11 @@ export default function App() {
                 onSendToInterrogate={(filePath) => {
                   setIncomingInterrogatePath(filePath);
                   setTab('interrogate');
+                }}
+                onFullRecreateToStudio={(patch) => {
+                  setPendingRecreatePatch(patch);
+                  setTab('create');
+                  notify(`已提取「${patch.label || '图片'}」全套参数注入创作页`);
                 }}
                 onOpenSettings={() => setTab('settings')}
                 onUpscaleStarted={() => setTab('create')}
@@ -1154,6 +1336,7 @@ export default function App() {
 
             {tab === 'settings' && (
               <SettingsView
+                onDiagnose={() => setDiagnosticsOpen(true)}
                 config={config}
                 addon={addon}
                 splashVideoCount={splashVideos.length}
@@ -1191,6 +1374,7 @@ export default function App() {
         onOpenAbout={() => setAboutOpen(true)}
       />
 
+      {diagnosticsOpen && <EnvDiagnosticsModal onClose={() => setDiagnosticsOpen(false)} />}
       <AboutModal open={aboutOpen} appVersion={appVersion} onClose={() => setAboutOpen(false)} />
 
       <NekoMascot

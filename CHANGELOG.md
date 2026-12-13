@@ -1,11 +1,40 @@
 # Changelog
 
+## v1.3.0
+- **水晶收藏室（Crystal Vault）与 4 套零显存水晶主题 (`VaultView.tsx`, `crystal-evolution.css`, `collectionVaultStore.ts`, `vaultPosterExporter.ts`, `CrystalCard.tsx`)**:
+  - 新增「收藏室」独立顶栏页面，拆分为**典藏画作、主题画集、水晶卡册、角色亚克力立牌**四大分页，支持 3D 翻转藏品配方铭牌赏析、展厅轮播巡礼与高清典藏海报 PNG 导出。
+  - 角色立牌支持「偏好配方 + 人物 LoRA（默认权重 0.75，支持去重与模型别名对齐）」双绑定，可单角色带入或批量一键出图。
+  - 新增 4 套零显存水晶主题（**星光宇宙 / 黑曜棱镜 / 梦幻棱镜 / 极光水晶**）与默认关闭的独立「水晶高级动效」开关，严格保持渲染层零 `backdrop-filter` / `filter: blur` 与主进程 GPU 硬件加速禁用。
+  - 收藏室与海报导出完整接入 `PrivacyMedia` 与老板键隐私保护（遮罩开启时禁止导出原图海报）。
+- **创作效率与 LoRA / 队列 / 批测套件 (`StudioView.tsx`, `QueuePopover.tsx`, `BatchSweepModal.tsx`, `baseModelClassifier.ts`, `SettingsView.tsx`)**:
+  - **LoRA 家族联动筛选与面板独立去重**：文件名优先识别底模家族并支持手动修改持久化（`loraFamilyOverrides`），增加搜索过滤、当前面板已选条目去重、隐藏数量提示及全选空态引导。
+  - **PNG 原图全参数一键复现**：增强 PNG 递归节点图解析与 IHDR 原图尺寸读取，一键自动回填正负提示词、底模 / CLIP / VAE、LoRA 列表与采样参数。
+  - **顶栏实时队列管理气泡**：顶栏随时查看运行中与排队中任务，支持中断当前任务、取消单条等待任务与一键清空等待队列。
+  - **固定种子单变量批测弹窗**：锁定 Seed，支持单个 LoRA 权重阶梯对比与多配方批量对照出图。
+  - **模型智能别名映射与引擎启动参数配置**：支持模型别名映射并兼容 Windows COMBO 路径分隔符；设置页新增注意力后端、显存预留与带引号扩展启动参数图形化配置，以及一键节点缓存热刷新。
+- **原生局部重绘遮罩、多参考图槽位、多图拼图与一键环境诊断 (`InpaintMaskModal.tsx`, `MultiRefSlotsPanel.tsx`, `galleryCollageExporter.ts`, `EnvDiagnosticsModal.tsx`)**:
+  - **原生局部重绘涂抹编辑器**：创作页内嵌纯 2D Canvas 涂抹弹窗（画笔/橡皮擦、20 步撤销重做、反选与清空），支持 ComfyUI `LoadImage` RGBA 透明通道遮罩与黑白遮罩双模式导出。
+  - **多参考图槽位面板**：当工作流存在 `>= 2` 个图像输入节点时自动切换为 `图 1 ~ 图 N` 多槽位面板，支持拖拽/选图、左右换位、独立「已绘遮罩」标记及 8GB 显存分辨率提醒。
+  - **画廊多图对比拼图导出**：保留原有 A/B 滑动对比的同时，新增 2–4 张多图拼图 PNG 导出（支持 `2×1` / `2×2` / `4×1` 布局与底部参数铭牌，并接入隐私锁定防护）。
+  - **一键只读环境诊断**：设置页新增只读环境检查弹窗（显卡驱动、Python/ComfyUI、本地端口连通、关键目录与缺失节点检测），支持一键复制脱敏诊断报告。
+- **兼容性修复、窗口避让与社区鸣谢 (`workflowCompiler.ts`, `comfyManager.ts`, `k2EditorialService.ts`, `AboutModal.tsx`, `styles.css`)**:
+  - 修复 Windows 子目录模型/LoRA 路径斜杠导致的 `Value not in list` 编译报错（Issue #6），包含 `Lora Loader (LoraManager)` 堆栈节点分支兼容与节点缓存自动刷新重试。
+  - 修复 NVIDIA 驱动低于 570 时错误附加 `--use-ck-attention` 的启动参数问题（带缓存检测）。
+  - 修复 `K2-Editorial` 角色缩略图双目录（`thumbs/` 与 `thumbs/anima/`）解析异常，以及主题色块预览宽度显示问题。
+  - 修复 Windows 无边框窗口下 `Prompt Forge` 抽屉右上角「收起」按钮与系统窗口控制按钮（最小化/最大化/关闭）重叠的问题，并为队列气泡、弹窗、灯箱与展厅巡礼补充顶栏安全避让边距。
+  - 在「关于猫猫工作台」新增社区功能共建鸣谢（`星月夜`、`次元硅基猫娘`）。
+
 ## v1.2.6
 - **Standalone Community Tab (`CommunityView.tsx`), Workflows & Prompt Presets Sharing (`recipeHallService.ts`, `cloudflare-worker/`)**:
   - Promoted the buried Recipe Hall sub-tab into a dedicated top-level **「社区」** navigation tab (`CommunityView.tsx`), supporting 3 content types in one unified feed and submission modal: **ComfyUI Workflows (`.json`)** (auto-sanitized via `workflow:prepareCommunityShare`, one-click load into Studio or save as preset), **LoRA Recipes**, and **Prompt Templates / Lighting / Composition / Style Presets** (one-click append, replace, copy, or save to local Prompt Forge library).
   - Updated Cloudflare Worker R2/D1 template and GitHub Action (`merge-recipe-issue.mjs`, `recipe-hall-publish.yml`) to archive and serve community `.json` workflows alongside previews without requiring schema migration.
 - **About Modal (`AboutModal.tsx`)**:
   - Added a clean **「关于猫猫工作台」** dialog accessible from Settings and the Usage Guide modal (zero main-UI or startup interruption), featuring a lightweight external-browser support link (`https://ifdian.net/a/neko-workbench`, zero embedded WebView) and a reserved **「特别鸣谢」** supporter & contributor showcase.
+- **Non-Commercial License Addendum & Offline Viewer (`LICENSE`, `LICENSE-CHECKLIST.md`, `AboutModal.tsx`)**:
+  - Added the **Neko Workbench Non-Commercial Addendum v1.0 (`LICENSE` / packaged `LICENSE.txt`)** restricting commercial resale, paid bundles, paid memberships, and paid courses while keeping source open under share-alike terms and preserving MIT grants for original `v1.2.6` and `v1.2.5` releases.
+  - Added an expandable offline full-text license viewer inside **「关于猫猫工作台」** so desktop users can inspect the complete terms without network access.
+- **Community Auto-Publish Script & Parser Fixes (`scripts/merge-recipe-issue.mjs`, `recipeHallService.ts`)**:
+  - Fixed issue parsing and automatic publishing support for community `.json` workflows and prompt template submissions, and refined parser error diagnostics in the automated publish pipeline.
 
 ## v1.2.5
 - **NSIS Installer Fix (`build/installer.nsh`), Image Mirror Allowlist (`modelHubService.ts`) & Multi-Mirror Recipe Hall (`recipeHallService.ts`)**:

@@ -24,7 +24,7 @@ interface Props {
 export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
   if (!open) return null;
 
-  const ver = appVersion || '1.2.6';
+  const ver = appVersion || '1.3.0';
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -81,7 +81,7 @@ export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
             </div>
 
             <details style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              <summary style={{ cursor: 'pointer' }}>许可更新版 · 原作者 Tears357 · 查看非商业许可全文</summary>
+              <summary style={{ cursor: 'pointer' }}>仅限非商业使用 · 原作者 Tears357 · 查看非商业许可全文</summary>
               <pre
                 tabIndex={0}
                 style={{ maxHeight: '32vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text' }}
@@ -138,6 +138,7 @@ export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
           </div>
 
           <SectionLabel title="💖 特别鸣谢" />
+          <div style={{ fontSize: 12, lineHeight: 1.7 }}>社区功能共建：星月夜（水晶主题、水晶收藏室与效率套件）· 次元硅基猫娘（LoRA 家族联动与面板去重方案）</div>
           <div className="card" style={{ gap: 10 }}>
             <div>
               <div
