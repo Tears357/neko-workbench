@@ -3,6 +3,41 @@
   "updatedAt": "2026-12-13",
   "entries": [
     {
+      "id": "community-mxm0yfgc",
+      "name": "MOSS日系CG·jpflim三槽（3D日系CG线）",
+      "targetFamily": "moss",
+      "group": "社区投稿",
+      "author": "✨ζ何渡夕阳ོ往昔璀璨ꦿ",
+      "baseModel": "moss_image_sft_int8_convrot.safetensors",
+      "description": "复刻「日系CG/3D动画电影」路线（不是写实MJ）。jpflim 提供 MJ 日系游戏CG 的暖光与梦幻感，moss25d 提供 2.5D 立体，Blender3D 0.2 补材质。实测参数：8步 / cfg1 / euler+sgm_uniform / 1888×1056 / seed 20261213。构图靠提示词：wide angle 24mm, low angle, 人物右三分，大伞占左侧。光比靠提示词：overcast dark blue-grey, underexposed shadows, cold blue fill + warm amber neon accent。工作台 UI 挂 LoRA 会报 skippedLoras，建议直连 ComfyUI API 或手动在节点里填。",
+      "items": [
+        {
+          "index": 1,
+          "lora": "moss/moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+          "strength": 1
+        },
+        {
+          "index": 2,
+          "lora": "moss25d-test1.flash.safetensors",
+          "strength": 0.5
+        },
+        {
+          "index": 3,
+          "lora": "moss_jpflim_style_step2500.safetensors",
+          "strength": 0.75
+        },
+        {
+          "index": 4,
+          "lora": "moss/Moss-画风-Blender3D渲染(nai5其八）V2.safetensors",
+          "strength": 0.2
+        }
+      ],
+      "samplePrompt": "Cinematic Japanese CG animation film still, a girl in a grey sailor-style cardigan uniform holding a clear transparent umbrella, glossy dark bob hair with crisp specular highlights...(truncated in URL, full JSON copied to clipboard)",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/20",
+      "publishedAt": "2026-12-13",
+      "previewUrl": "recipes/previews/community-mxm0yfgc-14uru.jpg"
+    },
+    {
       "id": "wf-mxhjrrgu",
       "entryKind": "workflow",
       "name": "12 珠光流彩特写 4K (nvfp4)",
