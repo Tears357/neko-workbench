@@ -1,7 +1,57 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11",
+  "updatedAt": "2026-12-13",
   "entries": [
+    {
+      "id": "wf-mxhjrrgu",
+      "name": "12 珠光流彩特写 4K (nvfp4)",
+      "targetFamily": "krea2",
+      "group": "工作流分享",
+      "author": "Astra摘星",
+      "baseModel": "Krea2 / Kroma",
+      "description": "RTX 4060 8G 实测可跑的 Krea2 珠光流彩特写 3:2 真 4K 工作流：一采 1248×832（8步 CFG 1）→ 像素 2x 放大与轻度锐化（2496×1664，ModelSamplingFlux + 二采 denoise 0.33）→ VAEDecodeTiled 512 防爆显存解码 → 4x-AnimeSharp 超分降采样至 3840×2560。全原生节点无冷门插件依赖。",
+      "previewUrl": "recipes/previews/wf-mxhjrrgu.jpg",
+      "tags": [
+        "光影",
+        "特写",
+        "流光"
+      ],
+      "items": [
+        {
+          "index": 1,
+          "lora": "kazutake-hazano_k2_v1.safetensors",
+          "strength": 0.25
+        },
+        {
+          "index": 2,
+          "lora": "Krea_2_in_real_krea2_3320272_epoch_20.safetensors",
+          "strength": 0.55
+        },
+        {
+          "index": 3,
+          "lora": "Krea2Rella_c1-st8000.safetensors",
+          "strength": 0.15
+        },
+        {
+          "index": 4,
+          "lora": "KREA_MIDJ_1.safetensors",
+          "strength": 0.35
+        },
+        {
+          "index": 5,
+          "lora": "light_c1-st7000.safetensors",
+          "strength": 0.25
+        },
+        {
+          "index": 6,
+          "lora": "z3zz4-k2-5_c1-st6000.safetensors",
+          "strength": 0.25
+        }
+      ],
+      "samplePrompt": "A breathtaking high-contrast Japanese anime close-up portrait illustration in a dramatic slightly tilted low-angle tight head-and-shoulders framing, featuring Yukino Yukinoshita beneath an intricate translucent white lace veil adorned with tiny dangling faceted crystal drops. She has a slender oval face with a delicate tapered jawline, long silky deep uniform jet-black hair with dark navy-black shadows where every hair strand is deep uniform black from root to tip, feathered wispy bangs, thin straight face-framing sidelocks, and a pair of small dark crimson ribbons tied symmetrically on thin strands of hair on both sides. Her delicate face is mostly bathed in soft cool blue-grey shadow, while a blindingly bright, razor-sharp stripe of incandescent sunlight slashes dramatically across her eyes, nose bridge, and cheeks, creating intense high-contrast lighting and radiant overexposed rim glow along the translucent lace veil. Looking directly at the viewer with an entranced, poised expression and tiny softly parted lips, her ultra-detailed jewel-like eyes glow with vivid sapphire, deep-navy, and electric-cyan luminescence, intricate crystalline reflections, and ultra-sharp dark eyelashes accented with tiny sparkling white light beads, rendered with tack-sharp focus on her eyes and facial features, ultra-crisp micro-details, and ultra-high-definition rendering. Wearing an ornate ruffled white translucent lace collar with delicate silver pearl beading and crystal drop earrings, she is framed against a luminous sky-blue sunlit background in extreme shallow depth of field. Brilliant rainbow prism light dispersion, subtle iridescent chromatic aberration along bright edges, drifting glowing light motes, and crisp sparkling specular highlights. Clean razor-sharp anime lineart paired with glossy vibrant cel-shading and luminous painterly light bloom.",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/15",
+      "publishedAt": "2026-12-13"
+    },
     {
       "id": "community-mxiyt6vv",
       "name": "柔光厚涂",
