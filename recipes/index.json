@@ -4,6 +4,7 @@
   "entries": [
     {
       "id": "wf-mxhjrrgu",
+      "entryKind": "workflow",
       "name": "12 珠光流彩特写 4K (nvfp4)",
       "targetFamily": "krea2",
       "group": "工作流分享",
@@ -11,6 +12,21 @@
       "baseModel": "Krea2 / Kroma",
       "description": "RTX 4060 8G 实测可跑的 Krea2 珠光流彩特写 3:2 真 4K 工作流：一采 1248×832（8步 CFG 1）→ 像素 2x 放大与轻度锐化（2496×1664，ModelSamplingFlux + 二采 denoise 0.33）→ VAEDecodeTiled 512 防爆显存解码 → 4x-AnimeSharp 超分降采样至 3840×2560。全原生节点无冷门插件依赖。",
       "previewUrl": "recipes/previews/wf-mxhjrrgu.jpg",
+      "workflowUrl": "recipes/workflows/wf-mxhjrrgu.json",
+      "workflowCategory": "txt2img",
+      "requiredModels": [
+        "krea2_turbo_nvfp4.safetensors",
+        "qwen3vl_4b_fp8_scaled.safetensors",
+        "qwen_image_vae.safetensors",
+        "kazutake-hazano_k2_v1.safetensors",
+        "Krea_2_in_real_krea2_3320272_epoch_20.safetensors",
+        "Krea2Rella_c1-st8000.safetensors",
+        "KREA_MIDJ_1.safetensors",
+        "light_c1-st7000.safetensors",
+        "z3zz4-k2-5_c1-st6000.safetensors",
+        "4x-AnimeSharp.pth"
+      ],
+      "nodeCount": 22,
       "tags": [
         "光影",
         "特写",
@@ -50,6 +66,37 @@
       ],
       "samplePrompt": "A breathtaking high-contrast Japanese anime close-up portrait illustration in a dramatic slightly tilted low-angle tight head-and-shoulders framing, featuring Yukino Yukinoshita beneath an intricate translucent white lace veil adorned with tiny dangling faceted crystal drops. She has a slender oval face with a delicate tapered jawline, long silky deep uniform jet-black hair with dark navy-black shadows where every hair strand is deep uniform black from root to tip, feathered wispy bangs, thin straight face-framing sidelocks, and a pair of small dark crimson ribbons tied symmetrically on thin strands of hair on both sides. Her delicate face is mostly bathed in soft cool blue-grey shadow, while a blindingly bright, razor-sharp stripe of incandescent sunlight slashes dramatically across her eyes, nose bridge, and cheeks, creating intense high-contrast lighting and radiant overexposed rim glow along the translucent lace veil. Looking directly at the viewer with an entranced, poised expression and tiny softly parted lips, her ultra-detailed jewel-like eyes glow with vivid sapphire, deep-navy, and electric-cyan luminescence, intricate crystalline reflections, and ultra-sharp dark eyelashes accented with tiny sparkling white light beads, rendered with tack-sharp focus on her eyes and facial features, ultra-crisp micro-details, and ultra-high-definition rendering. Wearing an ornate ruffled white translucent lace collar with delicate silver pearl beading and crystal drop earrings, she is framed against a luminous sky-blue sunlit background in extreme shallow depth of field. Brilliant rainbow prism light dispersion, subtle iridescent chromatic aberration along bright edges, drifting glowing light motes, and crisp sparkling specular highlights. Clean razor-sharp anime lineart paired with glossy vibrant cel-shading and luminous painterly light bloom.",
       "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/15",
+      "publishedAt": "2026-12-13"
+    },
+    {
+      "id": "wf-mxlm0lke",
+      "entryKind": "workflow",
+      "name": "K2厚涂风-byLiYun",
+      "targetFamily": "krea2",
+      "group": "工作流分享",
+      "author": "藜妘",
+      "baseModel": "Krea2/Krea2-AingmixKrea2Kroma_v10_int8_convrot.safetensors",
+      "description": "8g显存16g内存可跑，提示词推荐限制手指放置崩手，提示词建议着重光影，光源，动作部分",
+      "previewUrl": "recipes/previews/wf-mxlm0lke.jpg",
+      "workflowUrl": "recipes/workflows/wf-mxlm0lke.json",
+      "workflowCategory": "txt2img",
+      "requiredModels": [
+        "Krea2/Krea2-AingmixKrea2Kroma_v10_int8_convrot-★★★真实唯美高清.safetensors",
+        "qwen3vl_4b_fp8_scaled.safetensors",
+        "qwen_image_vae.safetensors",
+        "Krea/z3zz4-k2-5_c1-st6000.safetensors",
+        "Krea/Yoneyama_Mai_Krea2.safetensors",
+        "Krea/Detailer-KREA2.safetensors",
+        "Krea/krea2-jvn-style-v1_c1-st7000.safetensors",
+        "Krea/STYLE/krea2_auroraNostalgia(极光旧梦)-AURORAL-1.1.safetensors",
+        "Krea/Krea_2_in_real_krea2_3320272_epoch_20.safetensors",
+        "seedvr2_7b_sharp_int8_convrot.safetensors",
+        "seedvr2_ema_vae_fp16.safetensors"
+      ],
+      "nodeCount": 41,
+      "items": [],
+      "samplePrompt": "2.5D semi-realistic Japanese anime illustration, painterly CG rendering with visible brushwork and fine grain, mid-shot at her eye level. A young woman in a dark navy kimono patterned with pale outlined floral motifs, a red-patterned obi at her waist, leaning against a vermilion lacquered temple pillar under the eave of a wooden hall. Her body is turned three-quarter with the right shoulder slightly forward, her head coming back to the lens, a calm and faintly cold appraising gaze. Her right arm reaches forward toward the camera, palm turned up and fingers softly spread, water droplets strung between her fingers, a single iridescent soap bubble floating above her palm; her left hand rests flat against the red pillar beside her.\n\nBlack shoulder-length hair, softly wavy and voluminous, fine messy strands lit by the backlight, a large pale gray-white camellia ornament pinned above one ear with a chain of gold links and small red and blue beads dangling from it, several strands lying across her cheek and eye. Pale porcelain skin warmed by the side light, narrow upturned eyes in dark brown-gray-green with a bright catchlight, thin brows, a small nose, delicate crimson lips parted.\n\nBehind her a Japanese temple courtyard: vermilion pillars, a tiled roof and eave, a wooden veranda, the ground carpeted in yellow ginkgo leaves, wet stone paving holding mirror puddles, ginkgo branches with golden foliage at frame upper left, distant halls dissolving into blue-gray mist. Water drips in strings from the roof edge, catching tiny sharp highlights.\n\nHard golden side-backlight rakes in from frame left and behind, setting the vermilion pillar ablaze with translucent red glow while the eaves and wet ground flare bright; she stands half in shade under the roof with a warm rim tracing her hair and cheek and soft bounce light filling her front. Cool blue-gray shadows against hot warm gold, strong cold-warm split, glowing specular points on every droplet and bubble, drifting water mist and fine light specks, deep saturated reds and yellows, ultra-shallow depth of field but the temple still readable, creamy bokeh, fine 35mm grain, high-fidelity painterly detail, quiet and luminous\n五根手指",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/19",
       "publishedAt": "2026-12-13"
     },
     {
