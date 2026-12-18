@@ -51,7 +51,12 @@ const SESSION_KEY = 'neko_session_draft_v1';
 const INTERROGATE_KEY = 'neko_interrogate_draft_v1';
 const MAX_WORKFLOW_DRAFTS = 30;
 const MAX_PROMPT_HISTORY = 20;
-const MAX_RECENT_IMPORTED = 12;
+/**
+ * 最近导入列表上限。每条仅存 { filePath, name, openedAt, baseModel, category }
+ * 约 150~250 字节，200 条合计约 40KB，相对 localStorage 5MB 配额占比不足 1%。
+ * 放宽上限不影响主线，仅让用户自己的常用工作流不被静默挤出。
+ */
+export const MAX_RECENT_IMPORTED = 200;
 
 export function getWorkflowDraftKey(
   preset: Pick<WorkflowPreset, 'id' | 'source' | 'filePath'>
@@ -178,6 +183,35 @@ export function pushRecentImported(
     },
     ...current.filter((item) => item.filePath !== clean)
   ].slice(0, MAX_RECENT_IMPORTED);
+  patchSessionDraft({ recentImported: next });
+  return next;
+}
+
+/**
+ * 批量写入最近导入，仅供多选导入使用：一次性落盘，避免逐条读写 localStorage。
+ * 仅记录路径引用，不解析工作流内容（解析由调用方按需对单个文件执行）。
+ */
+export function pushManyRecentImported(filePaths: string[]): RecentImportedWorkflow[] {
+  const current = loadSessionDraft().recentImported || [];
+  const now = Date.now();
+  const fresh: RecentImportedWorkflow[] = [];
+  const seen = new Set<string>();
+  for (const raw of Array.isArray(filePaths) ? filePaths : []) {
+    const clean = String(raw || '').trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    fresh.push({
+      filePath: clean,
+      name: clean.split(/[\\/]/).pop() || clean,
+      // 递减 1ms，保证批量入库后仍按选择顺序稳定排序
+      openedAt: now - fresh.length
+    });
+  }
+  if (fresh.length === 0) return current;
+  const next = [...fresh, ...current.filter((item) => !seen.has(item.filePath))].slice(
+    0,
+    MAX_RECENT_IMPORTED
+  );
   patchSessionDraft({ recentImported: next });
   return next;
 }
