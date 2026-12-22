@@ -49,8 +49,10 @@ function add(libType:string, category:string, name:string, value:string, alias='
 }
 for (const c of data.categories) for (const [en,zh,alias] of c.tags)
   add(types[c.id] || 'tag',c.name,zh || en,en,alias,'',c.isNsfw);
-for (const [en,zh,series,,traits,alias] of data.characters)
-  add('character',series || '角色',zh || en,en,[alias,traits].join(' '),series);
+for (const [en,zh,series,,traits,alias] of data.characters) {
+  const val = traits ? `${en}, ${traits}` : en;
+  add('character',series || '角色',zh || en,val,[alias,en].filter(Boolean).join(' '),series);
+}
 for (const group of [data.presets,data.templates]) for (const x of group)
   add('prompt_scene',(group===data.presets?'预设 · ':'模板 · ')+x.cat,x.name,x.tags,x.desc,'',!!x.isNsfw);
 for (const [type,entries] of Object.entries(curated)) for (const [en,zh] of entries)
@@ -81,6 +83,7 @@ function safe(s:string,o:Ratings) {
 }
 export function permitted(x:LibraryItem,o:Ratings) {
   o = resolveRatings(o);
+  if (forbidden.test(normalize(x.alias || '')) || forbidden.test(normalize(x.series || ''))) return false;
   if (x.rating==='r18g') return o.r18gEnabled && atmospheres.includes(normalize(x.value)) && !forbidden.test(normalize(x.name));
   if (!(x.rating==='sfw' || (x.rating==='ecchi' && o.ratingMode==='ecchi') || (x.rating==='r18' && o.r18Enabled))) return false;
   return safe(normalize(x.value),o) && safe(normalize(x.name),o);
@@ -96,7 +99,7 @@ const duo = /\b(?:holding hands|hugging|princess carry|back to back|lap pillow|k
 
 export function resolveTagConflicts(input:GachaTag[],o:SmartGachaOptions) {
   o = resolveRatings(o);
-  const parts = input.flatMap(t=>t.en.split(/[,，;\n]+/).map(en=>({...t,en:en.trim()}))).filter(t=>t.en);
+  const parts = input.flatMap(t=>t.en.split(/[,，;\n]+/).map((en,idx)=>({...t,en:en.trim(),isCharName:normalize(t.slot)==='character' && idx===0}))).filter(t=>t.en);
   const keys = parts.map(t=>normalize(t.en));
   const subject = o.subjectLock!=='auto' ? o.subjectLock : keys.includes('couple') || (keys.includes('1girl') && keys.includes('1boy'))
     ? 'couple' : keys.includes('2girls') ? '2girls' : keys.includes('1boy') ? '1boy' : '1girl';
@@ -110,7 +113,9 @@ export function resolveTagConflicts(input:GachaTag[],o:SmartGachaOptions) {
   parts.forEach((t,i)=>{
     const k = keys[i];
     const slot = normalize(t.slot);
-    const group = slot==='outfit' || costume.test(k) ? 'outfit'
+    const keepIdentity = t.isCharName;
+    const group = keepIdentity ? ''
+      : slot==='outfit' || costume.test(k) ? 'outfit'
       : /\b(side view|from (behind|above|below|side|front)|front view|dutch angle|low angle|high angle|back view|profile|overhead view|eye level)\b/.test(k) ? 'angle'
       : /\b(sitting|standing|lying|kneeling|walking|running|squatting|crouching)\b/.test(k) ? 'posture'
       : occupied.test(k) ? 'hands' : '';
@@ -121,16 +126,16 @@ export function resolveTagConflicts(input:GachaTag[],o:SmartGachaOptions) {
       || (seen.has('solo') && duo.test(k))
       || (subject==='1boy' && /\b(woman|girl|female|women)\b/.test(k))
       || ((subject==='1girl'||subject==='2girls') && /\b(man|boy|male|men)\b/.test(k))
-      || (portrait && /\b(full body|full length|feet|foot|shoes?|heels?|boots?|kneeling|standing on floor|toes?|lower body)\b/.test(k))
-      || (full && close.test(k)) || (group && groups.has(group))
-      || (busy && /\b(pistol|gun|sword|katana|umbrella|holding|book|cup|microphone|rifle)\b/.test(k))
+      || (!keepIdentity && portrait && /\b(full body|full length|feet|foot|shoes?|heels?|boots?|kneeling|standing on floor|toes?|lower body)\b/.test(k))
+      || (!keepIdentity && full && close.test(k)) || (group && groups.has(group))
+      || (!keepIdentity && busy && /\b(pistol|gun|sword|katana|umbrella|holding|book|cup|microphone|rifle)\b/.test(k))
       || (o.antiCollapse && /\b(extra (arms|legs|hands|fingers|limbs)|multiple arms|bad anatomy|fused fingers|missing limbs|disembodied hands)\b/.test(k))) {
       removedConflicts.push(t.en);
       return;
     }
     seen.add(k);
     if (group) groups.add(group);
-    tags.push({...t,zh:t.zh || t.en});
+    tags.push({en:t.en,zh:t.zh || t.en,slot:t.slot});
   });
   return {tags,removedConflicts,tokenEstimate:Math.ceil(tags.length*3)};
 }
@@ -156,14 +161,35 @@ function makePlan(o:SmartGachaOptions,i:number):GachaPlan {
   const shot = o.shotType==='all' ? (i===2?'portrait':i===0?'scene':'fullbody') : o.shotType;
   const pool = Object.values(o.externalPools || {}).flat().filter(x=>permitted(x,o));
   const local = builtinLibrary.filter(x=>(o.useBuiltinForge || x.source==='精选') && permitted(x,o));
-  const solo = !['2girls','couple'].includes(o.subjectLock);
+  let effectiveSubject:Exclude<SubjectLock,'auto'>;
+  if (o.subjectLock !== 'auto') {
+    effectiveSubject = o.subjectLock;
+  } else if (o.lockedSlots?.character) {
+    const lc = normalize(o.lockedSlots.character);
+    if (/\bcouple\b/.test(lc) || (/\b1girl\b/.test(lc) && /\b1boy\b/.test(lc))) effectiveSubject = 'couple';
+    else if (/\b(2girls|multiple girls)\b/.test(lc)) effectiveSubject = '2girls';
+    else if (/\b(1boy|male focus|man|boy)\b/.test(lc) && !/\b(1girl|girl|woman|female)\b/.test(lc)) effectiveSubject = '1boy';
+    else effectiveSubject = '1girl';
+  } else {
+    effectiveSubject = pick(['1girl','1girl','1girl','2girls','couple','1boy'] as const);
+  }
+  const solo = !['2girls','couple'].includes(effectiveSubject);
   const raw:GachaTag[] = [];
-  function draw(type:string,slot:Slot|'artist'|'outfit'|'tag',fallback?:string) {
+  function draw(type:string,slot:Slot|'artist'|'outfit'|'tag',fallback?:string,excludeValues?:Set<string>):LibraryItem|undefined {
     const lock = slot==='artist'||slot==='outfit'||slot==='tag' ? '' : o.lockedSlots?.[slot];
-    if (lock) return raw.push(tag(lock,builtinLibrary.find(x=>x.value===lock)?.name || lock,slot));
+    if (lock) {
+      raw.push(tag(lock,builtinLibrary.find(x=>x.value===lock)?.name || lock,slot));
+      return undefined;
+    }
     function fits(x:LibraryItem) {
       if (x.libType!==type) return false;
       const key=normalize(x.value);
+      if (excludeValues?.has(key)) return false;
+      if (type==='character') {
+        if ((o.r18Enabled || o.ratingMode==='ecchi') && /\b(school|serafuku|sailor|student|school uniform)\b/.test(normalize(x.value+' '+(x.alias||'')))) return false;
+        if (effectiveSubject==='1boy' && /\b(breasts|skirt|dress|girl|woman|female|pantyhose|thighhighs)\b/.test(key)) return false;
+        if ((effectiveSubject==='1girl'||effectiveSubject==='2girls') && /\b(1boy|male focus|beard|mustache|facial hair)\b/.test(key)) return false;
+      }
       if (type==='style') return !quality.test(key) && !/^(safe|sensitive|nsfw|explicit|comic style)$/.test(key);
       if (type==='outfit') return !/school|serafuku|sailor|babydoll/.test(key) &&
         (shot!=='portrait' || !/shoes|socks|boots|heels|foot|stockings|skirt|pants|sandals|shorts|thighhighs/.test(key));
@@ -171,8 +197,14 @@ function makePlan(o:SmartGachaOptions,i:number):GachaPlan {
         !/kneeling|feet|legs|standing on floor|walking|running|shoes|handstand|kick|jumping|spread/.test(key));
       return true;
     }
-    const external = pool.filter(fits);
-    const choices = local.filter(x=>fits(x) && (slot!=='tag' || ['表情情绪','天气','配饰'].includes(x.category)));
+    let external = pool.filter(fits);
+    let choices = local.filter(x=>fits(x) && (slot!=='tag' || ['表情情绪','天气','配饰'].includes(x.category)));
+    if (type==='character' && effectiveSubject==='1boy' && !external.length && !choices.length) {
+      const relaxed = (x:LibraryItem) => x.libType==='character' && !excludeValues?.has(normalize(x.value)) &&
+        !((o.r18Enabled || o.ratingMode==='ecchi') && /\b(school|serafuku|sailor|student|school uniform)\b/.test(normalize(x.value+' '+(x.alias||''))));
+      external = pool.filter(relaxed);
+      choices = local.filter(relaxed);
+    }
     let candidates = external.length && (!o.maxRandomness || Math.random()<.6) ? external : choices;
     if (o.ratingPreset==='nsfw') {
       const adult = external.filter(x=>x.rating==='r18');
@@ -186,13 +218,31 @@ function makePlan(o:SmartGachaOptions,i:number):GachaPlan {
     const selected = pick(candidates);
     if (selected) raw.push(tag(selected.value,selected.name,slot));
     else if (fallback) raw.push(tag(fallback,fallback,slot));
+    return selected;
   }
   if (o.includeQuality) raw.push(tag('masterpiece','杰作','quality'),tag('best quality','高品质','quality'));
   const [framing,label] = {portrait:['upper body','半身特写'],fullbody:['full body','全身立绘'],scene:['wide shot','场景远景']}[shot];
   raw.push(tag(framing,label,'shot'),tag(frame,view,'camera'));
-  if (!o.lockedSlots?.character && (o.r18Enabled || o.ratingMode==='ecchi' || o.subjectLock==='1boy' || o.subjectLock==='couple'))
-    raw.push(tag(o.subjectLock==='couple'?'adult couple':o.subjectLock==='1boy'?'adult man':'adult woman','成年主体','character'));
-  else draw('character','character');
+  const firstChar = draw('character','character');
+  if (o.subjectLock==='auto' && !o.lockedSlots?.character && firstChar) {
+    const fc = normalize(firstChar.value);
+    if (effectiveSubject==='1boy' && /\b(1girl|girl|woman|female|breasts)\b/.test(fc) && !/\b(1boy|male focus)\b/.test(fc)) {
+      effectiveSubject = '1girl';
+    } else if (effectiveSubject==='1girl' && /\b(1boy|male focus)\b/.test(fc) && !/\b(1girl|girl|woman|female)\b/.test(fc)) {
+      effectiveSubject = '1boy';
+    }
+  }
+  if (!o.lockedSlots?.character && (effectiveSubject==='2girls' || effectiveSubject==='couple')) {
+    const exclude = firstChar ? new Set([normalize(firstChar.value)]) : undefined;
+    draw('character','character',undefined,exclude);
+  }
+  if (o.r18Enabled || o.ratingMode==='ecchi') {
+    raw.push(tag(
+      effectiveSubject==='couple'?'adult couple':effectiveSubject==='1boy'?'adult man':'adult woman',
+      '成年主体',
+      'subject_anchor'
+    ));
+  }
   draw('pose','pose');
   draw('stage','stage');
   if (i!==1 || o.lockedSlots?.lighting) draw('lighting','lighting');
@@ -221,7 +271,8 @@ function makePlan(o:SmartGachaOptions,i:number):GachaPlan {
     if (scene) raw.push(tag(scene.value,scene.name,'r18'));
   }
   if (o.r18gEnabled) raw.push(tag(pick(['dark fantasy','gothic horror','gothic ruins']),'暗黑幻想氛围','r18g'));
-  const result = resolveTagConflicts(raw,{...o,shotType:shot});
+  const resolvedOptions:SmartGachaOptions = {...o,subjectLock:effectiveSubject,shotType:shot};
+  const result = resolveTagConflicts(raw,resolvedOptions);
   const description = (slot:string) => result.tags.find(t=>t.slot===slot)?.zh || '自然';
   const code = 'ABC'[i];
   return {...result,id:code,title:'方案 '+code+' · '+(i===2 && shot!=='portrait'?label:title),subtitle,width,height,
@@ -231,7 +282,7 @@ function makePlan(o:SmartGachaOptions,i:number):GachaPlan {
       '光影定调 · '+description('lighting')+'，'+description('style'),
       '防冲突净化说明 · '+(result.removedConflicts.length?'已移除重复或冲突词，保留一致的主体与机位':'主体、动作与景别一致')
     ],
-    positive:result.tags.map(t=>t.en).join(', '),negative:buildAntiCollapseNegative(o,result.tags)};
+    positive:result.tags.map(t=>t.en).join(', '),negative:buildAntiCollapseNegative(resolvedOptions,result.tags)};
 }
 export function generateThreeCompositionPlans(o:SmartGachaOptions) {
   return [0,1,2].map(i=>makePlan({...defaults,...o},i));

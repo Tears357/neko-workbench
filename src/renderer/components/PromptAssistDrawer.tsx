@@ -15,7 +15,14 @@ import {
   Wand2,
   X
 } from 'lucide-react';
-import type { UserPromptEntry, UserPromptKind } from '../../shared/types';
+import type {
+  LibraryCategory,
+  LibraryItem,
+  LibraryQueryResult,
+  LibraryStatus,
+  UserPromptEntry,
+  UserPromptKind
+} from '../../shared/types';
 import {
   buildMossNaturalCaption,
   generateSmartNegative,
@@ -51,6 +58,8 @@ interface Props {
   } | null;
   onClearInitialDraft?: () => void;
   onToggleShowNsfw?: (next: boolean) => void;
+  libraryPath?: string;
+  onMountLibrary?: (path: string) => void;
   onNotify?: (msg: string) => void;
   onInsertTags?: (tagsText: string) => void;
   onReplacePositive: (nextPositive: string, notifyMessage?: string) => void;
@@ -77,6 +86,8 @@ export const PromptAssistDrawer: React.FC<Props> = ({
   initialDraft,
   onClearInitialDraft,
   onToggleShowNsfw,
+  libraryPath,
+  onMountLibrary,
   onNotify,
   onReplacePositive,
   onApplyNegative,
@@ -118,6 +129,16 @@ export const PromptAssistDrawer: React.FC<Props> = ({
   const [importIsNsfw, setImportIsNsfw] = useState(false);
   const [importing, setImporting] = useState(false);
 
+  // External mounted SQLite library pack state (shared with 工坊)
+  const [extStatus, setExtStatus] = useState<LibraryStatus | null>(null);
+  const [presetSource, setPresetSource] = useState<'local' | 'mounted'>('local');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [extCats, setExtCats] = useState<LibraryCategory[]>([]);
+  const [extCat, setExtCat] = useState('');
+  const [extPage, setExtPage] = useState(1);
+  const [extResult, setExtResult] = useState<LibraryQueryResult | null>(null);
+  const [extLoading, setExtLoading] = useState(false);
+
   const notify = (msg: string) => {
     if (onNotify) {
       onNotify(msg);
@@ -147,6 +168,72 @@ export const PromptAssistDrawer: React.FC<Props> = ({
       mounted = false;
     };
   }, [open, dataset]);
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void window.workbench
+      .getLibraryStatus()
+      .then((s) => {
+        if (live) setExtStatus(s);
+      })
+      .catch(() => {
+        if (live) setExtStatus(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [open, libraryPath]);
+
+  useEffect(() => {
+    if (query === debouncedQuery) return;
+    const t = setTimeout(() => {
+      setExtPage(1);
+      setDebouncedQuery(query);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [query, debouncedQuery]);
+
+  const extSceneCount = extStatus?.typeCounts?.prompt_scene ?? 0;
+  const hasMountedScenes = Boolean(extStatus?.mounted && extSceneCount > 0);
+  const isMountedMode = hasMountedScenes && presetSource === 'mounted';
+  const isExtViewTab =
+    tab === 'presets' ||
+    tab === 'templates' ||
+    (tab === 'nsfw' && showNsfw && nsfwSubTab !== 'tags');
+  const extAllowAdult = tab === 'nsfw' && showNsfw;
+
+  useEffect(() => {
+    if (!open || !isMountedMode || !isExtViewTab) return;
+    let live = true;
+    setExtLoading(true);
+    const params = {
+      libType: 'prompt_scene' as const,
+      query: debouncedQuery.trim(),
+      allowEcchi: extAllowAdult,
+      allowR18: extAllowAdult,
+      allowR18G: false
+    };
+    void Promise.all([
+      window.workbench.getLibraryCategories(params),
+      window.workbench.queryLibrary({ ...params, category: extCat, page: extPage, pageSize: 24 })
+    ])
+      .then(([cats, res]) => {
+        if (!live) return;
+        setExtCats(cats);
+        setExtResult(res);
+        setExtPage(res.page);
+      })
+      .catch((err) => {
+        if (live) notify(`外挂词库查询失败：${String(err)}`);
+      })
+      .finally(() => {
+        if (live) setExtLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [open, isMountedMode, isExtViewTab, extAllowAdult, debouncedQuery, extCat, extPage, extStatus]);
 
   useEffect(() => {
     if (!open || !initialDraft) return;
@@ -583,6 +670,218 @@ export const PromptAssistDrawer: React.FC<Props> = ({
     if (caption) onReplacePositive(caption, '已转换为自然语言草稿');
   };
 
+  const handleMountLibraryPack = async () => {
+    try {
+      const s = await window.workbench.importLibraryPack();
+      if (!s) return;
+      if (!s.mounted) {
+        notify(s.error || '资源包不可用');
+        return;
+      }
+      if (s.path) onMountLibrary?.(s.path);
+      setExtStatus(s);
+      setExtCat('');
+      setExtPage(1);
+      if ((s.typeCounts?.prompt_scene ?? 0) > 0) {
+        setPresetSource('mounted');
+      }
+      notify(`已挂载词库包 · 共 ${s.totalItems} 条素材`);
+    } catch (err) {
+      notify(String(err));
+    }
+  };
+
+  const renderMountedScenesPanel = () => {
+    const rows: LibraryItem[] = extResult?.items || [];
+    const total = extResult?.total || 0;
+    const totalPages = Math.max(1, Math.ceil(total / 24));
+    return (
+      <>
+        <div className="chip-scroll-row">
+          <button
+            type="button"
+            className={`chip-btn ${extCat === '' ? 'active' : ''}`}
+            onClick={() => {
+              setExtCat('');
+              setExtPage(1);
+            }}
+          >
+            全部分类
+          </button>
+          {extCats.slice(0, 40).map((c) => (
+            <button
+              key={c.name}
+              type="button"
+              className={`chip-btn ${extCat === c.name ? 'active' : ''}`}
+              onClick={() => {
+                setExtCat(c.name);
+                setExtPage(1);
+              }}
+            >
+              {c.name || '未分类'} ({c.count})
+            </button>
+          ))}
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            flexWrap: 'wrap',
+            marginBottom: 8,
+            fontSize: 11.5,
+            color: 'var(--text-secondary)'
+          }}
+        >
+          <strong>共 {total} 条</strong>
+          {extLoading && <span className="pill pill-cyan" style={{ fontSize: 10 }}>查询中...</span>}
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={extLoading || extPage <= 1}
+            onClick={() => setExtPage((p) => Math.max(1, p - 1))}
+          >
+            上一页
+          </button>
+          <form
+            key={extPage}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = Number(new FormData(e.currentTarget).get('page'));
+              if (Number.isFinite(val)) setExtPage(Math.max(1, Math.min(totalPages, val)));
+            }}
+          >
+            <input
+              name="page"
+              type="number"
+              min={1}
+              max={totalPages}
+              defaultValue={extPage}
+              className="input"
+              style={{ width: 52, height: 24, padding: '2px 6px', fontSize: 11 }}
+              aria-label="跳转页码"
+            />
+            <span>/ {totalPages}</span>
+            <button type="submit" className="btn btn-sm">跳转</button>
+          </form>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={extLoading || extPage >= totalPages}
+            onClick={() => setExtPage((p) => Math.min(totalPages, p + 1))}
+          >
+            下一页
+          </button>
+        </div>
+        {rows.length === 0 ? (
+          <div className="empty-state">
+            {extLoading ? '正在读取外挂词库包…' : '当前筛选下没有可展示的外挂预设'}
+          </div>
+        ) : (
+          <div className="assist-card-list">
+            {rows.map((item) => {
+              const applied = naturalMode
+                ? currentPositive.includes(formatTags(item.value))
+                : hasAllTokensInPrompt(currentPositive, item.value);
+              const mapped: PromptForgePreset = {
+                id: String(item.id),
+                name: item.name,
+                cat: item.category || '外挂词库',
+                tags: item.value,
+                desc: item.alias || undefined,
+                author: item.source || undefined,
+                isNsfw: item.rating === 'r18' || item.rating === 'ecchi'
+              };
+              return (
+                <div
+                  key={`${item.libType}-${item.id}`}
+                  className={`assist-card-item ${applied ? 'active' : ''}`}
+                >
+                  <div className="assist-card-title">
+                    <span style={{ flex: 1, minWidth: 0 }}>{item.name}</span>
+                    <div style={{ display: 'inline-flex', gap: 5, alignItems: 'center', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        title="复制完整提示词"
+                        onClick={() => {
+                          void navigator.clipboard
+                            .writeText(item.value)
+                            .then(() => notify('已复制'))
+                            .catch(() => notify('复制失败，请手动复制'));
+                        }}
+                      >
+                        复制
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        title="用此预设覆盖当前正向框"
+                        onClick={() => onReplacePositive(item.value, `已覆盖套用：${item.name}`)}
+                      >
+                        覆盖
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${applied ? 'btn-primary' : ''}`}
+                        onClick={() => handleApplyOrRemovePreset(mapped)}
+                        title={applied ? '再次点击可移除该预设' : '去重并套用到正向框'}
+                      >
+                        {applied ? '已套用' : '套用'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="assist-card-meta">
+                    <span className="pill pill-cyan" style={{ fontSize: 10 }}>
+                      {item.category || '外挂词库'}
+                    </span>
+                    {item.source && (
+                      <span className="pill pill-amber" style={{ fontSize: 10 }}>
+                        来源：{item.source}
+                      </span>
+                    )}
+                    <span className="pill pill-slate" style={{ fontSize: 10 }}>
+                      {item.rating}
+                    </span>
+                  </div>
+                  {item.alias && <div className="assist-card-sub">{item.alias}</div>}
+                  <div className="assist-card-tags">{item.value}</div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </>
+    );
+  };
+
+  const renderSourceSwitcher = () => {
+    if (!hasMountedScenes) return null;
+    return (
+      <div className="chip-scroll-row" style={{ marginBottom: 8 }}>
+        <button
+          type="button"
+          className={`chip-btn ${presetSource === 'local' ? 'active' : ''}`}
+          onClick={() => setPresetSource('local')}
+        >
+          内置 & 自定义
+        </button>
+        <button
+          type="button"
+          className={`chip-btn ${presetSource === 'mounted' ? 'active' : ''}`}
+          onClick={() => {
+            setExtCat('');
+            setExtPage(1);
+            setPresetSource('mounted');
+          }}
+        >
+          外挂词库包 ({extSceneCount})
+        </button>
+      </div>
+    );
+  };
+
   const renderActionBar = (extraRight?: React.ReactNode) => (
     <div className="assist-action-bar">
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -600,6 +899,19 @@ export const PromptAssistDrawer: React.FC<Props> = ({
         >
           <Upload size={12} /> 导入文件
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${isMountedMode ? 'btn-primary' : ''}`}
+          onClick={() => void handleMountLibraryPack()}
+          title="与「工坊」共享同一套 SQLite 词库挂载（支持海量预设包流畅分页浏览）"
+        >
+          <Upload size={12} /> 挂载词库包 (.db)
+        </button>
+        {extStatus?.mounted && !hasMountedScenes && (
+          <span className="pill pill-slate" style={{ fontSize: 10 }}>
+            已挂载词库 ({extStatus.totalItems} 条)
+          </span>
+        )}
         {userPrompts.length > 0 && (
           <button
             type="button"
@@ -1326,33 +1638,40 @@ export const PromptAssistDrawer: React.FC<Props> = ({
                 </div>
                 {renderActionBar()}
                 {renderInlineForms()}
-                <div className="chip-scroll-row">
-                  {['全部', ...sfwPresetCats].map((pc) => (
-                    <button
-                      key={pc}
-                      type="button"
-                      className={`chip-btn ${presetCat === pc ? 'active' : ''}`}
-                      onClick={() => setPresetCat(pc)}
-                    >
-                      {pc}
-                    </button>
-                  ))}
-                </div>
+                {renderSourceSwitcher()}
+                {isMountedMode ? (
+                  renderMountedScenesPanel()
+                ) : (
+                  <>
+                    <div className="chip-scroll-row">
+                      {['全部', ...sfwPresetCats].map((pc) => (
+                        <button
+                          key={pc}
+                          type="button"
+                          className={`chip-btn ${presetCat === pc ? 'active' : ''}`}
+                          onClick={() => setPresetCat(pc)}
+                        >
+                          {pc}
+                        </button>
+                      ))}
+                    </div>
 
-                {selectedPresetKeys.length > 0 && (
-                  <div className="assist-stack-bar">
-                    <span>已叠加 {selectedPresetKeys.length} 套预设</span>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => handleApplyStackedPresets(sfwPresets)}
-                    >
-                      <Sparkles size={11} /> 一键叠加套用
-                    </button>
-                  </div>
+                    {selectedPresetKeys.length > 0 && (
+                      <div className="assist-stack-bar">
+                        <span>已叠加 {selectedPresetKeys.length} 套预设</span>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleApplyStackedPresets(sfwPresets)}
+                        >
+                          <Sparkles size={11} /> 一键叠加套用
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="assist-card-list">{sfwPresetMatches.map(renderPresetCard)}</div>
+                  </>
                 )}
-
-                <div className="assist-card-list">{sfwPresetMatches.map(renderPresetCard)}</div>
               </>
             )}
 
@@ -1360,22 +1679,29 @@ export const PromptAssistDrawer: React.FC<Props> = ({
               <>
                 {renderActionBar()}
                 {renderInlineForms()}
-                <div className="chip-scroll-row">
-                  {['全部', ...sfwTemplateCats].map((tc) => (
-                    <button
-                      key={tc}
-                      type="button"
-                      className={`chip-btn ${templateCat === tc ? 'active' : ''}`}
-                      onClick={() => setTemplateCat(tc)}
-                    >
-                      {tc}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>
-                  结构化母题模板默认一键覆盖套用（含群友署名与配套负向自动填入），也可点「追加」
-                </div>
-                <div className="assist-card-list">{sfwTemplateMatches.map(renderTemplateCard)}</div>
+                {renderSourceSwitcher()}
+                {isMountedMode ? (
+                  renderMountedScenesPanel()
+                ) : (
+                  <>
+                    <div className="chip-scroll-row">
+                      {['全部', ...sfwTemplateCats].map((tc) => (
+                        <button
+                          key={tc}
+                          type="button"
+                          className={`chip-btn ${templateCat === tc ? 'active' : ''}`}
+                          onClick={() => setTemplateCat(tc)}
+                        >
+                          {tc}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 6 }}>
+                      结构化母题模板默认一键覆盖套用（含群友署名与配套负向自动填入），也可点「追加」
+                    </div>
+                    <div className="assist-card-list">{sfwTemplateMatches.map(renderTemplateCard)}</div>
+                  </>
+                )}
               </>
             )}
 
@@ -1439,10 +1765,13 @@ export const PromptAssistDrawer: React.FC<Props> = ({
                       <>
                         {renderActionBar()}
                         {renderInlineForms()}
+                        {renderSourceSwitcher()}
                       </>
                     )}
 
-                    {nsfwSubTab === 'templates' && (
+                    {nsfwSubTab !== 'tags' && isMountedMode ? (
+                      renderMountedScenesPanel()
+                    ) : nsfwSubTab === 'templates' && (
                       <>
                         <div className="chip-scroll-row">
                           {['全部', ...nsfwTemplateCats].map((tc) => (
@@ -1462,7 +1791,7 @@ export const PromptAssistDrawer: React.FC<Props> = ({
                       </>
                     )}
 
-                    {nsfwSubTab === 'presets' && (
+                    {!(nsfwSubTab !== 'tags' && isMountedMode) && nsfwSubTab === 'presets' && (
                       <>
                         {nsfwPresetCats.length > 0 && (
                           <div className="chip-scroll-row">

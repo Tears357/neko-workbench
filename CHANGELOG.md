@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.5.2
+- **脑洞抽卡角色抽取与主体自动多样化修复 (`smartGachaEngine.ts`, `CreativeHubView.tsx`)**:
+  - 修复 `ecchi` / `r18` / `1boy` / `couple` 档位下跳过真实角色抽取仅填充 `adult woman` 的问题，内置角色库同步带入外观特征词。
+  - 成年锚点词独立归入 `subject_anchor` 槽位，不挤占「角色 / 身份」槽位；`subjectLock: 'auto'` 动态抽取 `1girl` / `2girls` / `couple` / `1boy` 并保持与实际抽取角色性别一致。
+  - `resolveTagConflicts` 保护角色主身份词不被景别/姿态规则误删；`⚡ 快速再摇一次`（`quick`）同步回填未锁定槽位；热缓存升级至 `neko_hub_cache_v2` 自动清理旧版残留锁定；`permitted()` 补充 `alias` / `series` 安全校验。
+- **NSFW 下拉框置顶与外挂资料库直通 (`CreativeHubView.tsx`)**:
+  - `SlotCombobox` 展示上限扩充至 `320` 并为 `r18` 词条增加 `[NSFW]` 标识；`nsfw` / `mixed` / `ecchi` 档位下优先置顶对应评级词条（全部 117 条 `NSFW·姿势动作` 与 116 条 `NSFW·服装` 即开即见）。
+  - 细化 `Lookup` 锁定搜索框文案；资料库「工作台预设/模板」在已挂载含 `prompt_scene` 的外部库时自动直连 SQLite 只读分页查询。
+- **「词库·预设」同款 `.db` 词库包挂载与 JSON 导入增强 (`PromptAssistDrawer.tsx`, `StudioView.tsx`, `App.tsx`, `userPromptStore.ts`)**:
+  - 在「预设 / 模板 / NSFW 预设 / NSFW 模板」操作栏新增 **`挂载词库包 (.db)`** 按钮，与「工坊」共享同一套 SQLite 只读挂载，支持 `内置 & 自定义` / `外挂词库包 (N)` 切换、分类筛选、防抖搜索、页码跳转与一键套用 / 覆盖 / 复制。
+  - JSON 预设导入新增兼容 `value` 字段、`rating` 自动推断 `isNsfw` 与 `{ items }` / `{ data }` 容器，并增设单文件 `2,000` 条防卡顿上限提示。
+- **标准词库资源包规范与零依赖构建脚手架 (`docs/resource-pack-spec/`)**:
+  - 新增完整 SQLite `.db` 与 JSON 预设包制作规范、全年龄示例 JSON 与零依赖 Python `build_sample_db.py` 构建脚本（公开仓库保持零 `.db`）。
+
 ## v1.5.1
 - **统一「工坊」全页板块与热缓存常驻 (`CreativeHubView.tsx`, `App.tsx`, `StudioView.tsx`, `MangaStudioView.tsx`)**:
   - 将原分散的「资料库 / 抽卡 / 构图工坊 / 漫画工作台」整合为左侧单一清爽入口 **「工坊」**，内含 4 个顶部子分页：**`资料库`** / **`脑洞抽卡 & 构图`** / **`封面分镜`** / **`漫画工作台`**。

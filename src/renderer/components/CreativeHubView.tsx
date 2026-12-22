@@ -52,7 +52,7 @@ function SlotCombobox({label,value,options,change}:{label:string;value:string;op
   const [open,setOpen]=useState(false);
   const [filter,setFilter]=useState('');
   const [index,highlight]=useState(-1);
-  const list=open ? options.filter(x=>!filter || matches(x,filter)).slice(0,80) : [];
+  const list=open ? options.filter(x=>!filter || matches(x,filter)).slice(0,320) : [];
   function toggle() { setFilter('');highlight(-1);setOpen(!open); }
   function choose(x:LibraryItem) { change(x.value,x);setOpen(false); }
   useEffect(()=>{
@@ -82,7 +82,8 @@ function SlotCombobox({label,value,options,change}:{label:string;value:string;op
     <button className="hub-combo-toggle" aria-label={label+'选项'} aria-expanded={open} aria-controls={id} onClick={toggle}>▾</button>
     {open && <div className="hub-combo-menu" id={id} role="listbox" key={filter}>
       {list.map((x,i)=><button key={x.libType+x.id} id={id+i} tabIndex={-1} role="option" aria-selected={i===index}
-        onMouseDown={e=>e.preventDefault()} onClick={()=>choose(x)}><span>{x.name}</span><small>{x.value}</small></button>)}
+        title={`${x.category} · ${x.value}`}
+        onMouseDown={e=>e.preventDefault()} onClick={()=>choose(x)}><span>{x.rating==='r18'?'[NSFW] ':''}{x.name}</span><small>{x.value}</small></button>)}
       {!list.length && <small>无匹配项，可保留自定义输入</small>}
     </div>}
   </div>;
@@ -114,7 +115,7 @@ function Library({o,status,items,copy,apply,panel,lock,notify}:Shared) {
   const [selected,select] = useState<LibraryItem>();
   const [remote,setRemote] = useState<{categories:LibraryCategory[];items:LibraryItem[];total:number;page:number}>();
   const [busy,wait] = useState(false);
-  const external = !!status?.mounted && type!=='prompt_scene';
+  const external = !!status?.mounted && (type !== 'prompt_scene' || (status.typeCounts?.prompt_scene ?? 0) > 0);
   const pageSize = 24;
   const local = useMemo(()=>items.filter(x=>(type==='all'||x.libType===type||(type==='lighting' && x.libType==='stage')) && matches(x,query)),[items,type,query]);
   const counts = new Map<string,number>();
@@ -192,7 +193,7 @@ function Lookup({items,status,o,lock,notify}:Shared) {
   },[type,q,status,o.r18Enabled,o.r18gEnabled,o.ratingMode]);
   return <>
     {pills({character:'锁定角色',artist:'锁定画师'},type,setType)}
-    <input placeholder="搜索并锁定…" value={q} onChange={e=>setQ(e.target.value)}/>
+    <input placeholder={type === 'character' ? '搜索指定角色并锁定到槽位…' : '搜索指定画师并锁定…'} value={q} onChange={e=>setQ(e.target.value)}/>
     {q.trim() && [...rows,...items.filter(x=>x.libType===type && matches(x,q)).slice(0,6)].map((x,i)=>
       <button className="btn" key={i} onClick={()=>{lock(x);setQ('');}}>{x.name}</button>)}
   </>;
@@ -236,7 +237,7 @@ function Cover({character,o,copy,apply,layout}:{character?:string;o:SmartGachaOp
 }
 
 type Draft = Partial<Record<Slot,string>>;
-const cacheKey='neko_hub_cache_v1';
+const cacheKey='neko_hub_cache_v2';
 interface HubCache {
   values:Draft; locks:Partial<Record<Slot,boolean>>; lockedItems:Partial<Record<Slot,LibraryItem>>;
   ratingPreset:Preset; shotType:SmartGachaOptions['shotType']; subjectLock:SmartGachaOptions['subjectLock'];
@@ -358,7 +359,7 @@ export function CreativeHubView(props:Props) {
     const pools:NonNullable<SmartGachaOptions['externalPools']> = {};
     if (status?.mounted && (people||assets)) {
       try {
-        const rows = await window.workbench.randomLibrary({...ratingParams(o),pageSize:48});
+        const rows = await window.workbench.randomLibrary({...ratingParams(o),pageSize:80});
         for (const x of rows) {
           const key=poolNames[x.libType];
           if (!Object.hasOwn(poolNames,x.libType) || (['characters','artists'].includes(key)?!people:!assets)) continue;
@@ -376,7 +377,7 @@ export function CreativeHubView(props:Props) {
     const next=quick?[generateQuickDicePrompt(opts)]:generateThreeCompositionPlans(opts);
     switchMode(quick?'quick':'three');
     show(next);edit(next[0]);
-    if (action==='random') {
+    if (action==='random' || action==='quick') {
       const filled:Draft={...lockedSlots};
       for (const k of Object.keys(slots) as (keyof typeof slots)[])
         filled[k] ||= next[0].tags.filter(t=>t.slot===k).map(t=>t.en).join(', ');
@@ -384,7 +385,14 @@ export function CreativeHubView(props:Props) {
     }
   }
   function slotInput(k:Slot) {
-    const list=k==='text'?[]:items.filter(x=>x.libType===k || (k==='style' && ['outfit','artist'].includes(x.libType)));
+    const rank=(x:LibraryItem)=>{
+      if (ratingPreset==='nsfw') return x.rating==='r18'?0:x.rating==='ecchi'?1:2;
+      if (ratingPreset==='mixed' || ratingPreset==='ecchi') return x.rating==='r18' || x.rating==='ecchi'?0:1;
+      return 0;
+    };
+    const list=k==='text'?[]:items
+      .filter(x=>x.libType===k || (k==='style' && ['outfit','artist'].includes(x.libType)))
+      .sort((a,b)=>rank(a)-rank(b));
     return <div className="hub-row" key={k}>
       {k==='text' ? <input className="hub-grow" aria-label="画面轻文字" placeholder="可选文字 / 补充提示词"
         value={values[k]||''} onChange={e=>write({...values,[k]:e.target.value})}/> :

@@ -175,7 +175,7 @@ function normalizeJsonCandidate(
   defaults: ImportUserPromptDefaults,
   forcedKind?: UserPromptKind
 ): SaveUserPromptInput | null {
-  const tags = cleanText(obj.tags ?? obj.prompt ?? obj.positive ?? obj.text);
+  const tags = cleanText(obj.tags ?? obj.prompt ?? obj.positive ?? obj.text ?? obj.value);
   if (!tags) return null;
   const kind: UserPromptKind =
     forcedKind || (obj.kind === 'preset' || obj.kind === 'template' ? obj.kind : defaults.kind);
@@ -185,7 +185,13 @@ function normalizeJsonCandidate(
   const desc = cleanText(obj.desc ?? obj.description);
   const ratio = cleanText(obj.ratio) || (kind === 'template' ? detectAspectRatio(tags) : '');
   const author = cleanText(obj.author) || cleanText(defaults.author);
-  const isNsfw = typeof obj.isNsfw === 'boolean' ? obj.isNsfw : Boolean(defaults.isNsfw);
+  const ratingLower = typeof obj.rating === 'string' ? obj.rating.trim().toLowerCase() : '';
+  const isNsfw =
+    typeof obj.isNsfw === 'boolean'
+      ? obj.isNsfw
+      : ratingLower === 'r18' || ratingLower === 'nsfw'
+        ? true
+        : Boolean(defaults.isNsfw);
   const format = detectFormat(
     tags,
     obj.format === 'tags' || obj.format === 'structured' ? obj.format : undefined
@@ -204,6 +210,8 @@ function normalizeJsonCandidate(
     format
   };
 }
+
+const MAX_JSON_IMPORT_ITEMS = 2000;
 
 export function importUserPromptsFromFiles(
   filePaths: string[],
@@ -232,42 +240,54 @@ export function importUserPromptsFromFiles(
       if (ext === '.json') {
         const rawJson = cleanText(fs.readFileSync(fp, 'utf8'));
         const parsed = JSON.parse(rawJson) as unknown;
-        if (Array.isArray(parsed)) {
-          for (const item of parsed) {
+        const batch: SaveUserPromptInput[] = [];
+        const collect = (
+          list: unknown[],
+          forcedKind?: UserPromptKind
+        ) => {
+          for (const item of list) {
             if (item && typeof item === 'object') {
-              pushCandidate(normalizeJsonCandidate(item as Record<string, unknown>, defaults));
+              const cand = normalizeJsonCandidate(item as Record<string, unknown>, defaults, forcedKind);
+              if (cand) batch.push(cand);
             }
           }
+        };
+        if (Array.isArray(parsed)) {
+          collect(parsed);
         } else if (parsed && typeof parsed === 'object') {
           const rec = parsed as Record<string, unknown>;
           let handledContainer = false;
           if (Array.isArray(rec.entries)) {
             handledContainer = true;
-            for (const item of rec.entries) {
-              if (item && typeof item === 'object') {
-                pushCandidate(normalizeJsonCandidate(item as Record<string, unknown>, defaults));
-              }
-            }
+            collect(rec.entries);
           }
           if (Array.isArray(rec.presets)) {
             handledContainer = true;
-            for (const item of rec.presets) {
-              if (item && typeof item === 'object') {
-                pushCandidate(normalizeJsonCandidate(item as Record<string, unknown>, defaults, 'preset'));
-              }
-            }
+            collect(rec.presets, 'preset');
           }
           if (Array.isArray(rec.templates)) {
             handledContainer = true;
-            for (const item of rec.templates) {
-              if (item && typeof item === 'object') {
-                pushCandidate(normalizeJsonCandidate(item as Record<string, unknown>, defaults, 'template'));
-              }
-            }
+            collect(rec.templates, 'template');
+          }
+          if (Array.isArray(rec.items)) {
+            handledContainer = true;
+            collect(rec.items);
+          }
+          if (Array.isArray(rec.data)) {
+            handledContainer = true;
+            collect(rec.data);
           }
           if (!handledContainer) {
-            pushCandidate(normalizeJsonCandidate(rec, defaults));
+            const single = normalizeJsonCandidate(rec, defaults);
+            if (single) batch.push(single);
           }
+        }
+        if (batch.length > MAX_JSON_IMPORT_ITEMS) {
+          errors.push(
+            `${path.basename(fp)}: 包含 ${batch.length} 条（超过单次 JSON 导入上限 ${MAX_JSON_IMPORT_ITEMS} 条），为防止界面卡顿，请打包为 SQLite .db 后使用「挂载词库包 (.db)」`
+          );
+        } else {
+          for (const cand of batch) pushCandidate(cand);
         }
       } else {
         const cand = parsePromptTextFile(fp, defaults);

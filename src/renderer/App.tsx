@@ -1175,6 +1175,8 @@ export default function App() {
               <StudioView
                 onOpenDanbooru={nodeId => openHub('gacha', nodeId)}
                 onOpenCraft={nodeId => openHub('cover', nodeId)}
+                libraryPath={config?.danbooruDbPath}
+                onMountLibrary={mountDb}
                 active={isStudioTab}
                 workspaceMode={tab === 'video' ? 'video' : 'create'}
                 addon={addon}

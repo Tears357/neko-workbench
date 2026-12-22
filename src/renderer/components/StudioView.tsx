@@ -226,6 +226,8 @@ interface Props {
   onClearPendingPromptPatch: () => void;
   onOpenCraft: (nodeId: string) => void;
   onOpenDanbooru?: (nodeId: string) => void;
+  libraryPath?: string;
+  onMountLibrary?: (path: string) => void;
   onOpenInterrogate: () => void;
   onWorkflowSnapshotChange: (snapshot: {
     preset: WorkflowPreset | null;
@@ -370,6 +372,8 @@ export const StudioView: React.FC<Props> = ({
   customExportDir = '', customExportMode = 'off', onExportChange,
   showNsfwPromptTags,
   onToggleShowNsfw,
+  libraryPath,
+  onMountLibrary,
   upscaleConfig,
   modelScan,
   baseModelRules = [],
@@ -6467,6 +6471,8 @@ export const StudioView: React.FC<Props> = ({
         initialDraft={promptAssistInitialDraft}
         onClearInitialDraft={() => setPromptAssistInitialDraft(null)}
         onToggleShowNsfw={onToggleShowNsfw}
+        libraryPath={libraryPath}
+        onMountLibrary={onMountLibrary}
         onNotify={onNotify}
         onInsertTags={(tagsText) => {
           const target =

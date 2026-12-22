@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "packName": "猫猫工作台样例预设包",
+  "entries": [
+    {
+      "kind": "preset",
+      "name": "琥珀金逆光人像",
+      "cat": "光影氛围",
+      "tags": "warm amber rim light, golden hour, backlit hair, soft volumetric rays, gentle lens flare, shallow depth of field",
+      "desc": "适合黄昏外景或室内窗边逆光人像，快速拉高层次感",
+      "author": "官方样例",
+      "isNsfw": false,
+      "format": "tags"
+    },
+    {
+      "kind": "preset",
+      "name": "雨夜霓虹反射",
+      "cat": "光影氛围",
+      "tags": "rainy night, wet asphalt reflections, cyan and magenta city lights, cinematic atmosphere, falling rain streaks, moody contrast",
+      "desc": "适合赛博都市或夜景街拍，增强地面反光与冷暖对撞",
+      "author": "官方样例",
+      "isNsfw": false,
+      "format": "tags"
+    },
+    {
+      "kind": "preset",
+      "name": "清透水彩插画风",
+      "cat": "画风预设",
+      "tags": "watercolor medium, soft pastel palette, delicate ink lineart, textured cold-press paper, translucent washes, airy composition",
+      "negative": "3d render, photorealistic, harsh black shadows, oversaturated, plastic skin",
+      "desc": "清新日系手绘水彩质感，自带配套负向词",
+      "author": "官方样例",
+      "isNsfw": false,
+      "format": "tags"
+    },
+    {
+      "kind": "template",
+      "name": "云端天文台远景",
+      "cat": "场景模板",
+      "tags": "masterpiece, best quality, wide shot, rule of thirds, floating brass observatory above a sea of glowing twilight clouds, glass dome reflecting distant constellations, lone adult traveler holding a star chart, layered depth, warm lantern accents against deep indigo sky",
+      "negative": "worst quality, low quality, blurry, bad anatomy, extra limbs, distorted face, jpeg artifacts",
+      "desc": "横幅奇幻风景插画模板，适合 16:9 或 3:2 构图",
+      "ratio": "16:9",
+      "author": "官方样例",
+      "isNsfw": false,
+      "format": "tags"
+    },
+    {
+      "kind": "template",
+      "name": "玻璃花房午后茶歇",
+      "cat": "场景模板",
+      "tags": "masterpiece, best quality, upper body, 1girl, solo, adult woman, calm gentle smile, linen sundress, sitting at a wrought-iron tea table inside a sunlit Victorian glass conservatory, porcelain teacup, blooming hydrangeas, dappled leaf shadows, diffused daylight, soft bokeh",
+      "negative": "worst quality, low quality, bad hands, extra fingers, blurry, oversaturated, watermark",
+      "desc": "柔和日光半身人像模板，画面通透耐看",
+      "ratio": "3:4",
+      "author": "官方样例",
+      "isNsfw": false,
+      "format": "tags"
+    },
+    {
+      "kind": "template",
+      "name": "【结构化】杂志风海报构图",
+      "cat": "结构化模板",
+      "tags": "【画幅与构图】\n3:4 竖幅杂志封面构图，留白位于顶部中央，主体偏右下三分线站立。\n【主体与穿搭】\n成年女旅行家，深蓝短风衣内搭白色高领毛衣，微侧身回眸微笑。\n【光影与质感】\n清晨斜射冷白日光，发丝边缘带柔和琥珀轮廓光，细腻胶片颗粒质感。",
+      "negative": "lowres, blurry, deformed hands, extra digits, cluttered background, harsh artifacts",
+      "desc": "适合自然语言 / MOSS 类模型的分段结构化模板示例",
+      "ratio": "3:4",
+      "author": "官方样例",
+      "isNsfw": false,
+      "format": "structured"
+    }
+  ]
+}
