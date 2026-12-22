@@ -1,7 +1,52 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-13",
+  "updatedAt": "2026-12-18",
   "entries": [
+    {
+      "id": "community-mxsusljj",
+      "name": "Muse Krea2 加速版 + SeedVR2 4K（8槽）",
+      "targetFamily": "krea2",
+      "group": "加速版",
+      "author": "✨ζ何渡夕阳ོ往昔璀璨ꦿ",
+      "baseModel": "Muse by Stable Yogi Krea2 V2.5 R Civ Q4_0 C76.gguf",
+      "description": "心月狐（Hsin）参考配方：首段 Muse Krea2 V2.5 加速（10 步 cfg1 euler/simple，seed 840303，1664×960），后接原生 SeedVR2 7B INT8 一步超分 ×2.5 → 4160×2400。6 支 LoRA：心月狐 0.8 / Rella 0.45 / LightShadowArt 0.45 / 极光旧梦 1.2 0.8 / Detailer 0.3 / Light003new 0.5；第 7-8 槽空。",
+      "items": [
+        {
+          "index": 1,
+          "lora": "Krea2/角色lora/鸣潮/_其他版本/心月狐_非cos合集.safetensors",
+          "strength": 0.8
+        },
+        {
+          "index": 2,
+          "lora": "Krea2Rella_c1-st8000.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 3,
+          "lora": "Krea2/lightshadowart_krea2.safetensors",
+          "strength": 0.45
+        },
+        {
+          "index": 4,
+          "lora": "krea2-aurora-nostalgia-128.safetensors",
+          "strength": 0.8
+        },
+        {
+          "index": 5,
+          "lora": "Krea2/Detailer-KREA2.safetensors",
+          "strength": 0.3
+        },
+        {
+          "index": 6,
+          "lora": "Light003new_c1-st7000.safetensors",
+          "strength": 0.5
+        }
+      ],
+      "samplePrompt": "Hsin, white hair, fox ears, red eyes, red and black outfit with gold ornaments, barefoot with foot ornaments, reclining on a low wooden daybed in a classical Chinese pavilion at night, leaning on one elbow, relaxed sitting and lying pose, legs slightly apart and bent, both feet clearly visible and separated, looking at viewer, classical Chinese pavilion by a lotus pond at night, glowing paper lanterns, full moon in the sky, starry sky, reflections on the water, cool blue moonlight, soft lantern glow, willow branches, detailed background, deep focus, everything in focus, sharp background, crisp clean lines, clean smooth skin, every detail of the scene clearly visible, vivid colors, masterpiece, best quality, ultra detailed anime illustration, delicate painterly rendering",
+      "sourceUrl": "https://github.com/Tears357/neko-workbench/issues/21",
+      "publishedAt": "2026-12-18",
+      "previewUrl": "recipes/previews/community-mxsusljj-v5hky.jpg"
+    },
     {
       "id": "community-mxm0yfgc",
       "name": "MOSS日系CG·jpflim三槽（3D日系CG线）",
