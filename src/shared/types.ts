@@ -14,6 +14,9 @@ export type ThemeTone = 'light' | 'dark';
 export type WorkflowCategory = 'txt2img' | 'img2img' | 'edit' | 'replace' | 'video' | 'moss';
 
 export interface AppearanceConfig {
+  fontPreset?: 'system' | 'yahei' | 'source-han' | 'harmony' | 'rounded' | 'kaiti' | 'mono' | 'custom';
+  customFontFamily?: string;
+  fontSize?: 12 | 13 | 14 | 15;
   mode: 'preset' | 'image';
   preset: BuiltinThemeBg;
   themeTone: ThemeTone;
@@ -106,7 +109,36 @@ export interface PrivacyConfig {
   nsfwGalleryPaths: string[];
 }
 
+export type CompletionSoundTone = 'chime' | 'bell' | 'soft';
+
+export interface CompletionSoundConfig {
+  enabled: boolean;
+  volume: number;
+  tone: CompletionSoundTone;
+}
+
+export interface DanbooruStatus {
+  path: string;
+  characters: number;
+  artists: number;
+  tags: number;
+}
+export interface DanbooruQuery {
+  kind: 'character' | 'artist' | 'tag' | 'combo';
+  query?: string;
+}
+export interface DanbooruEntry {
+  kind: 'character' | 'artist' | 'tag';
+  name: string;
+  tag: string;
+  series?: string;
+  core?: string;
+  count: number;
+}
+
 export interface ComfyConfig {
+  danbooruDbPath?: string;
+  completionSound?: CompletionSoundConfig;
   installDir: string;
   comfyUiDir: string;
   pythonPath: string;
@@ -114,6 +146,8 @@ export interface ComfyConfig {
   extraModelDirs?: string[];
   inputDir: string;
   outputDir: string;
+  customExportDir?: string;
+  customExportMode?: 'off' | 'move' | 'copy';
   launchProfile: LaunchProfile;
   preferredPort: number;
   loraFamilyOverrides?: Record<string, string>;
@@ -177,6 +211,7 @@ export interface McpK2EditorialInput {
 }
 
 export interface McpUiCommand {
+  layoutSize?: [number, number];
   tab?: 'create' | 'video' | 'interrogate' | 'vault' | 'community' | 'recipes' | 'gallery' | 'models';
   presetId?: string;
   workflowPath?: string;
@@ -279,6 +314,7 @@ export interface LoraRecipe {
   group?: string;
   pinned?: boolean;
   previewImage?: string;
+  previewImages?: string[];
   author?: string;
   tags?: string[];
 }
@@ -405,6 +441,9 @@ export interface WorkflowPreset {
   source: 'core' | 'builtin' | 'private' | 'imported';
   notes?: string[];
   loraCatalogId?: string;
+  readonly licenseTag?: string;
+  readonly licenseNotice?: string;
+  readonly hardwareAlert?: string;
 }
 
 export interface PowerLoraSlot {
@@ -434,7 +473,7 @@ export type EditableControl =
       isNegative: boolean;
       text: string;
       isTemplate?: boolean;
-      field?: 'text' | 'value';
+      field?: 'text' | 'value' | 'prompt' | 'negative_prompt';
     }
   | {
       kind: 'seed';
@@ -517,6 +556,9 @@ export type EditableControl =
       nodeId: string;
       title: string;
       filename: string;
+      optional?: boolean;
+      defaultDisabled?: boolean;
+      refSlotIndex?: number;
     }
   | {
       kind: 'save_prefix';
@@ -791,6 +833,10 @@ export interface SanitizeReport {
 }
 
 export interface GalleryMetadata {
+  sourceEngine?: string;
+  rawParameters?: string;
+  modelHash?: string;
+  extraBaseModels?: string[];
   filename: string;
   promptJson: Record<string, unknown> | null;
   workflowJson: Record<string, unknown> | null;
@@ -811,7 +857,47 @@ export interface GalleryMetadata {
   k2Motif?: string;
 }
 
+export type LibraryItemType = 'all' | 'character' | 'artist' | 'tag' | 'outfit' | 'pose' | 'lighting' | 'stage' | 'style' | 'prompt_scene';
+export interface LibraryStatus {
+  mounted: boolean;
+  mode: 'unified_db' | 'danbooru_db' | 'builtin_only';
+  path?: string;
+  mediaDir?: string;
+  totalItems: number;
+  typeCounts: Record<string, number>;
+  ratingCounts: Record<string, number>;
+  error?: string;
+}
+export interface LibraryCategory { name: string; count: number; libType?: string }
+export interface LibraryItem {
+  id: number | string;
+  libType: string;
+  category: string;
+  name: string;
+  value: string;
+  alias?: string;
+  series?: string;
+  rating: 'sfw' | 'ecchi' | 'r18' | 'r18g';
+  thumbUrl?: string;
+  popularity?: number;
+  source: string;
+}
+export interface LibraryQueryParams {
+  includeStage?: boolean;
+  libType?: LibraryItemType;
+  category?: string;
+  query?: string;
+  allowEcchi?: boolean;
+  allowR18?: boolean;
+  allowR18G?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+export interface LibraryQueryResult { items: LibraryItem[]; total: number; page: number; pageSize: number }
+
 export interface PrivateAddonState {
+  privateLibraryDbPath?: string;
+  privateLibraryMediaDir?: string;
   loaded: boolean;
   dir: string;
   name: string;
@@ -819,6 +905,7 @@ export interface PrivateAddonState {
   presets: WorkflowPreset[];
   loraCatalogs: Record<string, LoraCatalogEntry[]>;
   recipes: LoraRecipe[];
+  danbooruDbPath?: string;
   error?: string;
 }
 

@@ -76,6 +76,7 @@ import {
   type MossLayoutBox
 } from '../../core/mossLayout';
 import { generateSmartNegative } from '../../core/promptForgeEngine';
+import { evaluateQwen21Guardrails, prependQwen21TriggerPrefix } from '../../core/qwen21Guardrails';
 import {
   detectWorkflowBaseModel,
   extractEditableControls,
@@ -131,6 +132,48 @@ import { PrecisionSlider, SectionLabel, ToggleSwitch, toMediaUrl } from './ui';
 
 export type StudioWorkspaceMode = 'create' | 'video';
 
+const globalStyleKey = 'neko_studio_global_style_v1';
+type StylePosition = 'prefix' | 'suffix';
+
+function readGlobalStyle() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(globalStyleKey) || '{}');
+    return {
+      globalStylePrompt: typeof saved.globalStylePrompt === 'string' ? saved.globalStylePrompt : '',
+      globalStyleEnabled: saved.globalStyleEnabled !== false,
+      globalStylePosition: saved.globalStylePosition === 'suffix' ? 'suffix' as const : 'prefix' as const
+    };
+  } catch {
+    return { globalStylePrompt: '', globalStyleEnabled: true, globalStylePosition: 'prefix' as const };
+  }
+}
+
+export function mergeGlobalStyleTrigger(basePrompt: string, trigger: string, position: StylePosition): string {
+  if (!trigger.trim()) return basePrompt;
+  function merge(text: string) {
+    const seen = new Set(text.split(',').map(word => word.trim().toLowerCase()));
+    const extra = trigger.split(',').map(word => word.trim()).filter(word => {
+      const key = word.toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).join(', ');
+    if (!extra) return text;
+    const parts = position === 'prefix' ? [extra, text.trim()] : [text.trim(), extra];
+    return parts.filter(Boolean).join(', ');
+  }
+  if (basePrompt.trim().startsWith('{')) {
+    try {
+      const doc = JSON.parse(basePrompt);
+      if (typeof doc.summary?.caption === 'string') {
+        doc.summary.caption = merge(doc.summary.caption);
+        return JSON.stringify(doc);
+      }
+    } catch { /* Free-form prompts can also start with a brace. */ }
+  }
+  return merge(basePrompt);
+}
+
 interface Props {
   active: boolean;
   workspaceMode: StudioWorkspaceMode;
@@ -140,6 +183,9 @@ interface Props {
   comfyStatus: ComfyStatus;
   genEvent: GenerationEvent | null;
   inputDir: string;
+  customExportDir?: string;
+  customExportMode?: 'off' | 'move' | 'copy';
+  onExportChange: (dir: string, mode: 'off' | 'move' | 'copy') => Promise<void>;
   showNsfwPromptTags: boolean;
   onToggleShowNsfw?: (next: boolean) => void;
   upscaleConfig?: UpscaleConfig;
@@ -161,6 +207,9 @@ interface Props {
   pendingK2Patch?: McpK2EditorialInput | null;
   pendingRecreatePatch?: FullRecreatePatch | null;
   pendingPromptPatch: {
+    promptSize?: [number, number];
+    layoutSize?: [number, number];
+    nodeId?: string;
     mode: 'replace' | 'append' | 'style';
     positive: string;
     negative?: string;
@@ -175,6 +224,8 @@ interface Props {
   onClearPendingK2Patch?: () => void;
   onClearPendingRecreatePatch?: () => void;
   onClearPendingPromptPatch: () => void;
+  onOpenCraft: (nodeId: string) => void;
+  onOpenDanbooru?: (nodeId: string) => void;
   onOpenInterrogate: () => void;
   onWorkflowSnapshotChange: (snapshot: {
     preset: WorkflowPreset | null;
@@ -285,6 +336,28 @@ function normalizeLoraFavKey(raw: string): string {
     .toLowerCase();
 }
 
+function PresetNotices({ preset }: { preset: WorkflowPreset | null }) {
+  const license = preset?.licenseNotice?.trim();
+  const hardware = preset?.hardwareAlert?.trim();
+  if (!license && !hardware) return null;
+  return (
+    <div className="studio-preset-notices" role="note" aria-label="当前预设提示">
+      {license && (
+        <div>
+          <span className="pill pill-violet">{preset?.licenseTag?.trim() || '授权说明'}</span>
+          <span>{license}</span>
+        </div>
+      )}
+      {hardware && (
+        <div>
+          <span className="pill pill-amber"><AlertTriangle size={12} /> 内存提醒</span>
+          <span>{hardware}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const StudioView: React.FC<Props> = ({
   active,
   workspaceMode,
@@ -294,6 +367,7 @@ export const StudioView: React.FC<Props> = ({
   comfyStatus,
   genEvent: _genEvent,
   inputDir,
+  customExportDir = '', customExportMode = 'off', onExportChange,
   showNsfwPromptTags,
   onToggleShowNsfw,
   upscaleConfig,
@@ -325,6 +399,8 @@ export const StudioView: React.FC<Props> = ({
   onClearPendingK2Patch,
   onClearPendingRecreatePatch,
   onClearPendingPromptPatch,
+  onOpenCraft,
+  onOpenDanbooru,
   onOpenInterrogate,
   onWorkflowSnapshotChange,
   onSaveUserPreset,
@@ -339,6 +415,12 @@ export const StudioView: React.FC<Props> = ({
   onOpenSettings,
   onNotify
 }) => {
+  const [globalStyle, setGlobalStyle] = useState(readGlobalStyle);
+  const { globalStylePrompt, globalStyleEnabled, globalStylePosition } = globalStyle;
+  useEffect(() => {
+    try { localStorage.setItem(globalStyleKey, JSON.stringify(globalStyle)); }
+    catch { /* Keep the current session usable when storage is unavailable. */ }
+  }, [globalStyle]);
   const [initialSession] = useState(() => loadSessionDraft());
   const [createSubmode, setCreateSubmode] = useState<WorkflowCategory>(
     initialSession.createSubmode || 'txt2img'
@@ -476,6 +558,7 @@ export const StudioView: React.FC<Props> = ({
   const [dragTargetId, setDragTargetId] = useState<string | null>(null);
   const [maskTarget, setMaskTarget] = useState<Extract<EditableControl, { kind: 'image' }> | null>(null);
   const [maskedImageNodes, setMaskedImageNodes] = useState<Record<string, boolean>>({});
+  const [enabledImageNodes, setEnabledImageNodes] = useState<Record<string, boolean>>({});
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
   const [newPresetCat, setNewPresetCat] = useState<WorkflowCategory>('txt2img');
@@ -655,29 +738,43 @@ export const StudioView: React.FC<Props> = ({
     return favoriteLoraSet.has(full) || favoriteLoraSet.has(stem);
   };
 
-  const availableLoraOptions = useMemo(() => {
+  const { availableLoraOptions, hiddenNsfwLoraCount } = useMemo(() => {
+    let hiddenNsfwLoraCount = 0;
     const merged: string[] = [];
     const seen = new Set<string>();
     const pushName = (name: string) => {
       const clean = name.trim();
       if (!clean) return;
-      if (!showR18InStudio && isStudioModelNsfw(clean)) return;
       const key = clean.replace(/\\/g, '/').toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
+      if (!showR18InStudio && isStudioModelNsfw(clean)) {
+        hiddenNsfwLoraCount++;
+        return;
+      }
       merged.push(clean);
     };
     for (const n of liveObjectInfo?.loraNames || []) pushName(n);
     for (const m of modelScan?.items || []) {
       if (m.category === 'loras') pushName(m.relativePath);
     }
-    return merged.sort((a, b) => {
+    merged.sort((a, b) => {
       const aFav = isLoraFavorited(a) ? 0 : 1;
       const bFav = isLoraFavorited(b) ? 0 : 1;
       return aFav - bFav;
     });
+    return { availableLoraOptions: merged, hiddenNsfwLoraCount };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveObjectInfo?.loraNames, modelScan, favoriteLoraSet, showR18InStudio, nsfwModelKeySet]);
+
+  const hiddenLoraHint = hiddenNsfwLoraCount > 0 && !showR18InStudio && !bossKeyActive && (
+    <div className="compact-actions">
+      <span className="pill pill-amber">已因隐私设置隐藏 {hiddenNsfwLoraCount} 支含敏感词 LoRA</span>
+      <button className="btn btn-sm" onClick={() => onUpdatePrivacy?.({ nsfwVaultEnabled: true })}>
+        开启私密库显示
+      </button>
+    </div>
+  );
 
   const [onlyCurrentFamily, setOnlyCurrentFamily] = useState(true);
   const loraPathKey = (name: string) => name.replace(/\\/g, '/').trim().toLowerCase();
@@ -765,9 +862,11 @@ export const StudioView: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [lightboxOpen]);
 
+  const movingOutputs = Boolean(customExportDir && customExportMode === 'move');
+  const exportActive = Boolean(customExportDir && customExportMode !== 'off');
   const refreshRecentGallery = async () => {
     try {
-      const res = await window.workbench.listGallery('');
+      const res = await window.workbench.listGallery('', movingOutputs ? 'custom' : 'output');
       setRecentGallery(res.items.slice(0, 8));
     } catch {
       // ignore gallery load errors
@@ -776,6 +875,9 @@ export const StudioView: React.FC<Props> = ({
 
   useEffect(() => {
     void refreshRecentGallery();
+  }, [nodeRefresh, movingOutputs, customExportDir]);
+
+  useEffect(() => {
     void window.workbench.listPresetCovers().then(setPresetCovers).catch(() => {});
     void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
     void window.workbench
@@ -846,7 +948,7 @@ export const StudioView: React.FC<Props> = ({
 
   useEffect(() => {
     const connected = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
-    if (!connected) return;
+    if (!connected) { setLiveObjectInfo(null); return; }
     void window.workbench.getComfyObjectInfo().then(setLiveObjectInfo).catch(() => {});
     if (rawWorkflow) {
       void window.workbench
@@ -941,6 +1043,16 @@ export const StudioView: React.FC<Props> = ({
     }
     setUploadedImages(restoredImages);
     setMaskedImageNodes({});
+    const initEnabledImages: Record<string, boolean> = {};
+    for (const c of parsedControls) {
+      if (c.kind !== 'image') continue;
+      const ovEnabled = initialOverrides[c.nodeId]?.__enabled;
+      initEnabledImages[c.nodeId] =
+        typeof ovEnabled === 'boolean'
+          ? ovEnabled
+          : Boolean(restoredImages[c.nodeId]) || !c.defaultDisabled;
+    }
+    setEnabledImageNodes(initEnabledImages);
     setMaskTarget(null);
     setUploadedVideos(cached?.uploadedVideos || {});
     setPoseCapturedPreview({});
@@ -1082,7 +1194,7 @@ export const StudioView: React.FC<Props> = ({
   }, [externalWorkflow]);
 
   useEffect(() => {
-    if (addon === null || pendingK2Patch?.vaultRecipe !== undefined) return;
+    if (addon === null || pendingK2Patch?.vaultRecipe !== undefined || pendingPromptPatch?.layoutSize) return;
     if (!bootRestoredRef.current) {
       bootRestoredRef.current = true;
       if (!externalWorkflow) {
@@ -1164,7 +1276,8 @@ export const StudioView: React.FC<Props> = ({
       if (exact) return exact;
       const base = rawName.split(/[\\/]/).pop()?.toLowerCase() || '';
       const byBase = pool.find((p) => (p.split(/[\\/]/).pop()?.toLowerCase() || '') === base);
-      return byBase || rawName;
+      const stem = (value: string) => value.split(/[\\/]/).pop()?.toLowerCase().replace(/\.(safetensors|gguf|ckpt|pt)$/, '');
+      return byBase || pool.find(p => stem(p) === stem(base)) || rawName;
     };
 
     const restoredOverrides = ((prev: WorkflowOverrides) => {
@@ -1195,7 +1308,8 @@ export const StudioView: React.FC<Props> = ({
             appliedParts.push('底模');
           }
         } else if (patch.clip && (mc.modelBucket === 'text_encoders' || mc.nodeType.startsWith('CLIP') || mc.nodeType.startsWith('DualCLIP'))) {
-          const matched = matchLocal(patch.clip, 'text_encoders');
+          const names = patch.clip.split(' + ');
+          const matched = matchLocal(names[field.endsWith('2') ? 1 : 0], 'text_encoders');
           if (matched) {
             next[mc.nodeId] = { ...(next[mc.nodeId] || prev[mc.nodeId] || {}), [field]: matched };
             appliedParts.push('CLIP');
@@ -1466,12 +1580,50 @@ export const StudioView: React.FC<Props> = ({
   }, [pendingK2Patch, controls.length, selectedPreset?.id]);
 
   useEffect(() => {
-    if (!pendingPromptPatch || controls.length === 0) return;
+    if (!pendingPromptPatch) return;
+    if (pendingPromptPatch.layoutSize && !isMossWorkflow) {
+      const preset = allPresets.find(p => p.id === 'builtin-moss-8g-lora-switch') ||
+        allPresets.find(p => p.family === 'moss' && inferCategory(p) === 'moss');
+      if (!preset) {
+        onNotify('没有可用的 MOSS 预设，请先加载 MOSS 工作流');
+        onClearPendingPromptPatch();
+        return;
+      }
+      setCreateSubmode('txt2img');
+      setTxtSeriesFilter(resolvePresetBaseModel(preset));
+      let cancelled = false;
+      void window.workbench.loadWorkflowFile(preset.filePath).then(res => {
+        if (!cancelled) return loadWorkflowIntoForm(preset, res.raw, res.controls);
+      }).catch(error => {
+        if (cancelled) return;
+        onNotify('加载 MOSS 预设失败：' + String(error));
+        onClearPendingPromptPatch();
+      });
+      return () => { cancelled = true; };
+    }
+    if (!controls.length && !pendingPromptPatch.layoutSize) return;
     const firstPos = controls.find(
+      (c): c is Extract<EditableControl, { kind: 'prompt' }> =>
+        c.kind === 'prompt' && c.nodeId === pendingPromptPatch.nodeId
+    ) || controls.find(
       (c): c is Extract<EditableControl, { kind: 'prompt' }> =>
         c.kind === 'prompt' && !c.isNegative && !c.isTemplate
     );
-    if (firstPos) {
+    const requestedSize = pendingPromptPatch.layoutSize || pendingPromptPatch.promptSize;
+    if (requestedSize) {
+      if (!firstPos) {
+        onNotify('当前工作流没有可编辑的正向提示词');
+        onClearPendingPromptPatch();
+        return;
+      }
+      if (pendingPromptPatch.layoutSize) setMossLayoutEnabled(false);
+      const dim = controls.find(c => c.kind === 'dimensions');
+      const fields = ['width','height'] as const;
+      const targets = fields.map(field => dim || controls.find(c => c.kind === 'number' && c.field === field));
+      if (targets.some(t => !t)) onNotify('已填入提示词，请手动检查工作流尺寸');
+      else targets.forEach((t,i) => setNodeOverride(t!.nodeId, fields[i], requestedSize[i]));
+    }
+    if (firstPos && pendingPromptPatch.positive) {
       const fKey = firstPos.field || 'text';
       const currentVal = String(overrides[firstPos.nodeId]?.[fKey] ?? firstPos.text ?? '');
       const nextVal =
@@ -1493,7 +1645,7 @@ export const StudioView: React.FC<Props> = ({
     }
     onClearPendingPromptPatch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingPromptPatch, controls.length]);
+  }, [pendingPromptPatch, controls.length, selectedPreset?.id]);
 
   useEffect(() => {
     onGeneratingChange?.(isGenerating);
@@ -1584,7 +1736,7 @@ export const StudioView: React.FC<Props> = ({
     return () => {
       off();
     };
-  }, [isGenerating]);
+  }, [isGenerating, movingOutputs, customExportDir]);
 
   useEffect(() => {
     if (comfyStatus.state === 'stopped' || comfyStatus.state === 'error') {
@@ -1728,50 +1880,43 @@ export const StudioView: React.FC<Props> = ({
     const loraCtrl = controls.find(
       (c): c is Extract<EditableControl, { kind: 'lora_panel' }> => c.kind === 'lora_panel'
     );
-    if (!loraCtrl) return;
-
-    const primaryModelCtrl = controls.find(
-      (c): c is Extract<EditableControl, { kind: 'model' }> =>
-        c.kind === 'model' &&
-        c.modelBucket !== 'text_encoders' &&
-        c.modelBucket !== 'vae' &&
-        !c.nodeType.startsWith('CLIP') &&
-        !c.nodeType.startsWith('DualCLIP') &&
-        c.nodeType !== 'VAELoader'
-    );
-    const primaryFieldKey = primaryModelCtrl
-      ? primaryModelCtrl.fieldName ||
-        (primaryModelCtrl.modelBucket === 'checkpoints' ||
-        primaryModelCtrl.nodeType.startsWith('CheckpointLoader')
-          ? 'ckpt_name'
-          : 'unet_name')
-      : 'unet_name';
-    const workflowNativeFamily = primaryModelCtrl?.modelName
-      ? inferModelFamilyKey(primaryModelCtrl.modelName)
-      : selectedPreset?.family === 'moss'
-        ? 'moss'
-        : selectedPreset?.family === 'krea2'
-          ? 'krea2'
-          : 'unknown';
-    const recipeFamily = recipe.baseModel
-      ? inferModelFamilyKey(recipe.baseModel)
-      : recipe.targetFamily === 'moss'
-        ? 'moss'
-        : recipe.targetFamily === 'krea2'
-          ? 'krea2'
-          : 'unknown';
-
-    if (
-      workflowNativeFamily !== 'unknown' &&
-      recipeFamily !== 'unknown' &&
-      !areModelFamiliesCompatible(workflowNativeFamily, recipeFamily)
-    ) {
-      onNotify(
-        `方案「${recipe.name}」为 ${recipeFamily.toUpperCase()} 体系，与当前工作流底模不兼容，已阻止跨底模套用（请先切换对应底模工作流）`
-      );
+    const recipeFamily = inferModelFamilyKey(recipe.baseModel || '') !== 'unknown'
+      ? inferModelFamilyKey(recipe.baseModel || '') : inferModelFamilyKey(recipe.targetFamily || '');
+    const blocked = conflicts(workflowNativeFamily, recipeFamily);
+    const candidates = primaryFieldKey === 'ckpt_name'
+      ? [...(liveObjectInfo?.ckptNames || []), ...localModelOptions.checkpoints]
+      : [...(liveObjectInfo?.unetNames || []), ...localModelOptions.diffusion];
+    const matched = recipe.baseModel && primaryModelCtrl
+      ? matchModelFilename(recipe.baseModel, candidates.filter((name) => showR18InStudio || !isStudioModelNsfw(name))).matched
+      : undefined;
+    const base = matched && !conflicts(matched, workflowNativeFamily) && !conflicts(matched, recipeFamily)
+      ? matched : undefined;
+    const incompatibleBase = !!primaryOverride && (conflicts(primaryOverride, workflowNativeFamily) ||
+      conflicts(primaryOverride, recipeFamily));
+    const staleRecipe = primaryModelCtrl && lastRecipeBaseModelNodeRef.current === primaryModelCtrl.nodeId;
+    const resetBase = incompatibleBase || (!blocked && Boolean(recipe.baseModel || staleRecipe));
+    const badClips = clipFields.filter((clip) => clip.override && conflicts(clip.override, workflowNativeFamily));
+    const notes: string[] = [];
+    if (incompatibleBase || (resetBase && primaryOverride && !base)) notes.push('已自动回滚底模覆盖');
+    if (badClips.length) notes.push('已自动回滚不兼容的 CLIP 覆盖');
+    if (resetBase) lastRecipeBaseModelNodeRef.current = null;
+    const cleaned = (prev: WorkflowOverrides) => removeModelFields(prev, [
+      ...badClips, ...(resetBase && primaryModelCtrl ? [{ nodeId: primaryModelCtrl.nodeId, field: primaryFieldKey }] : [])
+    ]);
+    if (blocked) {
+      setOverrides(cleaned);
+      onNotify(['方案「' + recipe.name + '」与工作流底模不兼容，已阻止套用', ...notes].join(' · '));
       return;
     }
+    if (recipe.baseModel && !base) notes.push('未找到兼容的本地方案底模，使用工作流原生底模');
+    if (!loraCtrl) {
+      setOverrides(cleaned);
+      onNotify(['当前工作流没有可用的 LoRA 面板', ...notes].join(' · '));
+      return;
+    }
+    if (primaryModelCtrl && base) lastRecipeBaseModelNodeRef.current = primaryModelCtrl.nodeId;
 
+    setQueueError('');
     const current = getEffectiveSlots(loraCtrl);
     const slotByKey = new Map<string, PowerLoraSlot>();
     for (const s of current) {
@@ -1811,36 +1956,23 @@ export const StudioView: React.FC<Props> = ({
 
     setOverrides((prev) => {
       const next: WorkflowOverrides = {
-        ...prev,
+        ...cleaned(prev),
         loraPanels: {
           ...(prev.loraPanels || {}),
           [loraCtrl.nodeId]: nextSlots
         }
       };
-      if (primaryModelCtrl) {
-        if (recipe.baseModel && areModelFamiliesCompatible(recipe.baseModel, workflowNativeFamily)) {
-          next[primaryModelCtrl.nodeId] = {
-            ...(prev[primaryModelCtrl.nodeId] || {}),
-            [primaryFieldKey]: recipe.baseModel
-          };
-          lastRecipeBaseModelNodeRef.current = primaryModelCtrl.nodeId;
-        } else if (!recipe.baseModel && lastRecipeBaseModelNodeRef.current === primaryModelCtrl.nodeId) {
-          const prevNodeOv = { ...(prev[primaryModelCtrl.nodeId] || {}) };
-          delete prevNodeOv[primaryFieldKey];
-          if (Object.keys(prevNodeOv).length > 0) {
-            next[primaryModelCtrl.nodeId] = prevNodeOv;
-          } else {
-            delete next[primaryModelCtrl.nodeId];
-          }
-          lastRecipeBaseModelNodeRef.current = null;
-        }
+      if (primaryModelCtrl && base) {
+        next[primaryModelCtrl.nodeId] = {
+          ...next[primaryModelCtrl.nodeId], [primaryFieldKey]: base
+        };
       }
       return next;
     });
 
     setAppliedRecipeId(recipe.id);
     setTimeout(() => setAppliedRecipeId(null), 1600);
-    onNotify(`已按串联顺序套用方案: ${recipe.name}`);
+    onNotify(['已按串联顺序套用方案 ' + recipe.name, ...notes].join(' · '));
   };
 
   const handleConfirmSaveRecipe = async () => {
@@ -2047,7 +2179,17 @@ export const StudioView: React.FC<Props> = ({
   const prepareQueueOverrides = async (): Promise<WorkflowOverrides> => {
     const finalOverrides: WorkflowOverrides = JSON.parse(JSON.stringify(overrides));
 
+    for (const ctrl of imageControls) {
+      if (!ctrl.optional) continue;
+      const isEnabled = enabledImageNodes[ctrl.nodeId] ?? !ctrl.defaultDisabled;
+      finalOverrides[ctrl.nodeId] = {
+        ...(finalOverrides[ctrl.nodeId] || {}),
+        __enabled: isEnabled
+      };
+    }
+
     for (const [nodeId, imgData] of Object.entries(uploadedImages)) {
+      if (enabledImageNodes[nodeId] === false) continue;
       const uploaded = await window.workbench.uploadImage(imgData.localPath);
       finalOverrides[nodeId] = {
         ...(finalOverrides[nodeId] || {}),
@@ -2077,11 +2219,26 @@ export const StudioView: React.FC<Props> = ({
         )
       };
     }
+    if (globalStyleEnabled && globalStylePrompt.trim() && mainPrompts.length > 0) {
+      const primaryPrompt = mainPrompts[0];
+      const fieldKey = primaryPrompt.field || 'text';
+      const fields = finalOverrides[primaryPrompt.nodeId] || {};
+      const base = fields[fieldKey] ?? getNodeValue(primaryPrompt.nodeId, fieldKey, primaryPrompt.text);
+      finalOverrides[primaryPrompt.nodeId] = {
+        ...fields,
+        [fieldKey]: mergeGlobalStyleTrigger(String(base ?? ''), globalStylePrompt, globalStylePosition)
+      };
+    }
     return finalOverrides;
   };
 
   const handleQueue = async () => {
     if (!rawWorkflow) return;
+    if (modelClipMismatch && !bypassModelLock) {
+      setQueueError('已阻止提交，UNet/Checkpoint「' + activePrimary + '」与 CLIP「' +
+        modelClipMismatch.name + '」跨家族冲突，请点击「一键回滚至工作流默认底模/CLIP」。');
+      return;
+    }
     if (mainPrompts.length > 0) {
       const firstPos = mainPrompts[0];
       const posVal = getNodeValue(firstPos.nodeId, firstPos.field || 'text', firstPos.text);
@@ -2331,79 +2488,82 @@ export const StudioView: React.FC<Props> = ({
     }
   };
 
-  const modelClipMismatch = useMemo(() => {
-    const primary = modelControls.find(
-      (c) =>
-        c.modelBucket !== 'text_encoders' &&
-        c.modelBucket !== 'vae' &&
-        !c.nodeType.startsWith('CLIP') &&
-        !c.nodeType.startsWith('DualCLIP') &&
-        c.nodeType !== 'VAELoader'
-    );
-    const clipCtrl = modelControls.find(
-      (c) =>
-        c.modelBucket === 'text_encoders' ||
-        c.nodeType === 'CLIPLoader' ||
-        c.nodeType === 'CLIPLoaderGGUF' ||
-        c.nodeType === 'DualCLIPLoader' ||
-        c.nodeType === 'DualCLIPLoaderGGUF'
-    );
-    if (!primary || !clipCtrl) return null;
-    const pField =
-      primary.fieldName ||
-      (primary.modelBucket === 'checkpoints' || primary.nodeType.startsWith('CheckpointLoader')
-        ? 'ckpt_name'
-        : 'unet_name');
-    const cField = clipCtrl.fieldName || 'clip_name';
-    const activePrimary = String(overrides[primary.nodeId]?.[pField] ?? primary.modelName ?? '');
-    const activeClip = String(overrides[clipCtrl.nodeId]?.[cField] ?? clipCtrl.modelName ?? '');
-    if (!activePrimary || !activeClip) return null;
-    const pf = inferModelFamilyKey(activePrimary);
-    const cf = inferModelFamilyKey(activeClip);
-    if (pf !== 'unknown' && cf !== 'unknown' && pf !== cf) {
-      return {
-        primaryName: activePrimary,
-        clipName: activeClip,
-        primaryFamily: pf,
-        clipFamily: cf
-      };
-    }
-    return null;
-  }, [modelControls, overrides]);
-
-  const handleRestoreWorkflowModels = () => {
-    if (modelControls.length === 0) return;
-    setOverrides((prev) => {
-      const next: WorkflowOverrides = { ...prev };
-      for (const ctrl of modelControls) {
-        const cur = next[ctrl.nodeId];
-        if (!cur) continue;
-        const copy = { ...cur };
-        const isCkpt =
-          ctrl.modelBucket === 'checkpoints' ||
-          ctrl.nodeType.startsWith('CheckpointLoader') ||
-          ctrl.nodeType === 'ImageOnlyCheckpointLoader' ||
-          ctrl.nodeType === 'unCLIPCheckpointLoader';
-        const isClip =
-          ctrl.modelBucket === 'text_encoders' ||
-          ctrl.nodeType === 'CLIPLoader' ||
-          ctrl.nodeType === 'CLIPLoaderGGUF' ||
-          ctrl.nodeType === 'DualCLIPLoader' ||
-          ctrl.nodeType === 'DualCLIPLoaderGGUF';
-        const isVae = ctrl.modelBucket === 'vae' || ctrl.nodeType === 'VAELoader';
-        const fKey =
-          ctrl.fieldName ||
-          (isCkpt ? 'ckpt_name' : isClip ? 'clip_name' : isVae ? 'vae_name' : 'unet_name');
-        delete copy[fKey];
-        if (ctrl.secondaryFieldName) delete copy[ctrl.secondaryFieldName];
-        if (Object.keys(copy).length === 0) delete next[ctrl.nodeId];
-        else next[ctrl.nodeId] = copy;
-      }
-      return next;
+  const conflicts = (a: string, b: string) =>
+    inferModelFamilyKey(a) !== 'unknown' && inferModelFamilyKey(b) !== 'unknown' &&
+    !areModelFamiliesCompatible(a, b);
+  const baseControls = modelControls.filter((c) => c.modelBucket === 'diffusion' ||
+    c.modelBucket === 'checkpoints' || /^(unet|checkpoint|diffusionmodel)/i.test(c.nodeType));
+  const primaryModelCtrl = baseControls[0];
+  const primaryFieldKey = primaryModelCtrl?.fieldName ||
+    (primaryModelCtrl?.modelBucket === 'checkpoints' || primaryModelCtrl?.nodeType.startsWith('Checkpoint')
+      ? 'ckpt_name' : 'unet_name');
+  const nativeName = primaryModelCtrl?.modelName || '';
+  const workflowNativeFamily = inferModelFamilyKey(nativeName) !== 'unknown'
+    ? inferModelFamilyKey(nativeName) : inferModelFamilyKey(selectedPreset?.family || '');
+  const primaryOverride = primaryModelCtrl
+    ? String(overrides[primaryModelCtrl.nodeId]?.[primaryFieldKey] || '') : '';
+  const activePrimary = primaryOverride || nativeName;
+  const clipFields = modelControls.filter((c) => c.modelBucket === 'text_encoders' ||
+    /^(dual|triple|quad)?(clip|textencoder)/i.test(c.nodeType)).flatMap((ctrl) => {
+    const fields = [{ field: ctrl.fieldName || 'clip_name', native: ctrl.modelName || '' }];
+    if (ctrl.secondaryFieldName) fields.push({ field: ctrl.secondaryFieldName, native: ctrl.secondaryModelName || '' });
+    return fields.map(({ field, native }) => {
+      const override = String(overrides[ctrl.nodeId]?.[field] || '');
+      return { nodeId: ctrl.nodeId, field, native, override, name: override || native };
     });
-    lastRecipeBaseModelNodeRef.current = null;
-    onNotify('已恢复当前工作流原配底模与 CLIP/VAE 组件');
+  });
+  const removeModelFields = (prev: WorkflowOverrides, fields: { nodeId: string; field: string }[]) => {
+    const next = { ...prev };
+    for (const { nodeId, field } of fields) {
+      const node = { ...next[nodeId] };
+      delete node[field];
+      if (Object.keys(node).length) next[nodeId] = node;
+      else delete next[nodeId];
+    }
+    return next;
   };
+
+  // 多阶段工作流的其他底模可能有独立的原生编码器。
+  const conflictingClips = clipFields.filter((clip) => {
+    const otherStage = conflicts(clip.native, workflowNativeFamily) && baseControls.slice(1).some((base) =>
+      inferModelFamilyKey(base.modelName || '') === inferModelFamilyKey(clip.native));
+    return !(otherStage && !clip.override) && conflicts(activePrimary, clip.name);
+  });
+  const modelClipMismatch = conflictingClips[0];
+  const activeLoras = [
+    ...loraControls.flatMap((ctrl) => getEffectiveSlots(ctrl).filter((slot) => slot.on).map((slot) => slot.lora)),
+    ...singleLoraControls.filter((ctrl) => Number(getNodeValue(ctrl.nodeId, 'strength_model', ctrl.strengthModel)) !== 0)
+      .map((ctrl) => String(getNodeValue(ctrl.nodeId, 'lora_name', ctrl.loraName)))
+  ];
+  const badLoras = activeLoras.filter((name) => {
+    const key = loraPathKey(name);
+    const family = loraFamilyOverrides?.[key] || (inferModelFamilyKey(name) !== 'unknown' ? name :
+      modelScan?.items.find((m) => m.category === 'loras' && loraPathKey(m.relativePath) === key)?.baseModel);
+    return family && conflicts(activePrimary, family);
+  });
+  const baseMismatch = conflicts(activePrimary, workflowNativeFamily);
+  const familyWarning = (baseMismatch || modelClipMismatch || badLoras.length > 0) && (
+    <div className="alert-banner alert-danger" style={{ overflowWrap: 'anywhere' }}>
+      <strong>跨家族冲突 · 当前底模 {activePrimary}</strong>
+      {baseMismatch && <div>与工作流原生底模 {nativeName} 不兼容</div>}
+      {modelClipMismatch && <div>与 CLIP / TextEncoder {modelClipMismatch.name} 不兼容</div>}
+      {badLoras.length > 0 && <div>请停用或更换不兼容的 LoRA · {badLoras.map((name) =>
+        !showR18InStudio && isStudioModelNsfw(name) ? '已隐藏' : name).join('、')}</div>}
+      <button className="btn btn-danger btn-sm" onClick={() => {
+        const fields = clipFields.filter((clip) => clip.override &&
+          (conflictingClips.includes(clip) || conflicts(clip.override, workflowNativeFamily)));
+        setOverrides((prev) => removeModelFields(prev, [
+          ...fields, ...(primaryModelCtrl ? [{ nodeId: primaryModelCtrl.nodeId, field: primaryFieldKey }] : [])
+        ]));
+        lastRecipeBaseModelNodeRef.current = null;
+        setQueueError('');
+        onNotify('已恢复工作流默认底模与冲突的 CLIP 设置');
+      }}>
+        <RotateCcw size={11} /> 一键回滚至工作流默认底模/CLIP
+      </button>
+    </div>
+  );
+
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2421,13 +2581,44 @@ export const StudioView: React.FC<Props> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, canStartQueue, isGenerating, overrides, uploadedImages, uploadedVideos, randomSeedNodes, mossLayoutEnabled, mossBoxes, controls, rawWorkflow]);
+  }, [active, canStartQueue, isGenerating, bypassModelLock, overrides, uploadedImages, uploadedVideos, randomSeedNodes, mossLayoutEnabled, mossBoxes, controls, rawWorkflow, globalStyle]);
 
   const isMossWorkflow =
     workspaceMode !== 'video' &&
     (selectedPreset?.family === 'moss' ||
       selectedPreset?.category === 'moss' ||
       modelControls.some((m) => /moss/i.test(m.modelName)));
+  const isQwen21Workflow =
+    workspaceMode !== 'video' &&
+    (selectedPreset?.family === 'qwen21' ||
+      dynamicControls.some((c) => c.nodeType === 'TextEncodeQwenImage21'));
+  const qwen21GuardrailNotices = useMemo(() => {
+    if (!isQwen21Workflow) return [];
+    const cfgCtrl = numberControls.find((c) => c.field === 'cfg');
+    const qwenEncodeCtrl = dynamicControls.find((c) => c.nodeType === 'TextEncodeQwenImage21');
+    const cacheCtrl = dynamicControls.find((c) => c.nodeType === 'QwenImage21Cache');
+    const prompt = mainPrompts[0];
+    const loras = [
+      ...loraControls.flatMap((ctrl) => getEffectiveSlots(ctrl).map((slot) => ({ name: slot.lora, strength: Number(slot.strength), on: slot.on }))),
+      ...singleLoraControls.map((ctrl) => ({ name: String(getNodeValue(ctrl.nodeId, 'lora_name', ctrl.loraName)), strength: Number(getNodeValue(ctrl.nodeId, 'strength_model', ctrl.strengthModel)), on: true }))
+    ];
+    const nodeTypes = dynamicControls.map((ctrl) => ctrl.nodeType);
+    const resolutionField = qwenEncodeCtrl?.fields.find((field) => field.name === 'resolution');
+    const deviceField = cacheCtrl?.fields.find((field) => field.name === 'device');
+    const dtypeField = cacheCtrl?.fields.find((field) => field.name === 'dtype');
+    return evaluateQwen21Guardrails({
+      cfg: cfgCtrl ? Number(getNodeValue(cfgCtrl.nodeId, cfgCtrl.field, cfgCtrl.value)) : 1,
+      activeMultiRefCount: regularImages.filter((control) => enabledImageNodes[control.nodeId] ?? !control.defaultDisabled).length,
+      resolution: resolutionField ? Number(getNodeValue(qwenEncodeCtrl!.nodeId, 'resolution', resolutionField.value)) : 1024,
+      cacheDevice: deviceField ? String(getNodeValue(cacheCtrl!.nodeId, 'device', deviceField.value)) : 'auto',
+      cacheDtype: dtypeField ? String(getNodeValue(cacheCtrl!.nodeId, 'dtype', dtypeField.value)) : 'default',
+      loras,
+      positivePrompt: prompt ? String(getNodeValue(prompt.nodeId, prompt.field || 'text', prompt.text)) : '',
+      promptNodeId: prompt?.nodeId,
+      workflowNodeTypes: nodeTypes,
+      workflowBaseModel: selectedPreset?.baseModel || 'Qwen-Image-2.1'
+    });
+  }, [isQwen21Workflow, numberControls, dynamicControls, loraControls, singleLoraControls, mainPrompts, regularImages, enabledImageNodes, overrides, selectedPreset]);
   const canvasRes = useMemo(
     () => inferCanvasResolution(controls, overrides),
     [controls, overrides]
@@ -2459,7 +2650,7 @@ export const StudioView: React.FC<Props> = ({
       return;
     }
     void window.workbench.checkMissingNodes(rawWorkflow).then(setNodeCheck).catch(() => {});
-  }, [rawWorkflow, comfyStatus.state, k2Status?.installed]);
+  }, [rawWorkflow, comfyStatus.state, k2Status?.installed, nodeRefresh]);
 
   const handleRefreshMissingNodes = async () => {
     await window.workbench.refreshComfyObjectInfo().catch(() => false);
@@ -2508,7 +2699,7 @@ export const StudioView: React.FC<Props> = ({
       void window.workbench.checkWorkflowDeps(rawWorkflow, overrides).then(setDepChecks).catch(() => {});
     }, 160);
     return () => window.clearTimeout(timer);
-  }, [rawWorkflow, overrides, modelScan]);
+  }, [rawWorkflow, overrides, modelScan, nodeRefresh]);
 
   const handleLookupMissingModels = async () => {
     if (missingDeps.length === 0) return;
@@ -2530,22 +2721,7 @@ export const StudioView: React.FC<Props> = ({
     }
   };
 
-  const handleRefreshModelsAndEngine = async () => {
-    onNotify('正在重新扫描本地模型库并刷新节点缓存...');
-    await Promise.resolve(onRefreshModels());
-    await window.workbench.refreshComfyObjectInfo().catch(() => false);
-    const live = await window.workbench.getComfyObjectInfo().catch(() => null);
-    if (live) setLiveObjectInfo(live);
-    if (rawWorkflow) {
-      const [checks, nodeRes] = await Promise.all([
-        window.workbench.checkWorkflowDeps(rawWorkflow, overrides).catch(() => null),
-        window.workbench.checkMissingNodes(rawWorkflow).catch(() => null)
-      ]);
-      if (checks) setDepChecks(checks);
-      if (nodeRes) setNodeCheck(nodeRes);
-    }
-    onNotify('已刷新本地模型与 ComfyUI 节点缓存');
-  };
+  const handleRefreshModelsAndEngine = onRefreshModels;
 
   // Summary metrics for right pane
   const activeResolutionCtrl = resolutionControls[0];
@@ -2833,9 +3009,18 @@ export const StudioView: React.FC<Props> = ({
     }
   };
 
+  const toggleReferenceImageSlot = (nodeId: string, enabled: boolean) => {
+    setEnabledImageNodes((prev) => ({ ...prev, [nodeId]: enabled }));
+    setNodeOverride(nodeId, '__enabled', enabled);
+  };
   const replaceReferenceImage = (nodeId: string, localPath: string, previewUrl = toMediaUrl(localPath)) => {
     setUploadedImages((prev) => ({ ...prev, [nodeId]: { localPath, previewUrl } }));
     setMaskedImageNodes((prev) => ({ ...prev, [nodeId]: false }));
+    const ctrl = imageControls.find((c) => c.nodeId === nodeId);
+    if (ctrl?.optional) {
+      setEnabledImageNodes((prev) => ({ ...prev, [nodeId]: true }));
+      setNodeOverride(nodeId, '__enabled', true);
+    }
   };
   const pickReferenceImage = async (nodeId: string) => {
     const picked = await window.workbench.pickImageFile();
@@ -2849,6 +3034,11 @@ export const StudioView: React.FC<Props> = ({
   const clearReferenceImage = (nodeId: string) => {
     setUploadedImages((prev) => { const next = { ...prev }; delete next[nodeId]; return next; });
     setMaskedImageNodes((prev) => { const next = { ...prev }; delete next[nodeId]; return next; });
+    const ctrl = imageControls.find((c) => c.nodeId === nodeId);
+    if (ctrl?.optional) {
+      setEnabledImageNodes((prev) => ({ ...prev, [nodeId]: false }));
+      setNodeOverride(nodeId, '__enabled', false);
+    }
   };
   const swapReferenceImages = (a: string, b: string) => {
     if (!uploadedImages[a] && !uploadedImages[b]) return;
@@ -2859,6 +3049,18 @@ export const StudioView: React.FC<Props> = ({
       return next;
     });
     setMaskedImageNodes((prev) => ({ ...prev, [a]: Boolean(prev[b]), [b]: Boolean(prev[a]) }));
+    const ctrlA = imageControls.find((c) => c.nodeId === a);
+    const ctrlB = imageControls.find((c) => c.nodeId === b);
+    const nextAEnabled = Boolean(uploadedImages[b]);
+    const nextBEnabled = Boolean(uploadedImages[a]);
+    if (ctrlA?.optional) {
+      setEnabledImageNodes((prev) => ({ ...prev, [a]: nextAEnabled }));
+      setNodeOverride(a, '__enabled', nextAEnabled);
+    }
+    if (ctrlB?.optional) {
+      setEnabledImageNodes((prev) => ({ ...prev, [b]: nextBEnabled }));
+      setNodeOverride(b, '__enabled', nextBEnabled);
+    }
   };
   const openMaskFor = (ctrl: Extract<EditableControl, { kind: 'image' }>) => setMaskTarget(ctrl);
 
@@ -3134,6 +3336,27 @@ export const StudioView: React.FC<Props> = ({
               <button className="btn btn-sm" onClick={() => void handleImportJson()}>
                 <FileJson size={12} /> 选择文件
               </button>
+            </div>
+          )}
+
+          <PresetNotices preset={selectedPreset} />
+          {isQwen21Workflow && qwen21GuardrailNotices.length > 0 && (
+            <div className="studio-preset-notices" role="note" aria-label="Qwen 2.1 参数防呆提醒">
+              {qwen21GuardrailNotices.map((notice) => (
+                <div key={notice.id}>
+                  <span className={`pill ${notice.severity === 'warning' ? 'pill-amber' : 'pill-slate'}`}><AlertTriangle size={12} /> {notice.title}</span>
+                  <span>{notice.message}</span>
+                  {notice.quickFix?.kind === 'prepend_prefix' && (
+                    <button type="button" className="btn btn-sm" onClick={() => {
+                      const target = mainPrompts.find((prompt) => prompt.nodeId === notice.quickFix?.nodeId) || mainPrompts[0];
+                      if (!target) return;
+                      const field = target.field || 'text';
+                      const current = String(getNodeValue(target.nodeId, field, target.text));
+                      setNodeOverride(target.nodeId, field, prependQwen21TriggerPrefix(current, notice.quickFix!.prefix));
+                    }}>一键补全触发前缀</button>
+                  )}
+                </div>
+              ))}
             </div>
           )}
 
@@ -3586,13 +3809,16 @@ export const StudioView: React.FC<Props> = ({
               controls={regularImages}
               uploadedImages={uploadedImages}
               maskedImageNodes={maskedImageNodes}
+              enabledImageNodes={enabledImageNodes}
               inputDir={inputDir}
               onPick={(nodeId) => void pickReferenceImage(nodeId)}
               onDrop={dropReferenceImage}
               onClear={clearReferenceImage}
               onSwap={swapReferenceImages}
               onMask={openMaskFor}
+              onToggleSlot={toggleReferenceImageSlot}
               isMossWorkflow={isMossWorkflow}
+              isQwen21Workflow={isQwen21Workflow}
             />
           )}
           {(regularImages.length > 0 || videoControls.length > 0) && (
@@ -3757,6 +3983,30 @@ export const StudioView: React.FC<Props> = ({
             </div>
           )}
 
+          {mainPrompts.length > 0 && (
+            <section className="card studio-global-style">
+              <div className="hub-row">
+                <strong>全局画风 / 光影触发词</strong>
+                <small className="hub-badge">常驻保留 · 一键填词不清空</small>
+                <span className="hub-grow" />
+                <label><input type="checkbox" checked={globalStyleEnabled}
+                  onChange={e => setGlobalStyle({ ...globalStyle, globalStyleEnabled:e.target.checked })} /> 出图自动拼接</label>
+                <div className="hub-seg-track">
+                  {(['prefix','suffix'] as const).map(position => (
+                    <button key={position} className="hub-seg-btn" aria-pressed={globalStylePosition === position}
+                      onClick={() => setGlobalStyle({ ...globalStyle, globalStylePosition:position })}>
+                      {position === 'prefix' ? '前置' : '后置'}
+                    </button>
+                  ))}
+                </div>
+                <button className="btn btn-sm" disabled={!globalStylePrompt}
+                  onClick={() => setGlobalStyle({ ...globalStyle, globalStylePrompt:'' })}>清空</button>
+              </div>
+              <textarea className="textarea" rows={2} aria-label="全局画风 / 光影触发词" value={globalStylePrompt}
+                onChange={e => setGlobalStyle({ ...globalStyle, globalStylePrompt:e.target.value })}
+                placeholder="例如：anime_coloring, volumetric lighting, 你的画风 LoRA 触发词...（从工坊/反推/漫画一键填入时不会被清空）" />
+            </section>
+          )}
           {/* Main Positive Prompts */}
           {mainPrompts.map((ctrl) => {
             const fieldKey = ctrl.field || 'text';
@@ -3767,6 +4017,12 @@ export const StudioView: React.FC<Props> = ({
                   <span>{ctrl.title}</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span className="pill pill-slate tabular">{val.length} 字</span>
+                    <button type="button" className="btn btn-sm" onClick={() => onOpenCraft(ctrl.nodeId)}>
+                      <LayoutGrid size={11}/> 灵感工坊
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => onOpenDanbooru?.(ctrl.nodeId)}>
+                      随机抽卡
+                    </button>
                     {isMossWorkflow && (
                       <button
                         type="button"
@@ -4411,16 +4667,17 @@ export const StudioView: React.FC<Props> = ({
                     可用 {availableLoraOptions.length} 支
                   </span>
                 </div>
-                {availableLoraOptions.length > 8 && (
+                {availableLoraOptions.length > 0 && (
                   <input
                     className="input"
                     style={{ width: 170, padding: '4px 8px', fontSize: 11.5 }}
-                    placeholder="过滤 LoRA 名称..."
+                    placeholder="空格分隔多个关键词"
                     value={singleLoraFilter}
                     onChange={(e) => setSingleLoraFilter(e.target.value)}
                   />
                 )}
               </div>
+              {hiddenLoraHint}
               <div className="lora-grid">
                 {singleLoraControls.map((ctrl) => {
                   const loraVal = String(getNodeValue(ctrl.nodeId, 'lora_name', ctrl.loraName));
@@ -4431,10 +4688,9 @@ export const StudioView: React.FC<Props> = ({
                     ctrl.nodeType === 'LoraLoader'
                       ? Number(getNodeValue(ctrl.nodeId, 'strength_clip', ctrl.strengthClip ?? 1.0))
                       : undefined;
-                  const q = singleLoraFilter.trim().toLowerCase();
-                  const filteredOpts = q
-                    ? availableLoraOptions.filter((n) => n.toLowerCase().includes(q))
-                    : availableLoraOptions;
+                  const words = singleLoraFilter.toLowerCase().split(/\s+/).filter(Boolean);
+                  const filteredOpts = availableLoraOptions.filter((name) =>
+                    words.every((word) => loraPathKey(name).includes(word)));
                   const isActive = Boolean(loraVal) && strengthModel > 0;
 
                   return (
@@ -4476,11 +4732,13 @@ export const StudioView: React.FC<Props> = ({
                         onChange={(e) => setNodeOverride(ctrl.nodeId, 'lora_name', e.target.value)}
                       >
                         {loraVal && !filteredOpts.includes(loraVal) && (
-                          <option value={loraVal}>{loraVal} (当前)</option>
+                          <option value={loraVal}>{isStudioModelNsfw(loraVal)
+                            ? showR18InStudio ? '[R18] ' + loraVal : '已隐藏'
+                            : loraVal} (当前)</option>
                         )}
                         {filteredOpts.map((opt) => (
                           <option key={opt} value={opt}>
-                            {opt}
+                            {showR18InStudio && isStudioModelNsfw(opt) ? '[R18] ' : ''}{opt}
                           </option>
                         ))}
                       </select>
@@ -4573,7 +4831,7 @@ export const StudioView: React.FC<Props> = ({
                     </span>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    {availableLoraOptions.length > 0 && (
+                    {(availableLoraOptions.length > 0 || hiddenLoraHint) && (
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -4604,6 +4862,7 @@ export const StudioView: React.FC<Props> = ({
 
                 {addingLoraNodeId === ctrl.nodeId && (
                   <div className="card-soft lora-add-panel">
+                    {hiddenLoraHint}
                     <div className="lora-family-row">
                       <label>
                         <input type="checkbox" checked={onlyCurrentFamily}
@@ -5156,32 +5415,7 @@ export const StudioView: React.FC<Props> = ({
 
               {showModelSwitcher && (
                 <>
-                  {modelClipMismatch && (
-                    <div
-                      className="alert-banner"
-                      style={{
-                        borderColor: 'rgba(244, 63, 94, 0.45)',
-                        background: 'rgba(244, 63, 94, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        flexWrap: 'wrap'
-                      }}
-                    >
-                      <span style={{ fontSize: 11.5, color: 'var(--accent-rose)', fontWeight: 600 }}>
-                        检测到跨体系错配：底模为 {modelClipMismatch.primaryFamily.toUpperCase()}，但 CLIP 为{' '}
-                        {modelClipMismatch.clipFamily.toUpperCase()}，直接出图可能触发矩阵维度报错
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        onClick={handleRestoreWorkflowModels}
-                      >
-                        <RotateCcw size={11} /> 一键恢复原配底模/CLIP
-                      </button>
-                    </div>
-                  )}
+                  {familyWarning}
                   <div className={modelControls.length > 1 ? 'bento-pair' : undefined}>
                   {modelControls.map((ctrl) => {
                     const isCheckpoint =
@@ -5691,6 +5925,33 @@ export const StudioView: React.FC<Props> = ({
         </div>
 
         <div className="pane-scroll">
+          <div className="card-soft field">
+            <strong>成品存放路径</strong>
+            <span style={{ overflowWrap: 'anywhere' }}>
+              {exportActive ? (movingOutputs ? '自定义(移动): ' : '自定义(复制): ') + customExportDir : '默认输出目录'}
+            </span>
+            <div className="compact-actions">
+              <button className="btn btn-sm" onClick={async () => {
+                const dir = await window.workbench.pickDirectory('指定成品存放目录');
+                if (dir) await onExportChange(dir, 'move');
+              }}>指定目录</button>
+              <select className="select" aria-label="存放模式" style={{ width: 'auto' }}
+                disabled={!customExportDir} value={customExportMode}
+                onChange={(e) => void onExportChange(customExportDir, e.target.value === 'copy' ? 'copy' : 'move')}>
+                {!exportActive && <option disabled value="off">默认</option>}
+                <option value="move">移动省空间</option>
+                <option value="copy">复制双份</option>
+              </select>
+              <button className="btn btn-sm" onClick={async () => {
+                const error = await (exportActive ? window.workbench.openModelFolder(customExportDir)
+                  : window.workbench.openOutputFolder());
+                if (error) onNotify(error);
+              }}>打开目录</button>
+              <button className="btn btn-sm" disabled={!exportActive}
+                onClick={() => void onExportChange(customExportDir, 'off')}>恢复默认</button>
+            </div>
+          </div>
+          {familyWarning}
           {!isGenerating ? (
             <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
               <button
@@ -5757,30 +6018,7 @@ export const StudioView: React.FC<Props> = ({
                 ? '请先下载左侧提示的底模或核心组件并点击“刷新模型”，或点“忽略锁定继续”解锁。'
                 : '请先安装左侧提示的缺失自定义节点并重启 ComfyUI 引擎，或点“忽略节点锁定继续”。'}
             </div>
-          ) : modelClipMismatch ? (
-            <div
-              style={{
-                fontSize: 11.5,
-                color: 'var(--accent-rose)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                flexWrap: 'wrap'
-              }}
-            >
-              <span>
-                底模 ({modelClipMismatch.primaryFamily.toUpperCase()}) 与 CLIP (
-                {modelClipMismatch.clipFamily.toUpperCase()}) 跨体系冲突
-              </span>
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                onClick={handleRestoreWorkflowModels}
-              >
-                <RotateCcw size={11} /> 恢复原配底模
-              </button>
-            </div>
+
           ) : (bypassModelLock || bypassNodeLock || missingLoraDeps.length > 0) && (
             <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', textAlign: 'center' }}>
               {missingLoraDeps.length > 0

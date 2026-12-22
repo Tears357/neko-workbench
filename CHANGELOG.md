@@ -1,5 +1,57 @@
 # Changelog
 
+## v1.5.1
+- **统一「工坊」全页板块与热缓存常驻 (`CreativeHubView.tsx`, `App.tsx`, `StudioView.tsx`, `MangaStudioView.tsx`)**:
+  - 将原分散的「资料库 / 抽卡 / 构图工坊 / 漫画工作台」整合为左侧单一清爽入口 **「工坊」**，内含 4 个顶部子分页：**`资料库`** / **`脑洞抽卡 & 构图`** / **`封面分镜`** / **`漫画工作台`**。
+  - 与创作页、反推页保持一致的 `display: none` 常驻热缓存挂载，并同步 `localStorage` 持久化上次槽位、分级、构图与方案，切换页面再返回内容原封不动。
+- **防肢体错乱智能抽卡引擎 & 双轨分段胶囊栏 (`smartGachaEngine.ts`, `CreativeHubView.tsx`, `styles.css`)**:
+  - 统一接入工作台内置 Prompt Forge 全部 25 个分类、1,401 角色、302 预设、165 模板及外部/扩展库词条；支持 **三套差异化构图方案** 与 **快速标签摇一摇** 双模式。
+  - 内置防冲突净化过滤器：锁死主体人数与性别、景别与身体部位一致、单一机位与核心姿态、双手占用与手持武器道具互斥、单一基础服装防混搭，自动同步防崩坏负向词（水彩/厚涂自动保留笔触）。
+  - 顶部统一为双轨分段胶囊栏（`全部类型 / 角色特写 / 全身立绘 / 场景插画` + `全部混抽 / SFW 清新 / 擦边微露 / NSFW`，老板键强制锁定 SFW）；可选暗黑战损 `R18G` 收纳于右侧设置勾选栏。
+  - 公开版 `promptForgeData.json` 扩充 40 条去重策展词条（舞台/光影/姿势/衣装/构图/暗黑战损氛围）。
+- **自定义主题滚轮下拉框 (`CreativeHubView.tsx`, `styles.css`)**:
+  - 彻底移除原生 `<datalist>`，全部 5 个维度槽位升级为常显 `▾` 箭头、同主题配色、独立 `overflow-y: auto` + `overscroll-behavior: contain` 的自定义 `SlotCombobox`，鼠标无需悬停即可识别可选，滚轮丝滑滑动不与背景割裂。
+- **长驻 Python SQLite 只读 Worker 与零卡顿词库检索 (`unifiedLibraryService.ts`, `addonLoader.ts`, `index.ts`, `preload/index.ts`)**:
+  - 由单次 `execFile` 升级为长驻复用 Python SQLite 只读 Worker（`?mode=ro`、`PRAGMA query_only=ON`、`trusted_schema=OFF`），配合 `meta` 预统计、分类与分页内存缓存、索引直查及 `220ms` 搜索防抖；实测 49.5 万条扩展库 `status` 热读 `0.3ms`、分页查询 `0.5~1.9ms`。
+  - 扩展包 `manifest.json` 新增 `privateLibraryDbFile` 与 `privateLibraryMediaDir` 自动挂载支持（公开版保持零 `.db` 分发）。
+- **创作页常驻「全局画风 / 光影触发词」输入框 (`StudioView.tsx`, `styles.css`)**:
+  - 正面提示词上方新增常驻触发词卡片（`localStorage` 持久化），支持出图自动拼接、前置/后置切换、自动去重及 MOSS Layout JSON `summary.caption` 安全注入；从工坊/反推/漫画一键填入创作页时绝不清空。
+
+## v1.5.0
+- **完整图片反推 / 元数据解析升级 (`galleryScanner.ts`, `InterrogateView.tsx`, `index.ts`)**:
+  - 支持 **PNG / JPEG EXIF / WebP EXIF** 多格式与 **ComfyUI**（含 `Power Lora Loader (rgthree)`、`Lora Loader (LoraManager)`、UI `workflow` 回退）、**WebUI A1111/Forge**、**NovelAI** 元数据读取；支持 **`Ctrl+V` 直接粘贴剪贴板图片**。
+  - 完整展示底模 / CLIP / VAE / **LoRA × 权重** / 采样参数 / 尺寸，提供按名称或 Hash 搜索 Civitai、复制原文、复制底模与 LoRA、无元数据时自动 VLM 回退开关及 **「一键全套复刻进创作页」**。
+- **自定义配方多图预览相册 (`recipeStore.ts`, `RecipesView.tsx`, `types.ts`)**:
+  - 每条自建配方支持最多 **8 张**受管预览图轮播、缩略图切换、追加、删除与设为封面，完全向后兼容原有 `previewImage` 字段。
+- **原生 MIT 构图工坊 & 可选离线 Danbooru 词库抽卡 (`promptCraftData.ts`, `PromptCraftModal.tsx`, `danbooruDbService.ts`, `addonLoader.ts`)**:
+  - 原生适配 **`Luxvanyu/prompt-craft` (MIT)**：L1–L8 封面骨架与 SVG 线框预览、12 套题材道具/拟声词、9 段式英文 Prompt 编译、MOSS `abs_centralized` `yxyx` Layout JSON 编译与一键随机抽卡。
+  - 支持可选挂载本地只读 `danbooru.db`（通过 ComfyUI Python 内置 `sqlite3` `mode=ro` 只读查询，零额外依赖、零数据库内置分发），提供中/日/英角色、画师与标签检索及随机抽卡；扩展包 `manifest.json` 支持 `danbooruDbFile` 自动发现挂载。
+  - 左侧导航栏新增 **「工坊」** 直达按钮，创作页提示词栏并排显示 **「构图工坊」** 与 **「Danbooru 抽卡」** 双按钮。
+- **原生 MIT MOSS 漫画工作台与默认锁定分镜指南 (`mangaStudioEngine.ts`, `MangaStudioView.tsx`, `App.tsx`, `styles.css`)**:
+  - 原生适配 **`Lotus0614/moss-manga-studio` (MIT)**：左侧导航栏新增 **「漫画」** 独立页面，支持多页项目管理、JSON 导入导出、角色表、4 套起手分镜模板、16px 网格拖拽移动/缩放 SVG 画布、实时编译校验与 **「一键填入创作页（MOSS Layout）」**。
+  - 分镜参考面板内置通用分镜技巧，并将 **「成人向漫画分镜指南 (R18)」** 设为**默认锁定隐藏**（与内置提示词库一致：点击按钮自主解锁，开启老板键隐私模式强制重锁）。
+- **原生 MIT `ComfyUI-APP-MCP` 增强 (`mcpServer.ts`, `AboutModal.tsx`)**:
+  - 新增 `@{path}` / `@{file:///...}` / `@{data:...}` / `@{step:N}` 图片引用自动上传与串联解析。
+  - 新增 3 个 MCP 工具：`run_workflow_batch`、`compile_prompt_craft`、`compile_manga_page`。
+  - 「关于」页完整标注 4 项 MIT 上游开源致谢：`Luxvanyu/prompt-craft`、`Lotus0614/ComfyUI-Prompt-Gallery`、`Lotus0614/moss-manga-studio`、`Lotus0614/ComfyUI-APP-MCP`。
+
+## v1.4.0
+- **全局刷新、LoRA 隐私可见性与模型冲突防呆 (`index.ts`, `preload/index.ts`, `App.tsx`, `StudioView.tsx`, `QueuePopover.tsx`, `SettingsView.tsx`)**:
+  - 顶栏新增全局刷新按钮与 **`R` / `Alt+R`** 快捷键（输入框聚焦时自动屏蔽裸 `R`），一次联动重扫本地模型库、热刷新 ComfyUI `/object_info` 并刷新画廊与依赖检查，新加底模或 LoRA 无需重启引擎。
+  - LoRA 节点卡片与 `+ 添加 LoRA` 面板新增含敏感词 LoRA 的隐藏数量提示与一键「开启私密库显示」按钮（老板键隐私模式下自动隐藏），单 LoRA 过滤器升级支持空格多关键词与 `[R18]` 标识。
+  - 配方套用先匹配本地底模，遇不兼容残留底模或 CLIP 覆盖自动回滚至工作流原生默认值；模型卡片与生成前展示跨家族警告及一键回滚按钮，并在提交前拦截硬性 UNet ↔ CLIP 家族冲突。
+- **界面体验、成品存放路径与模型收录页码跳转 (`styles.css`, `ui.tsx`, `SettingsView.tsx`, `StudioView.tsx`, `GalleryView.tsx`, `ModelsView.tsx`)**:
+  - 外观弹窗与设置页新增 8 种字体预设（含本地自定义字体名）与 `12 / 13 / 14 / 15px` 四档字号切换，附带实时预览与持久化。
+  - 新增 `180ms` 零显存轻量页面切换淡入动画（适配 `prefers-reduced-motion`），保持创作页与反推页挂载状态不丢失。
+  - 新增快捷成品存放目录（`customExportDir` / `customExportMode`），支持移动省空间、复制双份或恢复默认，归档时防重名并校验文件大小，画廊支持双目录快捷切换且预览无缝衔接。
+  - 本地模型收录上下双分页栏与在线搜库新增输入页码直接跳转、`首页` / `末页` 快捷按钮、回车提交、页码夹紧与翻页自动回顶。
+  - 新增出图 / 出视频完成提示音（Web Audio API 零显存合成三档音色：`星铃和弦` / `水晶风铃` / `轻柔提示`，设置页可开关、调音量与试听，按任务 ID 去重，报错或中断不误响）。
+  - 优化启动引擎后的顶栏响应式布局（收紧间距、上调次要文字折叠断点并将红色「停止」按钮独立于滚动区），确保常见分辨率与缩放下按钮完整显示。
+  - 新增「作者推荐项目 · LightCC 光算云」原生推荐卡与侧栏底部轻量「云炼丹」弹窗（官方创作者邀请外链，纯调用系统默认浏览器打开，零 `<webview>` / 零 `<iframe>`）。
+- **多引擎工作流预设与编译器扩展 (`workflowCompiler.ts`, `builtinPresetStore.ts`, `baseModelClassifier.ts`, `qwen21Guardrails.ts`, `MultiRefSlotsPanel.tsx`)**:
+  - 内置工作流扩展至 49 套，涵盖 Qwen-Image-2.1 文生图 / RGBA / 单图多图修图 / 功能型 LoRA / 扩图 / 原生 PE 扩写 / 姿势迁移 / 三视图 / 九宫格分镜 / 换装 / 四格透明贴纸、Z-Image 极速出图与灰度上色接力、MOSS 骨骼控姿与多 LoRA 串联、多模型接力上色改字、商品白底图与老照片修复等。
+  - 编译器支持 `TextEncodeQwenImage21` V3 Autogrow、`TextGenerate` 原生 PE、`ModelPatchLoader` 依赖识别及 Qwen 2.1 防呆提醒。
+
 ## v1.3.1
 - **批测预处理与多参考图交互修复 (`StudioView.tsx`, `BatchSweepModal.tsx`, `MultiRefSlotsPanel.tsx`)**:
   - 固定种子单变量批测复用普通生成的参考图/局部重绘遮罩上传与 MOSS 坐标布局注入预处理，再锁定种子逐项入队。

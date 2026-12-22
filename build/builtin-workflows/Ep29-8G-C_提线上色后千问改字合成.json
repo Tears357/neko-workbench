@@ -1,0 +1,3557 @@
+{
+  "id": "ea290003-0720-49ba-8041-290000000003",
+  "revision": 0,
+  "last_node_id": 64,
+  "last_link_id": 81,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        55,
+        185
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "UNETLoader",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "moss_image_sft_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        55,
+        335
+      ],
+      "size": [
+        365,
+        146
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            4,
+            7
+          ]
+        }
+      ],
+      "title": "CLIPLoader",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3.5_9b_w4a8_gptq.safetensors",
+        "moss_image",
+        "default"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        55,
+        505
+      ],
+      "size": [
+        365,
+        98
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            6,
+            9,
+            17
+          ]
+        }
+      ],
+      "title": "VAELoader",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "flux2-vae.safetensors"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        480,
+        185
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "LoraLoaderModelOnly",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "moss_image_edit_lora_rank_64_bf16.safetensors",
+        1.0
+      ]
+    },
+    {
+      "id": 5,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        480,
+        375
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            11
+          ]
+        }
+      ],
+      "title": "LoraLoaderModelOnly",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+        1.0
+      ]
+    },
+    {
+      "id": 6,
+      "type": "LoadImage",
+      "pos": [
+        55,
+        650
+      ],
+      "size": [
+        365,
+        370
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "图 1 · 原图",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "ImageScale",
+      "pos": [
+        480,
+        665
+      ],
+      "size": [
+        365,
+        170
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            5,
+            8
+          ]
+        }
+      ],
+      "title": "统一画幅 · 竖图 896 × 1152",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        "lanczos",
+        896,
+        1152,
+        "disabled"
+      ]
+    },
+    {
+      "id": 8,
+      "type": "EmptyFlux2LatentImage",
+      "pos": [
+        480,
+        915
+      ],
+      "size": [
+        365,
+        146
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            14
+          ]
+        }
+      ],
+      "title": "EmptyFlux2LatentImage",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "EmptyFlux2LatentImage"
+      },
+      "widgets_values": [
+        896,
+        1152,
+        1
+      ]
+    },
+    {
+      "id": 9,
+      "type": "TextEncodeMOSSImageEdit",
+      "pos": [
+        905,
+        185
+      ],
+      "size": [
+        365,
+        310
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 4
+        },
+        {
+          "name": "images.image_0",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 5,
+          "label": "image_0"
+        },
+        {
+          "name": "images.image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 6,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            10
+          ]
+        }
+      ],
+      "title": "提线指令 · 保留布局和轮廓",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "TextEncodeMOSSImageEdit"
+      },
+      "widgets_values": [
+        "Turn this image into clean black ink line art on white paper. Preserve the composition, subject, details and lettering. No shading, no colors, no gray fills.",
+        "Moss-Image-Edit",
+        1.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "TextEncodeMOSSImageEdit",
+      "pos": [
+        905,
+        585
+      ],
+      "size": [
+        365,
+        310
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 7
+        },
+        {
+          "name": "images.image_0",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 8,
+          "label": "image_0"
+        },
+        {
+          "name": "images.image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 9,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            13
+          ]
+        }
+      ],
+      "title": "负向提示词",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "TextEncodeMOSSImageEdit"
+      },
+      "widgets_values": [
+        "color, gray shading, blurry outlines, watermark",
+        "Moss-Image-Edit",
+        1.0
+      ]
+    },
+    {
+      "id": 11,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1330,
+        185
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            12
+          ]
+        }
+      ],
+      "title": "清理显存",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 12,
+      "type": "KSampler",
+      "pos": [
+        1330,
+        315
+      ],
+      "size": [
+        365,
+        315
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 11
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 12
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 13
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            15
+          ]
+        }
+      ],
+      "title": "KSampler",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        290103,
+        "fixed",
+        4,
+        1.0,
+        "euler",
+        "sgm_uniform",
+        1.0
+      ]
+    },
+    {
+      "id": 13,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1330,
+        715
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            16
+          ]
+        }
+      ],
+      "title": "清理显存",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 14,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        1330,
+        855
+      ],
+      "size": [
+        365,
+        190
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 16
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            18,
+            22
+          ]
+        }
+      ],
+      "title": "VAEDecodeTiled",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled"
+      },
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 15,
+      "type": "SaveImage",
+      "pos": [
+        1755,
+        185
+      ],
+      "size": [
+        365,
+        355
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存本阶段结果 · 03 M",
+      "color": "#20485b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep29_Relay/03_line"
+      ]
+    },
+    {
+      "id": 16,
+      "type": "UNETLoader",
+      "pos": [
+        55,
+        1635
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            19
+          ]
+        }
+      ],
+      "title": "UNETLoader",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "krea2_turbo_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 17,
+      "type": "ModelAttentionBackend",
+      "pos": [
+        55,
+        1795
+      ],
+      "size": [
+        365,
+        98
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 19
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            20,
+            38
+          ]
+        }
+      ],
+      "title": "ModelAttentionBackend",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ModelAttentionBackend"
+      },
+      "widgets_values": [
+        "comfy kitchen attention"
+      ]
+    },
+    {
+      "id": 18,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        55,
+        1935
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            21
+          ]
+        }
+      ],
+      "title": "LoraLoaderModelOnly",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "krea2_lineart_edit_v1.safetensors",
+        0.85
+      ]
+    },
+    {
+      "id": 19,
+      "type": "Krea2OstrisEditModelPatch",
+      "pos": [
+        55,
+        2135
+      ],
+      "size": [
+        365,
+        98
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 21
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            34
+          ]
+        }
+      ],
+      "title": "结构锁定",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "Krea2OstrisEditModelPatch"
+      },
+      "widgets_values": [
+        true
+      ]
+    },
+    {
+      "id": 20,
+      "type": "CLIPLoader",
+      "pos": [
+        55,
+        2295
+      ],
+      "size": [
+        365,
+        146
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            26,
+            30
+          ]
+        }
+      ],
+      "title": "CLIPLoader",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_4b_fp8_scaled.safetensors",
+        "krea2",
+        "default"
+      ]
+    },
+    {
+      "id": 21,
+      "type": "VAELoader",
+      "pos": [
+        55,
+        2475
+      ],
+      "size": [
+        365,
+        98
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            25,
+            44
+          ]
+        }
+      ],
+      "title": "VAELoader",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "qwen_image_vae.safetensors"
+      ]
+    },
+    {
+      "id": 22,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        480,
+        1495
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 22
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            46
+          ]
+        }
+      ],
+      "title": "交接 · 卸载上一阶段模型",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 23,
+      "type": "ImageScale",
+      "pos": [
+        480,
+        1775
+      ],
+      "size": [
+        365,
+        170
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 23
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            24
+          ]
+        }
+      ],
+      "title": "统一画幅 · 竖图 896 × 1152",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        "lanczos",
+        896,
+        1152,
+        "center"
+      ]
+    },
+    {
+      "id": 24,
+      "type": "VAEEncodeTiled",
+      "pos": [
+        480,
+        2015
+      ],
+      "size": [
+        365,
+        190
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pixels",
+          "type": "IMAGE",
+          "link": 24
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 25
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            29
+          ]
+        }
+      ],
+      "title": "VAEEncodeTiled",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAEEncodeTiled"
+      },
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 25,
+      "type": "TextEncodeKrea2OstrisEdit",
+      "pos": [
+        905,
+        1635
+      ],
+      "size": [
+        365,
+        290
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 26
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 27,
+          "shape": 7
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "image3",
+          "type": "IMAGE",
+          "link": null,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            28
+          ]
+        }
+      ],
+      "title": "上色描述 ① · 请与 ② 同步修改",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "TextEncodeKrea2OstrisEdit"
+      },
+      "widgets_values": [
+        "Watercolor illustration, warm daylight, cherry blossoms, warm timber and soft ivory details, muted pink and green, preserve the exact scene, composition, lettering and fine contours of the original line drawing."
+      ]
+    },
+    {
+      "id": 26,
+      "type": "ReferenceLatent",
+      "pos": [
+        905,
+        1990
+      ],
+      "size": [
+        365,
+        94
+      ],
+      "flags": {},
+      "order": 25,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 28
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "link": 29,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            31,
+            35
+          ]
+        }
+      ],
+      "title": "全幅结构参考",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ReferenceLatent"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 27,
+      "type": "CLIPTextEncode",
+      "pos": [
+        905,
+        2160
+      ],
+      "size": [
+        365,
+        290
+      ],
+      "flags": {},
+      "order": 26,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 30
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            32,
+            33
+          ]
+        }
+      ],
+      "title": "上色描述 ② · 最后两步",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "Watercolor illustration, warm daylight, cherry blossoms, warm timber and soft ivory details, muted pink and green, preserve the exact scene, composition, lettering and fine contours of the original line drawing."
+      ]
+    },
+    {
+      "id": 28,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        1330,
+        1635
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 27,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 31
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            36
+          ]
+        }
+      ],
+      "title": "ConditioningZeroOut",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 29,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        1330,
+        1815
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 28,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            40
+          ]
+        }
+      ],
+      "title": "ConditioningZeroOut",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 30,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1330,
+        1985
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 29,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 33
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            39
+          ]
+        }
+      ],
+      "title": "清理显存",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 31,
+      "type": "EmptyLatentImage",
+      "pos": [
+        480,
+        2275
+      ],
+      "size": [
+        365,
+        146
+      ],
+      "flags": {},
+      "order": 30,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            37
+          ]
+        }
+      ],
+      "title": "EmptyLatentImage",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "EmptyLatentImage"
+      },
+      "widgets_values": [
+        896,
+        1152,
+        1
+      ]
+    },
+    {
+      "id": 32,
+      "type": "KSamplerAdvanced",
+      "pos": [
+        1330,
+        2145
+      ],
+      "size": [
+        365,
+        380
+      ],
+      "flags": {},
+      "order": 31,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 34
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 35
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 36
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 37
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            41
+          ]
+        }
+      ],
+      "title": "分段采样 · 0 → 8 锁结构",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "KSamplerAdvanced"
+      },
+      "widgets_values": [
+        "enable",
+        290104,
+        "fixed",
+        10,
+        1.0,
+        "euler_ancestral",
+        "simple",
+        0,
+        8,
+        "enable"
+      ]
+    },
+    {
+      "id": 33,
+      "type": "KSamplerAdvanced",
+      "pos": [
+        1755,
+        1635
+      ],
+      "size": [
+        365,
+        380
+      ],
+      "flags": {},
+      "order": 32,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 38
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 39
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 40
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 41
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            42
+          ]
+        }
+      ],
+      "title": "分段采样 · 8 → 10 细化",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "KSamplerAdvanced"
+      },
+      "widgets_values": [
+        "disable",
+        290104,
+        "fixed",
+        10,
+        1.0,
+        "euler_ancestral",
+        "simple",
+        8,
+        10,
+        "disable"
+      ]
+    },
+    {
+      "id": 34,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        1755,
+        2100
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 33,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 42
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            43
+          ]
+        }
+      ],
+      "title": "清理显存",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 35,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        1755,
+        2255
+      ],
+      "size": [
+        365,
+        190
+      ],
+      "flags": {},
+      "order": 34,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 43
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 44
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            45,
+            59
+          ]
+        }
+      ],
+      "title": "VAEDecodeTiled",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled"
+      },
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 36,
+      "type": "SaveImage",
+      "pos": [
+        2180,
+        1635
+      ],
+      "size": [
+        365,
+        355
+      ],
+      "flags": {},
+      "order": 35,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 45
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存本阶段结果 · 03 K",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep29_Relay/03_color"
+      ]
+    },
+    {
+      "id": 37,
+      "type": "ImageInvert",
+      "pos": [
+        480,
+        1635
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 36,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 46
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            23,
+            27
+          ]
+        }
+      ],
+      "title": "白底转为黑底白线",
+      "color": "#3c3768",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ImageInvert"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 38,
+      "type": "UNETLoader",
+      "pos": [
+        55,
+        2805
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 37,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            47
+          ]
+        }
+      ],
+      "title": "UNETLoader",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 39,
+      "type": "CLIPLoader",
+      "pos": [
+        55,
+        2975
+      ],
+      "size": [
+        365,
+        146
+      ],
+      "flags": {},
+      "order": 38,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            60
+          ]
+        }
+      ],
+      "title": "CLIPLoader",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_8b_w4a8.safetensors",
+        "qwen_image",
+        "default"
+      ]
+    },
+    {
+      "id": 40,
+      "type": "VAELoader",
+      "pos": [
+        55,
+        3150
+      ],
+      "size": [
+        365,
+        98
+      ],
+      "flags": {},
+      "order": 39,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            57,
+            61
+          ]
+        }
+      ],
+      "title": "VAELoader",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    {
+      "id": 41,
+      "type": "QwenImage21Cache",
+      "pos": [
+        55,
+        3315
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 40,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 47
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            48
+          ]
+        }
+      ],
+      "title": "双图 CPU 缓存",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "QwenImage21Cache"
+      },
+      "widgets_values": [
+        "cpu",
+        "default"
+      ]
+    },
+    {
+      "id": 42,
+      "type": "CFGGuider",
+      "pos": [
+        905,
+        3255
+      ],
+      "size": [
+        365,
+        138
+      ],
+      "flags": {},
+      "order": 41,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 48
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 49
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 50
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "slot_index": 0,
+          "links": [
+            52
+          ]
+        }
+      ],
+      "title": "CFGGuider",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 43,
+      "type": "RandomNoise",
+      "pos": [
+        905,
+        3445
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 42,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "slot_index": 0,
+          "links": [
+            51
+          ]
+        }
+      ],
+      "title": "RandomNoise",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        290101,
+        "fixed"
+      ]
+    },
+    {
+      "id": 44,
+      "type": "KSamplerSelect",
+      "pos": [
+        905,
+        3595
+      ],
+      "size": [
+        365,
+        98
+      ],
+      "flags": {},
+      "order": 43,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "slot_index": 0,
+          "links": [
+            53
+          ]
+        }
+      ],
+      "title": "KSamplerSelect",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "euler"
+      ]
+    },
+    {
+      "id": 45,
+      "type": "ManualSigmas",
+      "pos": [
+        905,
+        3730
+      ],
+      "size": [
+        365,
+        98
+      ],
+      "flags": {},
+      "order": 44,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "slot_index": 0,
+          "links": [
+            54
+          ]
+        }
+      ],
+      "title": "ManualSigmas",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ManualSigmas"
+      },
+      "widgets_values": [
+        "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+      ]
+    },
+    {
+      "id": 46,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1330,
+        2805
+      ],
+      "size": [
+        365,
+        180
+      ],
+      "flags": {},
+      "order": 45,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 51
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 52
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 53
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 54
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 55
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            56
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "SamplerCustomAdvanced",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 47,
+      "type": "VAEDecode",
+      "pos": [
+        1330,
+        3090
+      ],
+      "size": [
+        365,
+        94
+      ],
+      "flags": {},
+      "order": 46,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 56
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 57
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            58,
+            65
+          ]
+        }
+      ],
+      "title": "VAEDecode",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 48,
+      "type": "SaveImage",
+      "pos": [
+        1330,
+        3265
+      ],
+      "size": [
+        365,
+        355
+      ],
+      "flags": {},
+      "order": 47,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 58
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存本阶段结果 · 03 Q",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep29_Relay/03_edit"
+      ]
+    },
+    {
+      "id": 49,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        480,
+        2805
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 48,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 59
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            62
+          ]
+        }
+      ],
+      "title": "交接 · 卸载上一阶段模型",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 50,
+      "type": "LoadImage",
+      "pos": [
+        480,
+        3265
+      ],
+      "size": [
+        365,
+        370
+      ],
+      "flags": {},
+      "order": 49,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            64
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "图 2 · 上传要替换的元素",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 51,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        905,
+        2805
+      ],
+      "size": [
+        365,
+        370
+      ],
+      "flags": {},
+      "order": 50,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 60
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 61,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 62,
+          "label": "image_1"
+        },
+        {
+          "name": "images.image_2",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 63,
+          "label": "image_2"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            49
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            50
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 2,
+          "links": [
+            55
+          ]
+        }
+      ],
+      "title": "改字指令 · 替换示例中的新旧文案",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "保留图1手绘水彩插画风格、屋顶、门窗、樱花与原有排版。将招牌上的字改为金色中文“星夜茶屋”。仅在原位置把桌边左侧白字改为上下两行，第一行“夜樱限定”，第二行“樱花冷萃”。最下方横排黑字原位改为“每日鲜萃现泡 · 欢迎品鉴”。用图2的圆肚玻璃杯、粉色樱花茶和薄荷叶替换桌上的绿茶，匹配水彩画风，杯底贴合桌面。不要额外增加文字。",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 52,
+      "type": "ImageFromBatch",
+      "pos": [
+        480,
+        3715
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 51,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 64
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            63
+          ]
+        }
+      ],
+      "title": "图 2 · 取首帧作为独立元素",
+      "color": "#234c42",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ImageFromBatch"
+      },
+      "widgets_values": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": 53,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        55,
+        4115
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 52,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 65
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            66
+          ]
+        }
+      ],
+      "title": "交接 · 卸载上一阶段模型",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 54,
+      "type": "UNETLoader",
+      "pos": [
+        55,
+        4590
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 53,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            70,
+            72
+          ]
+        }
+      ],
+      "title": "UNETLoader",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "seedvr2_7b_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 55,
+      "type": "VAELoader",
+      "pos": [
+        55,
+        4755
+      ],
+      "size": [
+        365,
+        98
+      ],
+      "flags": {},
+      "order": 54,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            69,
+            78
+          ]
+        }
+      ],
+      "title": "VAELoader",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "ema_vae_fp16.safetensors"
+      ]
+    },
+    {
+      "id": 56,
+      "type": "ImageScaleBy",
+      "pos": [
+        480,
+        4115
+      ],
+      "size": [
+        365,
+        122
+      ],
+      "flags": {},
+      "order": 55,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 66
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            67,
+            80
+          ]
+        }
+      ],
+      "title": "两倍放大 · Lanczos",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "ImageScaleBy"
+      },
+      "widgets_values": [
+        "lanczos",
+        2.0
+      ]
+    },
+    {
+      "id": 57,
+      "type": "SeedVR2Preprocess",
+      "pos": [
+        480,
+        4285
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 56,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "resized_images",
+          "type": "IMAGE",
+          "link": 67
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            68
+          ]
+        }
+      ],
+      "title": "SeedVR2Preprocess",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "SeedVR2Preprocess"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 58,
+      "type": "VAEEncodeTiled",
+      "pos": [
+        480,
+        4460
+      ],
+      "size": [
+        365,
+        190
+      ],
+      "flags": {},
+      "order": 57,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "pixels",
+          "type": "IMAGE",
+          "link": 68
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 69
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            71,
+            75
+          ]
+        }
+      ],
+      "title": "VAEEncodeTiled",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAEEncodeTiled"
+      },
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 59,
+      "type": "SeedVR2Conditioning",
+      "pos": [
+        480,
+        4715
+      ],
+      "size": [
+        365,
+        94
+      ],
+      "flags": {},
+      "order": 58,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 70
+        },
+        {
+          "name": "vae_conditioning",
+          "type": "LATENT",
+          "link": 71
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            73
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            74
+          ]
+        }
+      ],
+      "title": "SeedVR2Conditioning",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "SeedVR2Conditioning"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 60,
+      "type": "KSampler",
+      "pos": [
+        905,
+        4115
+      ],
+      "size": [
+        365,
+        315
+      ],
+      "flags": {},
+      "order": 59,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 72
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 73
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 74
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 75
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            76
+          ]
+        }
+      ],
+      "title": "KSampler",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        290102,
+        "fixed",
+        1,
+        1.0,
+        "euler",
+        "simple",
+        1.0
+      ]
+    },
+    {
+      "id": 61,
+      "type": "easy cleanGpuUsed",
+      "pos": [
+        905,
+        4515
+      ],
+      "size": [
+        365,
+        74
+      ],
+      "flags": {},
+      "order": 60,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 76
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            77
+          ]
+        }
+      ],
+      "title": "清理显存",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 62,
+      "type": "VAEDecodeTiled",
+      "pos": [
+        905,
+        4675
+      ],
+      "size": [
+        365,
+        190
+      ],
+      "flags": {},
+      "order": 61,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 77
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 78
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            79
+          ]
+        }
+      ],
+      "title": "VAEDecodeTiled",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled"
+      },
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ]
+    },
+    {
+      "id": 63,
+      "type": "SeedVR2PostProcessing",
+      "pos": [
+        1330,
+        4115
+      ],
+      "size": [
+        365,
+        118
+      ],
+      "flags": {},
+      "order": 62,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 79
+        },
+        {
+          "name": "original_resized_images",
+          "type": "IMAGE",
+          "link": 80
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            81
+          ]
+        }
+      ],
+      "title": "SeedVR2PostProcessing",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "SeedVR2PostProcessing"
+      },
+      "widgets_values": [
+        "lab"
+      ]
+    },
+    {
+      "id": 64,
+      "type": "SaveImage",
+      "pos": [
+        1330,
+        4315
+      ],
+      "size": [
+        365,
+        355
+      ],
+      "flags": {},
+      "order": 63,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 81
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存本阶段结果 · 03 S",
+      "color": "#53324b",
+      "bgcolor": "#182431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep29_Relay/03_2x"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      4,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      4,
+      0,
+      5,
+      0,
+      "MODEL"
+    ],
+    [
+      3,
+      6,
+      0,
+      7,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      2,
+      0,
+      9,
+      0,
+      "CLIP"
+    ],
+    [
+      5,
+      7,
+      0,
+      9,
+      1,
+      "IMAGE"
+    ],
+    [
+      6,
+      3,
+      0,
+      9,
+      3,
+      "VAE"
+    ],
+    [
+      7,
+      2,
+      0,
+      10,
+      0,
+      "CLIP"
+    ],
+    [
+      8,
+      7,
+      0,
+      10,
+      1,
+      "IMAGE"
+    ],
+    [
+      9,
+      3,
+      0,
+      10,
+      3,
+      "VAE"
+    ],
+    [
+      10,
+      9,
+      0,
+      11,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      11,
+      5,
+      0,
+      12,
+      0,
+      "MODEL"
+    ],
+    [
+      12,
+      11,
+      0,
+      12,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      13,
+      10,
+      0,
+      12,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      14,
+      8,
+      0,
+      12,
+      3,
+      "LATENT"
+    ],
+    [
+      15,
+      12,
+      0,
+      13,
+      0,
+      "LATENT"
+    ],
+    [
+      16,
+      13,
+      0,
+      14,
+      0,
+      "LATENT"
+    ],
+    [
+      17,
+      3,
+      0,
+      14,
+      1,
+      "VAE"
+    ],
+    [
+      18,
+      14,
+      0,
+      15,
+      0,
+      "IMAGE"
+    ],
+    [
+      19,
+      16,
+      0,
+      17,
+      0,
+      "MODEL"
+    ],
+    [
+      20,
+      17,
+      0,
+      18,
+      0,
+      "MODEL"
+    ],
+    [
+      21,
+      18,
+      0,
+      19,
+      0,
+      "MODEL"
+    ],
+    [
+      22,
+      14,
+      0,
+      22,
+      0,
+      "IMAGE"
+    ],
+    [
+      23,
+      37,
+      0,
+      23,
+      0,
+      "IMAGE"
+    ],
+    [
+      24,
+      23,
+      0,
+      24,
+      0,
+      "IMAGE"
+    ],
+    [
+      25,
+      21,
+      0,
+      24,
+      1,
+      "VAE"
+    ],
+    [
+      26,
+      20,
+      0,
+      25,
+      0,
+      "CLIP"
+    ],
+    [
+      27,
+      37,
+      0,
+      25,
+      2,
+      "IMAGE"
+    ],
+    [
+      28,
+      25,
+      0,
+      26,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      29,
+      24,
+      0,
+      26,
+      1,
+      "LATENT"
+    ],
+    [
+      30,
+      20,
+      0,
+      27,
+      0,
+      "CLIP"
+    ],
+    [
+      31,
+      26,
+      0,
+      28,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      32,
+      27,
+      0,
+      29,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      33,
+      27,
+      0,
+      30,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      34,
+      19,
+      0,
+      32,
+      0,
+      "MODEL"
+    ],
+    [
+      35,
+      26,
+      0,
+      32,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      36,
+      28,
+      0,
+      32,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      37,
+      31,
+      0,
+      32,
+      3,
+      "LATENT"
+    ],
+    [
+      38,
+      17,
+      0,
+      33,
+      0,
+      "MODEL"
+    ],
+    [
+      39,
+      30,
+      0,
+      33,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      40,
+      29,
+      0,
+      33,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      41,
+      32,
+      0,
+      33,
+      3,
+      "LATENT"
+    ],
+    [
+      42,
+      33,
+      0,
+      34,
+      0,
+      "LATENT"
+    ],
+    [
+      43,
+      34,
+      0,
+      35,
+      0,
+      "LATENT"
+    ],
+    [
+      44,
+      21,
+      0,
+      35,
+      1,
+      "VAE"
+    ],
+    [
+      45,
+      35,
+      0,
+      36,
+      0,
+      "IMAGE"
+    ],
+    [
+      46,
+      22,
+      0,
+      37,
+      0,
+      "IMAGE"
+    ],
+    [
+      47,
+      38,
+      0,
+      41,
+      0,
+      "MODEL"
+    ],
+    [
+      48,
+      41,
+      0,
+      42,
+      0,
+      "MODEL"
+    ],
+    [
+      49,
+      51,
+      0,
+      42,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      50,
+      51,
+      1,
+      42,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      51,
+      43,
+      0,
+      46,
+      0,
+      "NOISE"
+    ],
+    [
+      52,
+      42,
+      0,
+      46,
+      1,
+      "GUIDER"
+    ],
+    [
+      53,
+      44,
+      0,
+      46,
+      2,
+      "SAMPLER"
+    ],
+    [
+      54,
+      45,
+      0,
+      46,
+      3,
+      "SIGMAS"
+    ],
+    [
+      55,
+      51,
+      2,
+      46,
+      4,
+      "LATENT"
+    ],
+    [
+      56,
+      46,
+      0,
+      47,
+      0,
+      "LATENT"
+    ],
+    [
+      57,
+      40,
+      0,
+      47,
+      1,
+      "VAE"
+    ],
+    [
+      58,
+      47,
+      0,
+      48,
+      0,
+      "IMAGE"
+    ],
+    [
+      59,
+      35,
+      0,
+      49,
+      0,
+      "IMAGE"
+    ],
+    [
+      60,
+      39,
+      0,
+      51,
+      0,
+      "CLIP"
+    ],
+    [
+      61,
+      40,
+      0,
+      51,
+      1,
+      "VAE"
+    ],
+    [
+      62,
+      49,
+      0,
+      51,
+      2,
+      "IMAGE"
+    ],
+    [
+      63,
+      52,
+      0,
+      51,
+      3,
+      "IMAGE"
+    ],
+    [
+      64,
+      50,
+      0,
+      52,
+      0,
+      "IMAGE"
+    ],
+    [
+      65,
+      47,
+      0,
+      53,
+      0,
+      "IMAGE"
+    ],
+    [
+      66,
+      53,
+      0,
+      56,
+      0,
+      "IMAGE"
+    ],
+    [
+      67,
+      56,
+      0,
+      57,
+      0,
+      "IMAGE"
+    ],
+    [
+      68,
+      57,
+      0,
+      58,
+      0,
+      "IMAGE"
+    ],
+    [
+      69,
+      55,
+      0,
+      58,
+      1,
+      "VAE"
+    ],
+    [
+      70,
+      54,
+      0,
+      59,
+      0,
+      "MODEL"
+    ],
+    [
+      71,
+      58,
+      0,
+      59,
+      1,
+      "LATENT"
+    ],
+    [
+      72,
+      54,
+      0,
+      60,
+      0,
+      "MODEL"
+    ],
+    [
+      73,
+      59,
+      0,
+      60,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      74,
+      59,
+      1,
+      60,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      75,
+      58,
+      0,
+      60,
+      3,
+      "LATENT"
+    ],
+    [
+      76,
+      60,
+      0,
+      61,
+      0,
+      "LATENT"
+    ],
+    [
+      77,
+      61,
+      0,
+      62,
+      0,
+      "LATENT"
+    ],
+    [
+      78,
+      55,
+      0,
+      62,
+      1,
+      "VAE"
+    ],
+    [
+      79,
+      62,
+      0,
+      63,
+      0,
+      "IMAGE"
+    ],
+    [
+      80,
+      56,
+      0,
+      63,
+      1,
+      "IMAGE"
+    ],
+    [
+      81,
+      63,
+      0,
+      64,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "MOSS · 原图转黑白线稿",
+      "bounding": [
+        25,
+        85,
+        2145,
+        1260
+      ],
+      "color": "#20485b",
+      "font_size": 25,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "Krea2 · 水彩上色 / 两段结构控制",
+      "bounding": [
+        25,
+        1395,
+        2570,
+        1260
+      ],
+      "color": "#3c3768",
+      "font_size": 25,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "千问 2.1 · 逐行改字与双图合成（非商业研究）",
+      "bounding": [
+        25,
+        2705,
+        1720,
+        1260
+      ],
+      "color": "#234c42",
+      "font_size": 25,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "SeedVR2 · 两倍超分 · 默认旁路，选中本组全部节点后 Ctrl+B 启用",
+      "bounding": [
+        25,
+        4015,
+        1720,
+        1260
+      ],
+      "color": "#53324b",
+      "font_size": 25,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.56,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

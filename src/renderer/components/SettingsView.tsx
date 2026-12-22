@@ -9,6 +9,7 @@ import type {
   AppUpdateProgress,
   ComfyConfig,
   ComfyLiveObjectInfo,
+  CompletionSoundConfig,
   K2GitHubUpdateInfo,
   K2PluginInstallProgress,
   K2PluginStatus,
@@ -20,9 +21,17 @@ import type {
   SplashConfig,
   UpscaleConfig
 } from '../../shared/types';
-import { PrecisionSlider, SectionLabel, ToggleSwitch } from './ui';
+import {
+  AuthorRecommendedCard, FontSettings, playCompletionSound, PrecisionSlider, SectionLabel, ToggleSwitch
+} from './ui';
+
+import { DanbooruMount } from './PromptCraftModal';
 
 interface Props {
+  onMountDb: (path: string) => void;
+  onOpenDictionary: () => void;
+  onGlobalRefresh?: () => Promise<void>;
+  globalModels?: ModelScanResult | null;
   config: ComfyConfig | null;
   addon: PrivateAddonState | null;
   splashVideoCount: number;
@@ -37,6 +46,9 @@ interface Props {
 }
 
 export const SettingsView: React.FC<Props> = ({
+  onMountDb, onOpenDictionary,
+  onGlobalRefresh,
+  globalModels,
   config,
   addon,
   splashVideoCount,
@@ -72,10 +84,16 @@ export const SettingsView: React.FC<Props> = ({
   const [aliasSourceInput, setAliasSourceInput] = useState('');
   const [aliasTargetInput, setAliasTargetInput] = useState('');
   const splashSaveTimerRef = useRef<number | null>(null);
+  const pendingVolume = useRef<number | null>(null);
 
   useEffect(() => {
-    setDraft(config);
+    setDraft(prev => prev && config && prev.danbooruDbPath !== config.danbooruDbPath
+      ? { ...prev, danbooruDbPath: config.danbooruDbPath } : config);
   }, [config]);
+
+  useEffect(() => {
+    if (globalModels) setModelScanPreview(globalModels);
+  }, [globalModels]);
 
   const refreshAgentClients = async () => {
     try {
@@ -120,6 +138,10 @@ export const SettingsView: React.FC<Props> = ({
 
   const splashEnabled = draft.splash?.enabled !== false;
   const splashVolume = draft.splash?.volume ?? 0.35;
+  const sound: CompletionSoundConfig = draft.completionSound ?? {
+    enabled: true, tone: 'chime', volume: 0.45
+  };
+  const volumePercent = Math.round(sound.volume * 100);
   const upscaleCfg: UpscaleConfig = {
     imageWorkflowPath: draft.upscale?.imageWorkflowPath || '',
     videoWorkflowPath: draft.upscale?.videoWorkflowPath || '',
@@ -199,6 +221,28 @@ export const SettingsView: React.FC<Props> = ({
     }
   };
 
+  const saveSound = (patch: Partial<CompletionSoundConfig>) => {
+    void persistImmediatePatch({ completionSound: { ...sound, ...patch } });
+  };
+  const commitVolume = () => {
+    if (pendingVolume.current === null) return;
+    saveSound({ volume: pendingVolume.current });
+    pendingVolume.current = null;
+  };
+
+  const directoryActions = (key: 'inputDir' | 'outputDir' | 'customExportDir') => (
+    <div className="compact-actions">
+      <button className="btn btn-sm" onClick={async () => {
+        const dir = await window.workbench.pickDirectory('选择目录');
+        if (dir) setDraft({ ...draft, [key]: dir });
+      }}>选择目录</button>
+      <button className="btn btn-sm" disabled={!draft[key]} onClick={async () => {
+        const error = await window.workbench.openModelFolder(draft[key] || '');
+        if (error) onNotify(error);
+      }}>打开</button>
+    </div>
+  );
+
   const handleSave = async () => {
     const saved = await window.workbench.saveConfig(draft);
     onConfigSaved(saved);
@@ -230,6 +274,39 @@ export const SettingsView: React.FC<Props> = ({
             </button>
             <button type="button" className="btn btn-sm" onClick={onOpenAppearanceModal}>
               <Palette size={12} /> 打开主题配色与背景设置
+            </button>
+          </div>
+        </div>
+        <FontSettings appearance={draft.appearance} onChange={(appearance) => setDraft({ ...draft, appearance })} />
+        <div className="compact-actions">
+          <button className="btn btn-sm" onClick={() => void handleSave()}>保存字体设置</button>
+        </div>
+        <div className="card-soft">
+          <div className="switch-row">
+            <strong>出图 / 出视频完成提示音</strong>
+            <ToggleSwitch label="出图 / 出视频完成提示音" checked={sound.enabled}
+              onChange={(enabled) => saveSound({ enabled })} />
+          </div>
+          <div className="compact-actions">
+            <select className="select" aria-label="提示音音色" style={{ width: 'auto' }} value={sound.tone}
+              onChange={(e) => saveSound({ tone: e.target.value as CompletionSoundConfig['tone'] })}>
+              <option value="chime">星铃和弦</option>
+              <option value="bell">水晶风铃</option>
+              <option value="soft">轻柔提示</option>
+            </select>
+            <label htmlFor="completion-volume" className="tabular">音量 {volumePercent}%</label>
+            <input id="completion-volume" type="range" className="atelier-range"
+              min={0} max={100} step={1} value={volumePercent}
+              style={{ '--pct': volumePercent + '%', minWidth: 100 } as React.CSSProperties}
+              onChange={(e) => {
+                const volume = e.target.valueAsNumber / 100;
+                pendingVolume.current = volume;
+                setDraft({ ...draft, completionSound: { ...sound, volume } });
+              }}
+              onPointerUp={commitVolume} onPointerCancel={commitVolume}
+              onKeyUp={commitVolume} onBlur={commitVolume} />
+            <button type="button" className="btn btn-sm" onClick={() => playCompletionSound(sound.tone, sound.volume)}>
+              <Volume2 size={13} /> 试听
             </button>
           </div>
         </div>
@@ -803,6 +880,8 @@ export const SettingsView: React.FC<Props> = ({
         )}
       </div>
 
+      <AuthorRecommendedCard compact />
+
       <div className="card">
         <div className="card-title">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -810,7 +889,7 @@ export const SettingsView: React.FC<Props> = ({
             工作台版本与 GitHub 自动更新
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.3.1'}</span>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.4.0'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
             <button type="button" className="btn btn-sm" onClick={onOpenAboutModal}>
               <Info size={12} /> 关于 · 许可与鸣谢
@@ -1479,6 +1558,10 @@ export const SettingsView: React.FC<Props> = ({
           />
         </div>
 
+        <SectionLabel title="Danbooru 离线词库" />
+        <DanbooruMount path={config?.danbooruDbPath} onMount={onMountDb}/>
+        <button className="btn btn-sm" onClick={onOpenDictionary}>打开词库检索与随机抽卡</button>
+
         <SectionLabel title="共享资产目录" />
         <div className="field">
           <label>共享模型目录（支持 ComfyUI-Shared\models 或外层共享目录）</label>
@@ -1597,6 +1680,7 @@ export const SettingsView: React.FC<Props> = ({
               value={draft.inputDir}
               onChange={(e) => setDraft({ ...draft, inputDir: e.target.value })}
             />
+            {directoryActions('inputDir')}
           </div>
           <div className="field">
             <label>输出目录 (output)</label>
@@ -1605,9 +1689,25 @@ export const SettingsView: React.FC<Props> = ({
               value={draft.outputDir}
               onChange={(e) => setDraft({ ...draft, outputDir: e.target.value })}
             />
+            {directoryActions('outputDir')}
           </div>
         </div>
 
+        <div className="field">
+          <label>快捷成品存放目录</label>
+          <input className="input" value={draft.customExportDir || ''} placeholder="留空使用默认输出目录"
+            onChange={(e) => setDraft({ ...draft, customExportDir: e.target.value })} />
+          <div className="compact-actions">
+            {directoryActions('customExportDir')}
+            <select className="select" aria-label="成品存放模式" style={{ width: 'auto' }}
+              value={draft.customExportMode || 'off'} onChange={(e) =>
+                setDraft({ ...draft, customExportMode: e.target.value as ComfyConfig['customExportMode'] })}>
+              <option value="off">关闭</option>
+              <option value="move">移动省空间</option>
+              <option value="copy">复制双份</option>
+            </select>
+          </div>
+        </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6 }}>
           <button className="btn btn-primary" onClick={() => void handleSave()}>
             <Save size={13} /> 保存配置
@@ -1629,6 +1729,11 @@ export const SettingsView: React.FC<Props> = ({
             onClick={async () => {
               setRefreshingNodes(true);
               try {
+                if (onGlobalRefresh) {
+                  await onGlobalRefresh();
+                  setLiveInfo(await window.workbench.getComfyObjectInfo());
+                  return;
+                }
                 const res = await window.workbench.refreshComfyNodes();
                 if (res.ok) {
                   setRefreshedNodeCount(res.nodeCount);

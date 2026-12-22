@@ -1,0 +1,769 @@
+{
+  "id": "e26a0001-7b4d-4d8a-9c52-260000000001",
+  "revision": 0,
+  "last_node_id": 17,
+  "last_link_id": 21,
+  "nodes": [
+    {
+      "id": 90,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        -240
+      ],
+      "size": [
+        1540,
+        195
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "title": "第 26 期 · Qwen-Image-2.1 功能型 LoRA 多槽搭配（空槽占位版）",
+      "color": "#16354d",
+      "bgcolor": "#1b3a54",
+      "widgets_values": [
+        "## Qwen-Image-2.1 功能型 LoRA 多槽自由搭配（8GB 公开合规版）\n- **授权协议**：**Qwen Research License（仅限研究与非商业用途）**。\n- **适用硬件**：NVIDIA 8GB 显存及以上 + 32GB 内存及以上；运行环境：ComfyUI ≥ 0.43.2。\n- **实测推荐强度**：万物移除 `0.80`（非目标区漂移由 `8.04` 降至 `2.60`）；换头 `bfs_head_v1.1` `0.85~1.00`（单挂 `49.5s`，可叠 `一致性无偏移 0.50` 将服装背景漂移再降 `56.8%`）；换身 `bfs_body_swap_v1.0` `0.85`（建议同画风双图）。\n- **核心防呆边界**：1) 做大面积物体移除时关闭一致性 LoRA；2) 换头/换身须开启「图 2 参考图」(`mode: 0`) 并保持 `<image1>` 为底图、`<image2>` 为替换源，提示词开头加 `head_swap:` 或 `body_swap:`；3) 严禁混挂旧代 `20B Qwen-Image / Edit-2511` 权重。\n- **插件兼容**：预设 `Power Lora Loader (rgthree)` 空槽面板（CLIP 悬空仅连 MODEL）；在 **猫猫工作台** 内免装 `rgthree-comfy` 亦可自动编译降级为原生 `LoraLoaderModelOnly` 链。"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        340,
+        82
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "主模型加载 (Qwen2.1-Turbo INT8)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        40,
+        170
+      ],
+      "size": [
+        340,
+        106
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "文本编码器 (Qwen3-VL 8B W4A8 原生)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_8b_w4a8.safetensors",
+        "qwen_image",
+        "default"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        40,
+        320
+      ],
+      "size": [
+        340,
+        58
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            3,
+            4
+          ]
+        }
+      ],
+      "title": "64通道原生 RGBA VAE",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "Power Lora Loader (rgthree)",
+      "pos": [
+        440,
+        40
+      ],
+      "size": [
+        380,
+        240
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        },
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "shape": 7,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": []
+        }
+      ],
+      "title": "功能型 LoRA 多槽面板 (纯 DiT · 默认全关闭空槽)",
+      "color": "#27272a",
+      "bgcolor": "#18181b",
+      "properties": {
+        "Node name for S&R": "Power Lora Loader (rgthree)",
+        "Show Strengths": "Single Strength"
+      },
+      "widgets_values": [
+        {},
+        {
+          "type": "PowerLoraHeaderWidget"
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0.8,
+          "strengthTwo": null
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0.8,
+          "strengthTwo": null
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0.85,
+          "strengthTwo": null
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0.85,
+          "strengthTwo": null
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0.5,
+          "strengthTwo": null
+        },
+        {}
+      ]
+    },
+    {
+      "id": 5,
+      "type": "QwenImage21Cache",
+      "pos": [
+        880,
+        40
+      ],
+      "size": [
+        280,
+        82
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "title": "Qwen 2.1 KV 缓存控制",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "QwenImage21Cache"
+      },
+      "widgets_values": [
+        "auto",
+        "default"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "LoadImage",
+      "pos": [
+        40,
+        440
+      ],
+      "size": [
+        340,
+        314
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            17
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "图 1 主图 (底图/待编辑图)",
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 16,
+      "type": "LoadImage",
+      "pos": [
+        40,
+        790
+      ],
+      "size": [
+        340,
+        314
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            18
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "图 2 参考图 (换头/换身用 · 默认旁路 Bypass)",
+      "color": "#27272a",
+      "bgcolor": "#18181b",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        440,
+        330
+      ],
+      "size": [
+        460,
+        320
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 2
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "shape": 7,
+          "link": 3
+        },
+        {
+          "name": "images.image_1",
+          "label": "image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 17
+        },
+        {
+          "name": "images.image_2",
+          "label": "image_2",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "title": "Qwen 2.1 功能指令编码",
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "保持场景主体构图与光影一致，彻底移除前景目标物并自然补全被遮挡的桌面与背景纹理。（换头/换身请启用图2并在句首添加 head_swap: 或 body_swap: 触发前缀）",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 8,
+      "type": "CFGGuider",
+      "pos": [
+        960,
+        220
+      ],
+      "size": [
+        240,
+        98
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 6
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 7
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "title": "CFG 引导器 (Turbo 锁 1.0)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "RandomNoise",
+      "pos": [
+        960,
+        360
+      ],
+      "size": [
+        240,
+        82
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "title": "随机噪声种子",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        2026121501,
+        "randomize"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "KSamplerSelect",
+      "pos": [
+        960,
+        480
+      ],
+      "size": [
+        240,
+        58
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "title": "采样器选择 (euler)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "euler"
+      ]
+    },
+    {
+      "id": 11,
+      "type": "ManualSigmas",
+      "pos": [
+        960,
+        580
+      ],
+      "size": [
+        320,
+        58
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "title": "官方 8 步 Turbo Sigmas",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "ManualSigmas"
+      },
+      "widgets_values": [
+        "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+      ]
+    },
+    {
+      "id": 12,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1320,
+        220
+      ],
+      "size": [
+        280,
+        146
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 11
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 10
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 12
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 13
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            14
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "title": "高级自定义采样器 (denoise=1)",
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 13,
+      "type": "VAEDecode",
+      "pos": [
+        1640,
+        220
+      ],
+      "size": [
+        210,
+        46
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 14
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "title": "VAE 解码 (原生支持 RGBA)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 14,
+      "type": "SaveImage",
+      "pos": [
+        1900,
+        140
+      ],
+      "size": [
+        320,
+        270
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 15
+        }
+      ],
+      "outputs": [],
+      "title": "保存图像",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Qwen21_Ep26_FuncLoRA/01_func"
+      ]
+    }
+  ],
+  "links": [
+    [1, 1, 0, 4, 0, "MODEL"],
+    [2, 2, 0, 7, 0, "CLIP"],
+    [3, 3, 0, 7, 1, "VAE"],
+    [4, 3, 0, 13, 1, "VAE"],
+    [5, 4, 0, 5, 0, "MODEL"],
+    [6, 5, 0, 8, 0, "MODEL"],
+    [7, 7, 0, 8, 1, "CONDITIONING"],
+    [8, 7, 1, 8, 2, "CONDITIONING"],
+    [9, 7, 2, 12, 4, "LATENT"],
+    [10, 8, 0, 12, 1, "GUIDER"],
+    [11, 9, 0, 12, 0, "NOISE"],
+    [12, 10, 0, 12, 2, "SAMPLER"],
+    [13, 11, 0, 12, 3, "SIGMAS"],
+    [14, 12, 0, 13, 0, "LATENT"],
+    [15, 13, 0, 14, 0, "IMAGE"],
+    [17, 6, 0, 7, 2, "IMAGE"],
+    [18, 16, 0, 7, 3, "IMAGE"]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "模型加载、纯 DiT 功能 LoRA 多槽与 KV 缓存",
+      "bounding": [20, 10, 1160, 390],
+      "color": "#2a3b4c",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "主图/参考图输入与指令编码",
+      "bounding": [20, 410, 900, 720],
+      "color": "#2a4c3b",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "Turbo 8 步语义重绘采样与输出",
+      "bounding": [940, 160, 1300, 500],
+      "color": "#3b2a4c",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.72,
+      "offset": [0, 0]
+    }
+  },
+  "version": 0.4
+}

@@ -1,0 +1,1091 @@
+{
+  "id": "175fbd54-df6b-4aa7-b0d9-f7b687bd2201",
+  "revision": 0,
+  "last_node_id": 18,
+  "last_link_id": 22,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "title": "01 · 必选｜上传全身姿势参考图",
+      "pos": [
+        45,
+        140
+      ],
+      "size": [
+        330,
+        340
+      ],
+      "mode": 0,
+      "order": 0,
+      "flags": {},
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "color": "#163d47",
+      "bgcolor": "#172c36",
+      "widgets_values_named": {
+        "image": "example.png",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 2,
+      "type": "DWPreprocessor",
+      "title": "02 · DWPose｜身体＋手＋脸 · 黑底彩骨",
+      "pos": [
+        425,
+        140
+      ],
+      "size": [
+        345,
+        250
+      ],
+      "mode": 0,
+      "order": 1,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            2,
+            22
+          ]
+        },
+        {
+          "name": "POSE_KEYPOINT",
+          "type": "POSE_KEYPOINT",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "DWPreprocessor"
+      },
+      "widgets_values": [
+        "enable",
+        "enable",
+        "enable",
+        768,
+        "yolox_l.onnx",
+        "dw-ll_ucoco_384.onnx",
+        "disable"
+      ],
+      "color": "#163d47",
+      "bgcolor": "#172c36",
+      "widgets_values_named": {
+        "detect_hand": "enable",
+        "detect_body": "enable",
+        "detect_face": "enable",
+        "resolution": 768,
+        "bbox_detector": "yolox_l.onnx",
+        "pose_estimator": "dw-ll_ucoco_384.onnx",
+        "scale_stick_for_xinsr_cn": "disable"
+      }
+    },
+    {
+      "id": 3,
+      "type": "ImageScaleToTotalPixels",
+      "title": "03 · 骨架等比缩放｜约 1 MP · 32 对齐",
+      "pos": [
+        830,
+        140
+      ],
+      "size": [
+        325,
+        130
+      ],
+      "mode": 0,
+      "order": 2,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            3,
+            9,
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScaleToTotalPixels"
+      },
+      "widgets_values": [
+        "lanczos",
+        1,
+        32
+      ],
+      "color": "#163d47",
+      "bgcolor": "#172c36",
+      "widgets_values_named": {
+        "upscale_method": "lanczos",
+        "megapixels": 1,
+        "resolution_steps": 32
+      }
+    },
+    {
+      "id": 4,
+      "type": "GetImageSize",
+      "title": "04 · 跟随骨架的宽高",
+      "pos": [
+        830,
+        340
+      ],
+      "size": [
+        310,
+        86
+      ],
+      "mode": 0,
+      "order": 3,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "slot_index": 0,
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "slot_index": 1,
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "batch_size",
+          "type": "INT",
+          "slot_index": 2,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "GetImageSize"
+      },
+      "widgets_values": [],
+      "color": "#163d47",
+      "bgcolor": "#172c36"
+    },
+    {
+      "id": 5,
+      "type": "EmptyFlux2LatentImage",
+      "title": "05 · MOSS 空白潜空间｜单张",
+      "pos": [
+        1250,
+        790
+      ],
+      "size": [
+        410,
+        115
+      ],
+      "mode": 0,
+      "order": 4,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 4,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 5,
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            17
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptyFlux2LatentImage"
+      },
+      "widgets_values": [
+        1024,
+        1024,
+        1
+      ],
+      "color": "#293457",
+      "bgcolor": "#192538",
+      "widgets_values_named": {
+        "width": 1024,
+        "height": 1024,
+        "batch_size": 1
+      }
+    },
+    {
+      "id": 6,
+      "type": "UNETLoader",
+      "title": "06 · MOSS-Image SFT｜基础模型",
+      "pos": [
+        45,
+        -35
+      ],
+      "size": [
+        345,
+        96
+      ],
+      "mode": 0,
+      "order": 5,
+      "flags": {},
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "moss_image_sft_int8_convrot.safetensors",
+        "default"
+      ],
+      "color": "#293457",
+      "bgcolor": "#192538",
+      "widgets_values_named": {
+        "unet_name": "moss_image_sft_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    {
+      "id": 7,
+      "type": "CLIPLoader",
+      "title": "07 · Qwen3.5｜moss_image 编码",
+      "pos": [
+        795,
+        535
+      ],
+      "size": [
+        360,
+        120
+      ],
+      "mode": 0,
+      "order": 6,
+      "flags": {},
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            8,
+            11
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3.5_9b_w4a8_gptq.safetensors",
+        "moss_image",
+        "default"
+      ],
+      "color": "#293457",
+      "bgcolor": "#192538",
+      "widgets_values_named": {
+        "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+        "type": "moss_image",
+        "device": "default"
+      }
+    },
+    {
+      "id": 8,
+      "type": "VAELoader",
+      "title": "08 · 参考与解码共用 VAE",
+      "pos": [
+        795,
+        790
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "mode": 0,
+      "order": 7,
+      "flags": {},
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            10,
+            13,
+            20
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "flux2-vae.safetensors"
+      ],
+      "color": "#293457",
+      "bgcolor": "#192538",
+      "widgets_values_named": {
+        "vae_name": "flux2-vae.safetensors"
+      }
+    },
+    {
+      "id": 9,
+      "type": "LoraLoaderModelOnly",
+      "title": "09 · 7 种控制系列｜Pose 骨骼专用 LoRA",
+      "pos": [
+        425,
+        -35
+      ],
+      "size": [
+        475,
+        96
+      ],
+      "mode": 0,
+      "order": 8,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            7
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "moss_image_sft_pose_control_lora.safetensors",
+        1
+      ],
+      "color": "#473055",
+      "bgcolor": "#2d203d",
+      "widgets_values_named": {
+        "lora_name": "moss_image_sft_pose_control_lora.safetensors",
+        "strength_model": 1
+      }
+    },
+    {
+      "id": 10,
+      "type": "Power Lora Loader (rgthree)",
+      "title": "10 · 可选附加风格｜空槽关闭 · 仅模型",
+      "pos": [
+        940,
+        -35
+      ],
+      "size": [
+        394,
+        126
+      ],
+      "mode": 0,
+      "order": 9,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 7,
+          "shape": 7
+        },
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": null,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            14
+          ]
+        },
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "Power Lora Loader (rgthree)",
+        "Show Strengths": "Single Strength",
+        "Match": ""
+      },
+      "widgets_values": [
+        {},
+        {
+          "type": "PowerLoraLoaderHeaderWidget"
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0,
+          "strengthTwo": null
+        },
+        {},
+        ""
+      ],
+      "color": "#473055",
+      "bgcolor": "#2d203d"
+    },
+    {
+      "id": 11,
+      "type": "TextEncodeMOSSImageEdit",
+      "title": "11 · 正向｜ai-toolkit · 同一骨架",
+      "pos": [
+        1250,
+        180
+      ],
+      "size": [
+        410,
+        241
+      ],
+      "mode": 0,
+      "order": 10,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 8
+        },
+        {
+          "name": "images.image_0",
+          "type": "IMAGE",
+          "link": 9
+        },
+        {
+          "name": "images.image_1",
+          "type": "IMAGE",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 10,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "TextEncodeMOSSImageEdit"
+      },
+      "widgets_values": [
+        "Full-body editorial photograph of a young woman wearing a teal denim jacket, cream trousers and white sneakers, standing in a sunlit modern studio with tall windows, realistic anatomy, clean background, soft natural lighting.",
+        "ai-toolkit",
+        1
+      ],
+      "color": "#233e37",
+      "bgcolor": "#192e28",
+      "widgets_values_named": {
+        "prompt": "Full-body editorial photograph of a young woman wearing a teal denim jacket, cream trousers and white sneakers, standing in a sunlit modern studio with tall windows, realistic anatomy, clean background, soft natural lighting.",
+        "edit_format": "ai-toolkit",
+        "image_strength": 1
+      }
+    },
+    {
+      "id": 12,
+      "type": "TextEncodeMOSSImageEdit",
+      "title": "12 · 负向｜ai-toolkit · 同一骨架",
+      "pos": [
+        1250,
+        470
+      ],
+      "size": [
+        410,
+        241
+      ],
+      "mode": 0,
+      "order": 11,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 11
+        },
+        {
+          "name": "images.image_0",
+          "type": "IMAGE",
+          "link": 12
+        },
+        {
+          "name": "images.image_1",
+          "type": "IMAGE",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 13,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            16
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "TextEncodeMOSSImageEdit"
+      },
+      "widgets_values": [
+        "extra limbs, extra fingers, malformed hands, duplicate person, cropped feet, text, watermark, low resolution, blurry",
+        "ai-toolkit",
+        1
+      ],
+      "color": "#4d3331",
+      "bgcolor": "#312424",
+      "widgets_values_named": {
+        "prompt": "extra limbs, extra fingers, malformed hands, duplicate person, cropped feet, text, watermark, low resolution, blurry",
+        "edit_format": "ai-toolkit",
+        "image_strength": 1
+      }
+    },
+    {
+      "id": 13,
+      "type": "KSampler",
+      "title": "13 · 固定种子｜30 步 · CFG 4",
+      "pos": [
+        1760,
+        178
+      ],
+      "size": [
+        325,
+        326
+      ],
+      "mode": 0,
+      "order": 12,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 14
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 15
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 16
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            18
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        22071214,
+        "fixed",
+        30,
+        4,
+        "euler",
+        "simple",
+        1
+      ],
+      "color": "#293457",
+      "bgcolor": "#192538",
+      "widgets_values_named": {
+        "seed": 22071214,
+        "control_after_generate": "fixed",
+        "steps": 30,
+        "cfg": 4,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1
+      }
+    },
+    {
+      "id": 14,
+      "type": "easy cleanGpuUsed",
+      "title": "14 · 采样后清理显存",
+      "pos": [
+        2160,
+        178
+      ],
+      "size": [
+        275,
+        66
+      ],
+      "mode": 0,
+      "order": 13,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "anything",
+          "type": "*",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            19
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "easy cleanGpuUsed"
+      },
+      "widgets_values": [],
+      "color": "#233e37",
+      "bgcolor": "#192e28"
+    },
+    {
+      "id": 15,
+      "type": "VAEDecodeTiled",
+      "title": "15 · VAE 分块解码",
+      "pos": [
+        2160,
+        364
+      ],
+      "size": [
+        280,
+        162
+      ],
+      "mode": 0,
+      "order": 14,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 19
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            21
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecodeTiled"
+      },
+      "widgets_values": [
+        512,
+        64,
+        64,
+        8
+      ],
+      "color": "#233e37",
+      "bgcolor": "#192e28",
+      "widgets_values_named": {
+        "tile_size": 512,
+        "overlap": 64,
+        "temporal_size": 64,
+        "temporal_overlap": 8
+      }
+    },
+    {
+      "id": 16,
+      "type": "SaveImage",
+      "title": "16 · 保存骨骼测试图",
+      "pos": [
+        2510,
+        178
+      ],
+      "size": [
+        435,
+        488
+      ],
+      "mode": 0,
+      "order": 15,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 21
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "MOSS_Ep22_Control/01_pose"
+      ],
+      "color": "#233e37",
+      "bgcolor": "#192e28",
+      "widgets_values_named": {
+        "filename_prefix": "MOSS_Ep22_Control/01_pose"
+      }
+    },
+    {
+      "id": 17,
+      "type": "PreviewImage",
+      "title": "可选 · DWPose 骨架预览｜默认旁路",
+      "pos": [
+        425,
+        484
+      ],
+      "size": [
+        329,
+        367
+      ],
+      "mode": 4,
+      "order": 16,
+      "flags": {},
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 22
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": [],
+      "color": "#163d47",
+      "bgcolor": "#172c36"
+    },
+    {
+      "id": 18,
+      "type": "MarkdownNote",
+      "title": "EP22 · MOSS-Image  /  7 合 1 控图 · 姿势",
+      "pos": [
+        45,
+        570
+      ],
+      "size": [
+        330,
+        362
+      ],
+      "mode": 0,
+      "order": 17,
+      "flags": {},
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "widgets_values": [
+        "## 第 22 期 · MOSS-Image 骨骼控姿实测流\n\n1. 上传全身清晰单人参考图（尽量露脚；勿用 Q 版手办以免 DWPose 检出空骨架）。\n2. 七种控制权重在作者合集内分开发布，本流程默认接入 **Pose**（`Apache-2.0`）。\n3. 正负向双路保持 `edit_format = ai-toolkit`；**提示词严禁出现 skeleton 字样**，只描述人物穿搭与场景。\n4. 控姿 LoRA 默认强度 `1.0`，觉得偏硬可微调至 `0.75~0.85`；可选多 LoRA 空槽默认关闭直通。"
+      ],
+      "color": "#473055",
+      "bgcolor": "#2d203d"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "INT"
+    ],
+    [
+      5,
+      4,
+      1,
+      5,
+      1,
+      "INT"
+    ],
+    [
+      6,
+      6,
+      0,
+      9,
+      0,
+      "MODEL"
+    ],
+    [
+      7,
+      9,
+      0,
+      10,
+      0,
+      "MODEL"
+    ],
+    [
+      8,
+      7,
+      0,
+      11,
+      0,
+      "CLIP"
+    ],
+    [
+      9,
+      3,
+      0,
+      11,
+      1,
+      "IMAGE"
+    ],
+    [
+      10,
+      8,
+      0,
+      11,
+      3,
+      "VAE"
+    ],
+    [
+      11,
+      7,
+      0,
+      12,
+      0,
+      "CLIP"
+    ],
+    [
+      12,
+      3,
+      0,
+      12,
+      1,
+      "IMAGE"
+    ],
+    [
+      13,
+      8,
+      0,
+      12,
+      3,
+      "VAE"
+    ],
+    [
+      14,
+      10,
+      0,
+      13,
+      0,
+      "MODEL"
+    ],
+    [
+      15,
+      11,
+      0,
+      13,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      16,
+      12,
+      0,
+      13,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      17,
+      5,
+      0,
+      13,
+      3,
+      "LATENT"
+    ],
+    [
+      18,
+      13,
+      0,
+      14,
+      0,
+      "LATENT"
+    ],
+    [
+      19,
+      14,
+      0,
+      15,
+      0,
+      "LATENT"
+    ],
+    [
+      20,
+      8,
+      0,
+      15,
+      1,
+      "VAE"
+    ],
+    [
+      21,
+      15,
+      0,
+      16,
+      0,
+      "IMAGE"
+    ],
+    [
+      22,
+      2,
+      0,
+      17,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.54,
+      "offset": [
+        44,
+        130
+      ]
+    }
+  },
+  "version": 0.4
+}

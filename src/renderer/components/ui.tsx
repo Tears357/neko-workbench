@@ -1,6 +1,124 @@
 import React, { useState } from 'react';
-import { Image as ImageIcon, Monitor, RotateCcw, Sparkles, X } from 'lucide-react';
-import type { AppearanceConfig, BuiltinThemeBg, ThemeTone } from '../../shared/types';
+import { Copy, ExternalLink, Image as ImageIcon, Monitor, RotateCcw, Sparkles, X } from 'lucide-react';
+import type { AppearanceConfig, BuiltinThemeBg, CompletionSoundTone, ThemeTone } from '../../shared/types';
+
+export function playCompletionSound(tone: CompletionSoundTone = 'chime', volume = 0.45): void {
+  try {
+    if (!Number.isFinite(volume) || volume <= 0) return;
+    const context = new AudioContext();
+    window.setTimeout(() => {
+      try {
+        if (context.state !== 'closed') void context.close().catch(() => {});
+      } catch {
+        // 音频设备可能已经断开。
+      }
+    }, 820);
+    if (context.state === 'suspended') void context.resume().catch(() => {});
+    const start = context.currentTime + 0.01;
+    const note = (hz: number, delay: number, duration: number, level: number) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const at = start + delay;
+      oscillator.type = 'sine';
+      oscillator.frequency.value = hz;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(Math.min(1, volume) * level, at + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.00001, at + duration);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start(at);
+      oscillator.stop(at + duration + 0.01);
+    };
+    if (tone === 'bell') {
+      [880, 1318.51].forEach((hz, index) => {
+        note(hz, index * 0.15, 0.6, 0.19);
+        note(hz * 2.01, index * 0.15, 0.28, 0.04);
+      });
+    } else if (tone === 'soft') {
+      note(698.46, 0, 0.32, 0.15);
+      note(880, 0.13, 0.36, 0.13);
+    } else {
+      [1046.5, 1318.51, 1567.98].forEach((hz, index) => note(hz, index * 0.11, 0.53, 0.17));
+    }
+  } catch {
+    // 无音频设备或禁止播放时，保持生成流程正常。
+  }
+}
+
+export const LIGHTCC_INVITE_URL = 'https://lightcc.cloud/login?invitationCode=yS28V7VS137150';
+
+export const AuthorRecommendedCard: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState('');
+  React.useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const openInvite = async () => {
+    setError('');
+    const opened = await window.workbench.openExternal(LIGHTCC_INVITE_URL).catch(() => false);
+    if (!opened) setError('无法打开系统浏览器，请复制邀请链接。');
+  };
+  const copyInvite = async () => {
+    setError('');
+    try {
+      await navigator.clipboard.writeText(LIGHTCC_INVITE_URL);
+      setCopied(true);
+    } catch {
+      setError('复制失败，请手动复制 ' + LIGHTCC_INVITE_URL);
+    }
+  };
+
+  return (
+    <section className={'card author-recommendation' + (compact ? ' compact' : '')}>
+      <h3>作者推荐项目 · LightCC 光算云（云端低价炼丹与弹性 GPU 算力）</h3>
+      <div className="compact-actions">
+        <span className="pill pill-violet">作者官方创作者邀请链接</span>
+        <span className="pill pill-emerald">自愿使用</span>
+        <span className="pill pill-cyan">浏览器外链打开</span>
+      </div>
+      <ul>
+        <li><strong>超低价云端炼丹 / LoRA 微调</strong> · 弹性 GPU 算力按秒计费、用完即释放，低显存设备也能低成本在云端训练专属画风 / 角色 LoRA。</li>
+        <li><strong>开箱即用 AI 镜像</strong> · 内置秋叶炼丹炉（lora-scripts）、ai-Toolkit、kohya_ss 及 ComfyUI / SD WebUI 预置环境，免繁琐配置。</li>
+        <li><strong>灵活开发支持</strong> · 支持 Jupyter Notebook、Web SSH 终端与弹性算力 API。</li>
+      </ul>
+      <small>说明：此为作者官方创作者入驻邀请链接，点击将调用系统默认浏览器打开，工作台绝不内嵌第三方网页，保持 0 MB 显存消耗。</small>
+      <div className="compact-actions">
+        <button type="button" className="btn btn-primary btn-sm" onClick={openInvite}>
+          <ExternalLink size={13} /> 前往 LightCC 光算云注册体验
+        </button>
+        <button type="button" className="btn btn-sm" onClick={copyInvite} aria-live="polite">
+          <Copy size={13} /> {copied ? '已复制链接' : '复制邀请链接'}
+        </button>
+      </div>
+      {error && <small role="alert" style={{ userSelect: 'text', overflowWrap: 'anywhere' }}>{error}</small>}
+    </section>
+  );
+};
+
+export const AuthorRecommendedModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+  const panel = React.useRef<HTMLDialogElement>(null);
+  React.useEffect(() => {
+    const dialog = panel.current;
+    if (!dialog || !open) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [open]);
+  if (!open) return null;
+  return (
+    <dialog ref={panel} className="modal-panel recommendation-dialog" aria-label="作者推荐项目"
+      onCancel={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="pane-header">
+        <span><Sparkles size={14} /> 作者推荐项目</span>
+        <button type="button" className="btn btn-sm" onClick={onClose}><X size={13} /> 关闭</button>
+      </div>
+      <div className="pane-scroll" style={{ padding: 14 }}>
+        <AuthorRecommendedCard />
+      </div>
+    </dialog>
+  );
+};
 
 export const BrandMark: React.FC<{ size?: number }> = ({ size = 22 }) => (
   <svg
@@ -179,6 +297,59 @@ const PRESET_SWATCHES: Array<{
   }
 ];
 
+const fonts = {
+  system: ['系统默认', ''],
+  yahei: ['微软雅黑', '"Microsoft YaHei UI", "Microsoft YaHei"'],
+  'source-han': ['思源黑体', '"Source Han Sans SC", "Noto Sans CJK SC"'],
+  harmony: ['鸿蒙黑体', '"HarmonyOS Sans SC"'],
+  rounded: ['圆体', '"YouYuan", "Yuanti SC"'],
+  kaiti: ['楷体', '"KaiTi", "STKaiti"'],
+  mono: ['等宽', '"Cascadia Mono", Consolas, monospace'],
+  custom: ['自定义', '']
+};
+
+export function appFontFamily(appearance: AppearanceConfig) {
+  const preset = appearance.fontPreset || 'system';
+  const local = appearance.customFontFamily?.replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
+  const family = preset === 'custom' && local ? '"' + local + '"' : fonts[preset]?.[1];
+  return (family ? family + ', ' : '') + '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif';
+}
+
+export const FontSettings: React.FC<{
+  appearance: AppearanceConfig;
+  onChange: (next: AppearanceConfig) => void;
+}> = ({ appearance, onChange }) => {
+  const update = (patch: Partial<AppearanceConfig>) =>
+    onChange({ ...appearance, ...patch, userCustomized: true });
+  return (
+    <div className="card-soft field">
+      <strong>界面字体与字号</strong>
+      <div className="compact-actions">
+        <select className="select" aria-label="界面字体" style={{ width: 'auto' }}
+          value={appearance.fontPreset || 'system'}
+          onChange={(e) => update({ fontPreset: e.target.value as AppearanceConfig['fontPreset'] })}>
+          {Object.entries(fonts).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        {([12, 13, 14, 15] as const).map((size) => (
+          <button key={size} type="button" aria-pressed={(appearance.fontSize || 13) === size}
+            className={'btn btn-sm' + ((appearance.fontSize || 13) === size ? ' btn-primary' : '')}
+            onClick={() => update({ fontSize: size })}>{size}px</button>
+        ))}
+        <button type="button" className="btn btn-sm" onClick={() =>
+          update({ fontPreset: 'system', customFontFamily: '', fontSize: 13 })}>恢复默认</button>
+      </div>
+      {appearance.fontPreset === 'custom' && (
+        <input className="input" maxLength={80} placeholder="本机已安装的字体名称"
+          value={appearance.customFontFamily || ''}
+          onChange={(e) => update({ customFontFamily: e.target.value })} />
+      )}
+      <div style={{ fontFamily: appFontFamily(appearance), fontSize: appearance.fontSize || 13 }}>
+        字体预览 · 猫猫工作台 Aa 0123456789
+      </div>
+    </div>
+  );
+};
+
 export const AppearanceModal: React.FC<{
   open: boolean;
   appearance: AppearanceConfig;
@@ -202,6 +373,7 @@ export const AppearanceModal: React.FC<{
         </div>
 
         <div className="pane-scroll" style={{ padding: 16 }}>
+          <FontSettings appearance={appearance} onChange={onChange} />
           <div
             style={{
               fontSize: 11.5,

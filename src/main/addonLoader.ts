@@ -12,6 +12,9 @@ interface AddonManifest {
   version?: string;
   presetsFile?: string;
   recipesFile?: string;
+  danbooruDbFile?: string;
+  privateLibraryDbFile?: string;
+  privateLibraryMediaDir?: string;
   loraCatalogs?: Record<string, string>;
 }
 
@@ -82,6 +85,22 @@ export function loadPrivateAddon(addonDir: string): PrivateAddonState {
       }
     }
 
+    function libraryPath(value?: string, directory = false) {
+      if (typeof value !== 'string' || !value.trim()) return;
+      const target = path.resolve(addonDir, value.trim());
+      const stat = fs.statSync(target, { throwIfNoEntry: false });
+      if (directory ? stat?.isDirectory() : stat?.isFile()) return target;
+    }
+    let danbooruDbPath: string | undefined;
+    if (typeof manifest.danbooruDbFile === 'string' && manifest.danbooruDbFile.trim()) {
+      const resolvedDb = path.isAbsolute(manifest.danbooruDbFile)
+        ? manifest.danbooruDbFile
+        : path.resolve(addonDir, manifest.danbooruDbFile);
+      if (fs.existsSync(resolvedDb)) {
+        danbooruDbPath = resolvedDb;
+      }
+    }
+
     return {
       loaded: true,
       dir: addonDir,
@@ -89,7 +108,10 @@ export function loadPrivateAddon(addonDir: string): PrivateAddonState {
       version: manifest.version || '1.0.0',
       presets,
       loraCatalogs,
-      recipes
+      recipes,
+      privateLibraryDbPath: libraryPath(manifest.privateLibraryDbFile),
+      privateLibraryMediaDir: libraryPath(manifest.privateLibraryMediaDir, true),
+      danbooruDbPath
     };
   } catch (err) {
     return {

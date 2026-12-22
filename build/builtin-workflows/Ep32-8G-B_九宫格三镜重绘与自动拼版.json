@@ -1,0 +1,2838 @@
+{
+  "id": "fb320002-2280-41a7-8a24-600000000002",
+  "revision": 0,
+  "last_node_id": 214,
+  "last_link_id": 72,
+  "nodes": [
+    {
+      "id": 9,
+      "type": "RandomNoise",
+      "pos": [
+        1763,
+        427
+      ],
+      "size": [
+        367,
+        122
+      ],
+      "order": 0,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "slot_index": 0,
+          "links": [
+            9
+          ]
+        }
+      ],
+      "title": "01 远景 · 种子",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        328701,
+        "fixed"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        55,
+        172
+      ],
+      "size": [
+        367,
+        125
+      ],
+      "order": 1,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "千问 2.1 Turbo · 非商业研究或评估",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "QwenImage21Cache",
+      "pos": [
+        55,
+        363
+      ],
+      "size": [
+        367,
+        128
+      ],
+      "order": 2,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            6,
+            21,
+            36
+          ]
+        }
+      ],
+      "title": "参考缓存 · CPU",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "QwenImage21Cache"
+      },
+      "widgets_values": [
+        "cpu",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        55,
+        552
+      ],
+      "size": [
+        367,
+        145
+      ],
+      "order": 3,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            3,
+            18,
+            33
+          ]
+        }
+      ],
+      "title": "视觉语言编码器 · Qwen3-VL",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_8b_w4a8.safetensors",
+        "qwen_image",
+        "default"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        55,
+        772
+      ],
+      "size": [
+        367,
+        118
+      ],
+      "order": 4,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            4,
+            15,
+            19,
+            30,
+            34,
+            45
+          ]
+        }
+      ],
+      "title": "千问 2.1 VAE",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    {
+      "id": 20,
+      "type": "LoadImage",
+      "pos": [
+        482,
+        172
+      ],
+      "size": [
+        367,
+        435
+      ],
+      "order": 5,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            2,
+            17,
+            32,
+            48,
+            51,
+            54,
+            58,
+            63,
+            67
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "上传 01_grid · 1344×768",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 30,
+      "type": "ImageCrop",
+      "pos": [
+        909,
+        172
+      ],
+      "size": [
+        367,
+        200
+      ],
+      "order": 6,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            5
+          ]
+        }
+      ],
+      "title": "01 远景 · 内框",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        420,
+        240,
+        14,
+        8
+      ]
+    },
+    {
+      "id": 7,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        1336,
+        172
+      ],
+      "size": [
+        367,
+        515
+      ],
+      "order": 7,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 3
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 4,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "label": "image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 2,
+          "links": [
+            13
+          ]
+        }
+      ],
+      "title": "01 远景 · 提示词",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "在原图1的基础上修复清晰度，保留原来的构图、摄影机位置、景别、色调与光照。一张有空间纵深的山谷风景照片。远处站台消失点附近那一个微小的人影只占画高十分之一，保留原位置、比例，仍是一个极小的点，不能放大。保留原人物衣着的颜色。前景是空旷的站台，轨道在右侧，薄雾山谷层次分明。自然细腻的电影摄影，画面一直延伸到四边。无边框、文字和水印。保留前景左边的红色木长椅和深绿立柱雨棚，人物在远方。",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 8,
+      "type": "CFGGuider",
+      "pos": [
+        1763,
+        172
+      ],
+      "size": [
+        367,
+        167
+      ],
+      "order": 8,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 6
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 7
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "slot_index": 0,
+          "links": [
+            10
+          ]
+        }
+      ],
+      "title": "01 远景 · 引导 · CFG 1",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "KSamplerSelect",
+      "pos": [
+        55,
+        962
+      ],
+      "size": [
+        367,
+        96
+      ],
+      "order": 9,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "slot_index": 0,
+          "links": [
+            11,
+            26,
+            41
+          ]
+        }
+      ],
+      "title": "采样器 · Euler",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "euler"
+      ]
+    },
+    {
+      "id": 11,
+      "type": "ManualSigmas",
+      "pos": [
+        55,
+        1132
+      ],
+      "size": [
+        367,
+        135
+      ],
+      "order": 10,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "slot_index": 0,
+          "links": [
+            12,
+            27,
+            42
+          ]
+        }
+      ],
+      "title": "8 步噪声序列",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ManualSigmas"
+      },
+      "widgets_values": [
+        "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+      ]
+    },
+    {
+      "id": 12,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        2190,
+        172
+      ],
+      "size": [
+        367,
+        181
+      ],
+      "order": 11,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 9
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 10
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 11
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 12
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            14
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "01 远景 · 采样",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 13,
+      "type": "VAEDecode",
+      "pos": [
+        2617,
+        172
+      ],
+      "size": [
+        367,
+        98
+      ],
+      "order": 12,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 14
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            16,
+            47
+          ]
+        }
+      ],
+      "title": "01 远景 · 解码",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 14,
+      "type": "SaveImage",
+      "pos": [
+        3044,
+        172
+      ],
+      "size": [
+        367,
+        462
+      ],
+      "order": 13,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "01 远景 · 保存",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep32_Storyboard/02_shot_01"
+      ]
+    },
+    {
+      "id": 109,
+      "type": "RandomNoise",
+      "pos": [
+        1763,
+        1157
+      ],
+      "size": [
+        367,
+        122
+      ],
+      "order": 14,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "slot_index": 0,
+          "links": [
+            24
+          ]
+        }
+      ],
+      "title": "05 面部特写 · 种子",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        328705,
+        "fixed"
+      ]
+    },
+    {
+      "id": 34,
+      "type": "ImageCrop",
+      "pos": [
+        909,
+        902
+      ],
+      "size": [
+        367,
+        200
+      ],
+      "order": 15,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            20
+          ]
+        }
+      ],
+      "title": "05 面部特写 · 内框",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        280,
+        160,
+        532,
+        281
+      ]
+    },
+    {
+      "id": 107,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        1336,
+        902
+      ],
+      "size": [
+        367,
+        515
+      ],
+      "order": 16,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 18
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 19,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "label": "image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            22
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            23
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 2,
+          "links": [
+            28
+          ]
+        }
+      ],
+      "title": "05 面部特写 · 提示词",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "在原图1的基础上修复清晰度，保留原来的构图、摄影机位置、景别、色调与光照。保持脸部充满横向画面，画幅上沿切到前额、下沿切到下巴，眼睛、面颊、鼻子和嘴唇的纹理自然清晰，保留五官比例、神态和原始肤色。头顶和肩颈全在取景框之外。自然细腻的电影摄影，画面一直延伸到四边。无边框、文字和水印。",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 108,
+      "type": "CFGGuider",
+      "pos": [
+        1763,
+        902
+      ],
+      "size": [
+        367,
+        167
+      ],
+      "order": 17,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 21
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 22
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 23
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "slot_index": 0,
+          "links": [
+            25
+          ]
+        }
+      ],
+      "title": "05 面部特写 · 引导 · CFG 1",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 112,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        2190,
+        902
+      ],
+      "size": [
+        367,
+        181
+      ],
+      "order": 18,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 24
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 25
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 26
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 27
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 28
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            29
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "05 面部特写 · 采样",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 113,
+      "type": "VAEDecode",
+      "pos": [
+        2617,
+        902
+      ],
+      "size": [
+        367,
+        98
+      ],
+      "order": 19,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 29
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 30
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            31,
+            55
+          ]
+        }
+      ],
+      "title": "05 面部特写 · 解码",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 114,
+      "type": "SaveImage",
+      "pos": [
+        3044,
+        902
+      ],
+      "size": [
+        367,
+        462
+      ],
+      "order": 20,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 31
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "05 面部特写 · 保存",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep32_Storyboard/02_shot_05"
+      ]
+    },
+    {
+      "id": 209,
+      "type": "RandomNoise",
+      "pos": [
+        1763,
+        1887
+      ],
+      "size": [
+        367,
+        122
+      ],
+      "order": 21,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "slot_index": 0,
+          "links": [
+            39
+          ]
+        }
+      ],
+      "title": "08 垂直俯拍 · 种子",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        328708,
+        "fixed"
+      ]
+    },
+    {
+      "id": 37,
+      "type": "ImageCrop",
+      "pos": [
+        909,
+        1632
+      ],
+      "size": [
+        367,
+        200
+      ],
+      "order": 22,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            35
+          ]
+        }
+      ],
+      "title": "08 垂直俯拍 · 内框",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        420,
+        240,
+        462,
+        520
+      ]
+    },
+    {
+      "id": 207,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        1336,
+        1632
+      ],
+      "size": [
+        367,
+        515
+      ],
+      "order": 23,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 33
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 34,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "label": "image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 35
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            37
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            38
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 2,
+          "links": [
+            43
+          ]
+        }
+      ],
+      "title": "08 垂直俯拍 · 提示词",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "在原图1的基础上修复清晰度，保留原来的构图、摄影机位置、景别、色调与光照。完全垂直的正上方顶拍，人物低头，只见发顶和两侧肩膀，眼睛与五官被头发挡住。左侧红长椅和右侧站台白线垂直于画面下沿，相互平行。地面填满画幅，画面不含天空。自然细腻的电影摄影，画面一直延伸到四边。无边框、文字和水印。",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 208,
+      "type": "CFGGuider",
+      "pos": [
+        1763,
+        1632
+      ],
+      "size": [
+        367,
+        167
+      ],
+      "order": 24,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 36
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 37
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 38
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "slot_index": 0,
+          "links": [
+            40
+          ]
+        }
+      ],
+      "title": "08 垂直俯拍 · 引导 · CFG 1",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 212,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        2190,
+        1632
+      ],
+      "size": [
+        367,
+        181
+      ],
+      "order": 25,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 39
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 40
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 41
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 42
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 43
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            44
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "08 垂直俯拍 · 采样",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 213,
+      "type": "VAEDecode",
+      "pos": [
+        2617,
+        1632
+      ],
+      "size": [
+        367,
+        98
+      ],
+      "order": 26,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 44
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 45
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            46,
+            64
+          ]
+        }
+      ],
+      "title": "08 垂直俯拍 · 解码",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 214,
+      "type": "SaveImage",
+      "pos": [
+        3044,
+        1632
+      ],
+      "size": [
+        367,
+        462
+      ],
+      "order": 27,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 46
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "08 垂直俯拍 · 保存",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep32_Storyboard/02_shot_08"
+      ]
+    },
+    {
+      "id": 61,
+      "type": "ImageScale",
+      "pos": [
+        2617,
+        407
+      ],
+      "size": [
+        367,
+        200
+      ],
+      "order": 28,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 47
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            49
+          ]
+        }
+      ],
+      "title": "预览缩至 420×240",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        "area",
+        420,
+        240,
+        "disabled"
+      ]
+    },
+    {
+      "id": 31,
+      "type": "ImageCrop",
+      "pos": [
+        3471,
+        172
+      ],
+      "size": [
+        367,
+        195
+      ],
+      "order": 29,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 48
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            50
+          ]
+        }
+      ],
+      "title": "保留第 02 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        420,
+        240,
+        462,
+        8
+      ]
+    },
+    {
+      "id": 70,
+      "type": "ImageStitch",
+      "pos": [
+        3898,
+        172
+      ],
+      "size": [
+        367,
+        205
+      ],
+      "order": 30,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 49
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 50,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            52
+          ]
+        }
+      ],
+      "title": "第 1 行 · 横拼 1",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "right",
+        false,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 32,
+      "type": "ImageCrop",
+      "pos": [
+        3471,
+        482
+      ],
+      "size": [
+        367,
+        195
+      ],
+      "order": 31,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 51
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            53
+          ]
+        }
+      ],
+      "title": "保留第 03 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        420,
+        240,
+        910,
+        8
+      ]
+    },
+    {
+      "id": 71,
+      "type": "ImageStitch",
+      "pos": [
+        4325,
+        172
+      ],
+      "size": [
+        367,
+        205
+      ],
+      "order": 32,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 52
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 53,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            61
+          ]
+        }
+      ],
+      "title": "第 1 行 · 横拼 2",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "right",
+        false,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 33,
+      "type": "ImageCrop",
+      "pos": [
+        3471,
+        792
+      ],
+      "size": [
+        367,
+        195
+      ],
+      "order": 33,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 54
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            56
+          ]
+        }
+      ],
+      "title": "保留第 04 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        420,
+        240,
+        14,
+        264
+      ]
+    },
+    {
+      "id": 65,
+      "type": "ImageScale",
+      "pos": [
+        2617,
+        1137
+      ],
+      "size": [
+        367,
+        200
+      ],
+      "order": 34,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 55
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            57
+          ]
+        }
+      ],
+      "title": "预览缩至 420×240",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        "area",
+        420,
+        240,
+        "disabled"
+      ]
+    },
+    {
+      "id": 72,
+      "type": "ImageStitch",
+      "pos": [
+        3898,
+        732
+      ],
+      "size": [
+        367,
+        205
+      ],
+      "order": 35,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 56
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 57,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            59
+          ]
+        }
+      ],
+      "title": "第 2 行 · 横拼 1",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "right",
+        false,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 35,
+      "type": "ImageCrop",
+      "pos": [
+        3471,
+        1102
+      ],
+      "size": [
+        367,
+        195
+      ],
+      "order": 36,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 58
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            60
+          ]
+        }
+      ],
+      "title": "保留第 06 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        420,
+        240,
+        910,
+        264
+      ]
+    },
+    {
+      "id": 73,
+      "type": "ImageStitch",
+      "pos": [
+        4325,
+        732
+      ],
+      "size": [
+        367,
+        205
+      ],
+      "order": 37,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 59
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 60,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            62
+          ]
+        }
+      ],
+      "title": "第 2 行 · 横拼 2",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "right",
+        false,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 76,
+      "type": "ImageStitch",
+      "pos": [
+        4752,
+        172
+      ],
+      "size": [
+        367,
+        205
+      ],
+      "order": 38,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 61
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 62,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            70
+          ]
+        }
+      ],
+      "title": "纵向追加一行",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "down",
+        false,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 36,
+      "type": "ImageCrop",
+      "pos": [
+        3471,
+        1412
+      ],
+      "size": [
+        367,
+        195
+      ],
+      "order": 39,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 63
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            65
+          ]
+        }
+      ],
+      "title": "保留第 07 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        420,
+        240,
+        14,
+        520
+      ]
+    },
+    {
+      "id": 68,
+      "type": "ImageScale",
+      "pos": [
+        2617,
+        1867
+      ],
+      "size": [
+        367,
+        200
+      ],
+      "order": 40,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 64
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            66
+          ]
+        }
+      ],
+      "title": "预览缩至 420×240",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        "area",
+        420,
+        240,
+        "disabled"
+      ]
+    },
+    {
+      "id": 74,
+      "type": "ImageStitch",
+      "pos": [
+        3898,
+        1292
+      ],
+      "size": [
+        367,
+        205
+      ],
+      "order": 41,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 65
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 66,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            68
+          ]
+        }
+      ],
+      "title": "第 3 行 · 横拼 1",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "right",
+        false,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 38,
+      "type": "ImageCrop",
+      "pos": [
+        3471,
+        1722
+      ],
+      "size": [
+        367,
+        195
+      ],
+      "order": 42,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 67
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            69
+          ]
+        }
+      ],
+      "title": "保留第 09 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        420,
+        240,
+        910,
+        520
+      ]
+    },
+    {
+      "id": 75,
+      "type": "ImageStitch",
+      "pos": [
+        4325,
+        1292
+      ],
+      "size": [
+        367,
+        205
+      ],
+      "order": 43,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 68
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 69,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            71
+          ]
+        }
+      ],
+      "title": "第 3 行 · 横拼 2",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "right",
+        false,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 77,
+      "type": "ImageStitch",
+      "pos": [
+        4752,
+        542
+      ],
+      "size": [
+        367,
+        205
+      ],
+      "order": 44,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 70
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 71,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            72
+          ]
+        }
+      ],
+      "title": "纵向追加一行",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "down",
+        false,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 78,
+      "type": "SaveImage",
+      "pos": [
+        4752,
+        1042
+      ],
+      "size": [
+        367,
+        468
+      ],
+      "order": 45,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 72
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存预览 · 1260×720",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep32_Storyboard/02_review"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      5,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      20,
+      0,
+      30,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      2,
+      0,
+      7,
+      0,
+      "CLIP"
+    ],
+    [
+      4,
+      3,
+      0,
+      7,
+      1,
+      "VAE"
+    ],
+    [
+      5,
+      30,
+      0,
+      7,
+      2,
+      "IMAGE"
+    ],
+    [
+      6,
+      5,
+      0,
+      8,
+      0,
+      "MODEL"
+    ],
+    [
+      7,
+      7,
+      0,
+      8,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      7,
+      1,
+      8,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      9,
+      9,
+      0,
+      12,
+      0,
+      "NOISE"
+    ],
+    [
+      10,
+      8,
+      0,
+      12,
+      1,
+      "GUIDER"
+    ],
+    [
+      11,
+      10,
+      0,
+      12,
+      2,
+      "SAMPLER"
+    ],
+    [
+      12,
+      11,
+      0,
+      12,
+      3,
+      "SIGMAS"
+    ],
+    [
+      13,
+      7,
+      2,
+      12,
+      4,
+      "LATENT"
+    ],
+    [
+      14,
+      12,
+      0,
+      13,
+      0,
+      "LATENT"
+    ],
+    [
+      15,
+      3,
+      0,
+      13,
+      1,
+      "VAE"
+    ],
+    [
+      16,
+      13,
+      0,
+      14,
+      0,
+      "IMAGE"
+    ],
+    [
+      17,
+      20,
+      0,
+      34,
+      0,
+      "IMAGE"
+    ],
+    [
+      18,
+      2,
+      0,
+      107,
+      0,
+      "CLIP"
+    ],
+    [
+      19,
+      3,
+      0,
+      107,
+      1,
+      "VAE"
+    ],
+    [
+      20,
+      34,
+      0,
+      107,
+      2,
+      "IMAGE"
+    ],
+    [
+      21,
+      5,
+      0,
+      108,
+      0,
+      "MODEL"
+    ],
+    [
+      22,
+      107,
+      0,
+      108,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      23,
+      107,
+      1,
+      108,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      24,
+      109,
+      0,
+      112,
+      0,
+      "NOISE"
+    ],
+    [
+      25,
+      108,
+      0,
+      112,
+      1,
+      "GUIDER"
+    ],
+    [
+      26,
+      10,
+      0,
+      112,
+      2,
+      "SAMPLER"
+    ],
+    [
+      27,
+      11,
+      0,
+      112,
+      3,
+      "SIGMAS"
+    ],
+    [
+      28,
+      107,
+      2,
+      112,
+      4,
+      "LATENT"
+    ],
+    [
+      29,
+      112,
+      0,
+      113,
+      0,
+      "LATENT"
+    ],
+    [
+      30,
+      3,
+      0,
+      113,
+      1,
+      "VAE"
+    ],
+    [
+      31,
+      113,
+      0,
+      114,
+      0,
+      "IMAGE"
+    ],
+    [
+      32,
+      20,
+      0,
+      37,
+      0,
+      "IMAGE"
+    ],
+    [
+      33,
+      2,
+      0,
+      207,
+      0,
+      "CLIP"
+    ],
+    [
+      34,
+      3,
+      0,
+      207,
+      1,
+      "VAE"
+    ],
+    [
+      35,
+      37,
+      0,
+      207,
+      2,
+      "IMAGE"
+    ],
+    [
+      36,
+      5,
+      0,
+      208,
+      0,
+      "MODEL"
+    ],
+    [
+      37,
+      207,
+      0,
+      208,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      38,
+      207,
+      1,
+      208,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      39,
+      209,
+      0,
+      212,
+      0,
+      "NOISE"
+    ],
+    [
+      40,
+      208,
+      0,
+      212,
+      1,
+      "GUIDER"
+    ],
+    [
+      41,
+      10,
+      0,
+      212,
+      2,
+      "SAMPLER"
+    ],
+    [
+      42,
+      11,
+      0,
+      212,
+      3,
+      "SIGMAS"
+    ],
+    [
+      43,
+      207,
+      2,
+      212,
+      4,
+      "LATENT"
+    ],
+    [
+      44,
+      212,
+      0,
+      213,
+      0,
+      "LATENT"
+    ],
+    [
+      45,
+      3,
+      0,
+      213,
+      1,
+      "VAE"
+    ],
+    [
+      46,
+      213,
+      0,
+      214,
+      0,
+      "IMAGE"
+    ],
+    [
+      47,
+      13,
+      0,
+      61,
+      0,
+      "IMAGE"
+    ],
+    [
+      48,
+      20,
+      0,
+      31,
+      0,
+      "IMAGE"
+    ],
+    [
+      49,
+      61,
+      0,
+      70,
+      0,
+      "IMAGE"
+    ],
+    [
+      50,
+      31,
+      0,
+      70,
+      1,
+      "IMAGE"
+    ],
+    [
+      51,
+      20,
+      0,
+      32,
+      0,
+      "IMAGE"
+    ],
+    [
+      52,
+      70,
+      0,
+      71,
+      0,
+      "IMAGE"
+    ],
+    [
+      53,
+      32,
+      0,
+      71,
+      1,
+      "IMAGE"
+    ],
+    [
+      54,
+      20,
+      0,
+      33,
+      0,
+      "IMAGE"
+    ],
+    [
+      55,
+      113,
+      0,
+      65,
+      0,
+      "IMAGE"
+    ],
+    [
+      56,
+      33,
+      0,
+      72,
+      0,
+      "IMAGE"
+    ],
+    [
+      57,
+      65,
+      0,
+      72,
+      1,
+      "IMAGE"
+    ],
+    [
+      58,
+      20,
+      0,
+      35,
+      0,
+      "IMAGE"
+    ],
+    [
+      59,
+      72,
+      0,
+      73,
+      0,
+      "IMAGE"
+    ],
+    [
+      60,
+      35,
+      0,
+      73,
+      1,
+      "IMAGE"
+    ],
+    [
+      61,
+      71,
+      0,
+      76,
+      0,
+      "IMAGE"
+    ],
+    [
+      62,
+      73,
+      0,
+      76,
+      1,
+      "IMAGE"
+    ],
+    [
+      63,
+      20,
+      0,
+      36,
+      0,
+      "IMAGE"
+    ],
+    [
+      64,
+      213,
+      0,
+      68,
+      0,
+      "IMAGE"
+    ],
+    [
+      65,
+      36,
+      0,
+      74,
+      0,
+      "IMAGE"
+    ],
+    [
+      66,
+      68,
+      0,
+      74,
+      1,
+      "IMAGE"
+    ],
+    [
+      67,
+      20,
+      0,
+      38,
+      0,
+      "IMAGE"
+    ],
+    [
+      68,
+      74,
+      0,
+      75,
+      0,
+      "IMAGE"
+    ],
+    [
+      69,
+      38,
+      0,
+      75,
+      1,
+      "IMAGE"
+    ],
+    [
+      70,
+      76,
+      0,
+      77,
+      0,
+      "IMAGE"
+    ],
+    [
+      71,
+      75,
+      0,
+      77,
+      1,
+      "IMAGE"
+    ],
+    [
+      72,
+      77,
+      0,
+      78,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "第 32 期  /  B · 九宫格三镜重绘与自动拼版",
+      "bounding": [
+        25,
+        65,
+        849,
+        1300
+      ],
+      "color": "#245678",
+      "font_size": 23,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "01 远景",
+      "bounding": [
+        879,
+        65,
+        2557,
+        686
+      ],
+      "color": "#21635c",
+      "font_size": 23,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "05 面部特写",
+      "bounding": [
+        879,
+        795,
+        2557,
+        686
+      ],
+      "color": "#6a508c",
+      "font_size": 23,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "08 垂直俯拍",
+      "bounding": [
+        879,
+        1525,
+        2557,
+        686
+      ],
+      "color": "#8e5537",
+      "font_size": 23,
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "六格保留原图内框 · 三格替换 · 预览拼版",
+      "bounding": [
+        3441,
+        65,
+        1703,
+        2110
+      ],
+      "color": "#245678",
+      "font_size": 23,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.3,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

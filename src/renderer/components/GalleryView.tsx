@@ -7,6 +7,7 @@ import { PrivacyMedia } from './PrivacyMedia';
 import { SectionLabel, toMediaUrl } from './ui';
 
 interface Props {
+  customExportDir?: string;
   upscaleConfig?: UpscaleConfig;
   comfyStatus?: ComfyStatus;
   privacy?: PrivacyConfig;
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export const GalleryView: React.FC<Props> = ({
+  customExportDir,
   upscaleConfig,
   comfyStatus,
   privacy,
@@ -37,6 +39,8 @@ export const GalleryView: React.FC<Props> = ({
   onUpscaleStarted,
   onNotify
 }) => {
+  const [source, setSource] = useState<'output' | 'custom'>('output');
+  const requestId = useRef(0);
   const [subfolders, setSubfolders] = useState<string[]>([]);
   const [selectedSubfolder, setSelectedSubfolder] = useState('');
   const [items, setItems] = useState<GalleryItem[]>([]);
@@ -128,15 +132,19 @@ export const GalleryView: React.FC<Props> = ({
   };
 
   const refresh = async (sub = selectedSubfolder) => {
-    const res = await window.workbench.listGallery(sub);
+    const id = ++requestId.current;
+    const res = await window.workbench.listGallery(sub, source);
+    if (id !== requestId.current) return;
     setSubfolders(res.subfolders);
     setItems(res.items);
   };
 
   useEffect(() => {
-    void refresh('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void refresh(selectedSubfolder);
+    const reload = () => void refresh(selectedSubfolder);
+    window.addEventListener('workbench-global-refreshed', reload);
+    return () => window.removeEventListener('workbench-global-refreshed', reload);
+  }, [source, selectedSubfolder, customExportDir]);
 
   const handleSelectItem = async (item: GalleryItem) => {
     setSelectedItem(item);
@@ -302,13 +310,27 @@ export const GalleryView: React.FC<Props> = ({
         <div className="pane-header" style={{ flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>出图画廊</span>
+            {customExportDir && (
+              <select className="select" aria-label="画廊来源" style={{ width: 'auto' }} value={source}
+                onChange={(e) => {
+                  setSource(e.target.value === 'custom' ? 'custom' : 'output');
+                  setSelectedSubfolder('');
+                  setSelectedItem(null);
+                  setMeta(null);
+                  setItems([]);
+                  setSubfolders([]);
+                }}>
+                <option value="output">默认输出目录</option>
+                <option value="custom">自定义存放目录</option>
+              </select>
+            )}
             <select
               className="select"
               style={{ paddingTop: 4, paddingBottom: 4, fontSize: 11.5 }}
               value={selectedSubfolder}
               onChange={(e) => {
                 setSelectedSubfolder(e.target.value);
-                void refresh(e.target.value);
+
               }}
             >
               <option value="">全部子目录</option>
@@ -370,7 +392,9 @@ export const GalleryView: React.FC<Props> = ({
             <button
               className="btn btn-sm"
               onClick={() => {
-                void window.workbench.openOutputFolder().then((err) => {
+                void (source === 'custom' && customExportDir
+                  ? window.workbench.openModelFolder(customExportDir)
+                  : window.workbench.openOutputFolder()).then((err) => {
                   if (err) onNotify(err);
                 });
               }}

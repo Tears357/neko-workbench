@@ -66,6 +66,36 @@ interface Props {
 
 type HubViewTab = 'local' | 'nsfw_vault' | 'catalog' | 'market' | 'proxy';
 
+function PageJump({ page, total, disabled, onJump }: {
+  page: number;
+  total?: number;
+  disabled: boolean;
+  onJump: (page: number) => void;
+}) {
+  const [value, setValue] = useState(String(page));
+  useEffect(() => setValue(String(page)), [page]);
+  const submit = () => {
+    if (disabled) return;
+    const target = Math.max(1, Math.min(total ?? Number.MAX_SAFE_INTEGER, Math.trunc(Number(value)) || 1));
+    setValue(String(target));
+    if (target !== page) onJump(target);
+  };
+  return (
+    <div className="compact-actions">
+      <label>跳至 <input type="number" className="input tabular" style={{ width: 78, padding: '4px 6px' }}
+        min={1} max={total} disabled={disabled} value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            submit();
+          }
+        }} /> 页</label>
+      <button className="btn btn-sm" disabled={disabled} onClick={submit}>跳转</button>
+    </div>
+  );
+}
+
 function catalogItemToHubCard(item: CivitaiCatalogItem): HubModelCard {
   let category: ModelCategory = 'other';
   if (item.type === 'LoRA') category = 'loras';
@@ -202,6 +232,7 @@ export const ModelsView: React.FC<Props> = ({
   const [catMatchMode, setCatMatchMode] = useState<'and' | 'or'>('and');
   const [catQuery, setCatQuery] = useState('');
   const [catSort, setCatSort] = useState<'downloads' | 'likes' | 'newest' | 'cached_first'>('downloads');
+  const catalogList = React.useRef<HTMLDivElement>(null);
   const [catPage, setCatPage] = useState(1);
   const [catIncludeNsfw, setCatIncludeNsfw] = useState(
     () => Boolean(config?.modelHub?.allowCivitaiNsfw)
@@ -481,6 +512,7 @@ export const ModelsView: React.FC<Props> = ({
       setCatTotal(res.total);
       setCatTotalPages(res.totalPages);
       setCatPage(res.page);
+      if (catalogList.current && res.page !== catPage) catalogList.current.scrollTop = 0;
       setCatalogMeta(res.meta);
       setCatAvailableTags(res.availableCategories);
       if (res.items.length > 0) {
@@ -585,6 +617,7 @@ export const ModelsView: React.FC<Props> = ({
     const b = opts?.baseModel ?? hubBase;
     const st = opts?.sort ?? hubSort;
 
+    setHubPage(p);
     setHubLoading(true);
     setHubError('');
     try {
@@ -709,6 +742,31 @@ export const ModelsView: React.FC<Props> = ({
   const activeDownloadCount = downloads.filter((d) => d.status === 'downloading').length;
   const missingDeps = depChecks.filter((d) => d.active && !d.found);
   const currentSourceMeta = HUB_SOURCES.find((s) => s.id === hubSource) || HUB_SOURCES[0];
+  const catalogPager = (compact: boolean) => (
+    <div className="compact-actions" style={{ justifyContent: 'center', padding: '4px 0' }}>
+      {!compact && <button className="btn btn-sm" disabled={catLoading || catPage <= 1}
+        onClick={() => void runCatalogQuery({ page: 1 })}>首页</button>}
+      <button className="btn btn-sm" disabled={catLoading || catPage <= 1}
+        onClick={() => void runCatalogQuery({ page: catPage - 1 })}>上一页</button>
+      <span className="pill pill-slate tabular">
+        第 {catPage} / {catTotalPages} 页{!compact && '（共 ' + catTotal.toLocaleString() + ' 条）'}
+      </span>
+      <PageJump page={catPage} total={catTotalPages} disabled={catLoading || catTotalPages <= 1}
+        onJump={(page) => void runCatalogQuery({ page })} />
+      <button className="btn btn-sm" disabled={catLoading || catPage >= catTotalPages}
+        onClick={() => void runCatalogQuery({ page: catPage + 1 })}>下一页</button>
+      {!compact && <button className="btn btn-sm" disabled={catLoading || catPage >= catTotalPages}
+        onClick={() => void runCatalogQuery({ page: catTotalPages })}>末页</button>}
+    </div>
+  );
+
+  const hubJump = (
+    <PageJump page={hubPage} disabled={hubLoading} onJump={(target) => {
+      setHubPage(target);
+      void runHubSearch({ page: target });
+    }} />
+  );
+
   const proxyLabel =
     hubDraft.proxyMode === 'direct'
       ? '直连模式'
@@ -1367,7 +1425,7 @@ export const ModelsView: React.FC<Props> = ({
             ))}
           </aside>
 
-          <div className="modelhub-main">
+          <div className="modelhub-main" ref={catalogList}>
             <div
               className="card"
               style={{
@@ -1393,6 +1451,7 @@ export const ModelsView: React.FC<Props> = ({
                   离线检索不占网络；在「在线模型市场」搜索 Civitai 会自动沉淀进此缓存
                 </span>
               </div>
+              {catalogPager(true)}
               <div style={{ display: 'flex', gap: 6 }}>
                 {(catalogMeta?.totalCachedOnline || 0) > 0 && (
                   <button
@@ -1629,25 +1688,7 @@ export const ModelsView: React.FC<Props> = ({
                   })}
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'center', gap: 10, padding: '6px 0' }}>
-                  <button
-                    className="btn btn-sm"
-                    disabled={catPage <= 1 || catLoading}
-                    onClick={() => void runCatalogQuery({ page: Math.max(1, catPage - 1) })}
-                  >
-                    上一页
-                  </button>
-                  <span className="pill pill-slate tabular">
-                    第 {catPage} / {catTotalPages} 页（共 {catTotal.toLocaleString()} 条）
-                  </span>
-                  <button
-                    className="btn btn-sm"
-                    disabled={catPage >= catTotalPages || catLoading}
-                    onClick={() => void runCatalogQuery({ page: catPage + 1 })}
-                  >
-                    下一页
-                  </button>
-                </div>
+                {catalogPager(false)}
               </>
             )}
           </div>
@@ -1944,6 +1985,7 @@ export const ModelsView: React.FC<Props> = ({
               </div>
             </div>
 
+            {!hubLoading && !hubItems.length && hubJump}
             {hubError && (
               <div className="card" style={{ borderColor: '#f43f5e', color: '#be123c', fontSize: 12 }}>
                 请求失败：{hubError}（若为海外站点，请点右上角或「代理节点与下载队列」检查 Clash / v2rayN 代理端口）
@@ -2006,7 +2048,7 @@ export const ModelsView: React.FC<Props> = ({
                   })}
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'center', gap: 10, padding: '6px 0' }}>
+                <div className="compact-actions" style={{ justifyContent: 'center', padding: '6px 0' }}>
                   <button
                     className="btn btn-sm"
                     disabled={hubPage <= 1 || hubLoading}
@@ -2019,6 +2061,7 @@ export const ModelsView: React.FC<Props> = ({
                     上一页
                   </button>
                   <span className="pill pill-slate tabular">第 {hubPage} 页</span>
+                  {hubJump}
                   <button
                     className="btn btn-sm"
                     disabled={!hubHasMore || hubLoading}

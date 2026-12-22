@@ -3,12 +3,13 @@ import { ListOrdered, RefreshCw, Square, Trash2, X, Zap } from 'lucide-react';
 import type { ComfyQueueSnapshot, ComfyStatus } from '../../shared/types';
 
 interface Props {
+  onGlobalRefresh?: () => Promise<void>;
   comfyStatus: ComfyStatus;
   isGenerating: boolean;
   onNotify: (msg: string) => void;
 }
 
-export const QueuePopover: React.FC<Props> = ({ comfyStatus, isGenerating, onNotify }) => {
+export const QueuePopover: React.FC<Props> = ({ onGlobalRefresh, comfyStatus, isGenerating, onNotify }) => {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ComfyQueueSnapshot>({
     connected: false,
@@ -109,6 +110,7 @@ export const QueuePopover: React.FC<Props> = ({ comfyStatus, isGenerating, onNot
     if (!isRunning || refreshingNodes) return;
     setRefreshingNodes(true);
     try {
+      if (onGlobalRefresh) return await onGlobalRefresh();
       const res = await window.workbench.refreshComfyNodes();
       if (res.ok) window.dispatchEvent(new Event('comfy-nodes-refreshed'));
       onNotify(res.message);
@@ -168,7 +170,7 @@ export const QueuePopover: React.FC<Props> = ({ comfyStatus, isGenerating, onNot
                 type="button"
                 className="btn btn-sm"
                 disabled={!isRunning || loading}
-                onClick={() => void fetchQueue(false)}
+                onClick={() => { void fetchQueue(false); void onGlobalRefresh?.(); }}
                 title="刷新队列状态"
                 style={{ padding: '3px 6px' }}
               >

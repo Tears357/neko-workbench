@@ -155,6 +155,11 @@ const LINK_ONLY_TYPES = new Set([
   '*'
 ]);
 
+// Object info groups required and optional inputs separately. Keep the saved widget order.
+const NODE_INPUT_ORDER = {
+  TextEncodeMOSSImageEdit: ['prompt', 'edit_format', 'image_strength']
+} as const;
+
 const FALLBACK_WIDGET_SPECS: Record<string, WidgetFieldSpec[]> = {
   UNETLoader: [
     { name: 'unet_name', type: 'COMBO' },
@@ -219,11 +224,33 @@ const FALLBACK_WIDGET_SPECS: Record<string, WidgetFieldSpec[]> = {
     { name: 'upscale_method', type: 'COMBO' },
     { name: 'scale_by', type: 'FLOAT' }
   ],
+  ImagePadForOutpaint: [
+    { name: 'left', type: 'INT' },
+    { name: 'top', type: 'INT' },
+    { name: 'right', type: 'INT' },
+    { name: 'bottom', type: 'INT' },
+    { name: 'feathering', type: 'INT' }
+  ],
+  ImagePad: [
+    { name: 'left', type: 'INT' },
+    { name: 'top', type: 'INT' },
+    { name: 'right', type: 'INT' },
+    { name: 'bottom', type: 'INT' },
+    { name: 'feathering', type: 'INT' }
+  ],
   SeedVR2PostProcessing: [{ name: 'color_correction_method', type: 'COMBO' }],
   PrimitiveBoolean: [{ name: 'value', type: 'BOOLEAN' }],
   PrimitiveInt: [{ name: 'value', type: 'INT', hasControlAfterGenerate: true }],
   PrimitiveFloat: [{ name: 'value', type: 'FLOAT' }],
   PrimitiveStringMultiline: [{ name: 'value', type: 'STRING' }],
+  TextGenerate: [
+    { name: 'prompt', type: 'STRING' },
+    { name: 'max_length', type: 'INT' },
+    { name: 'sampling_mode', type: 'COMBO' },
+    { name: 'thinking', type: 'BOOLEAN' },
+    { name: 'use_default_template', type: 'BOOLEAN' },
+    { name: 'mtp', type: 'COMBO' }
+  ],
   RandomNoise: [{ name: 'noise_seed', type: 'INT', hasControlAfterGenerate: true }],
   BasicScheduler: [
     { name: 'scheduler', type: 'COMBO' },
@@ -943,12 +970,68 @@ interface RichWidgetFieldSpec extends WidgetFieldSpec {
   multiline?: boolean;
 }
 
+/** LiteGraph stores these widgets in a fixed order, independent of object_info sections. */
+const NATIVE_WIDGETS = new Map<string, RichWidgetFieldSpec[]>([
+  ['TextEncodeQwenImage21', [
+    { name: 'prompt', type: 'STRING', multiline: true },
+    { name: 'negative_prompt', type: 'STRING', multiline: true },
+    { name: 'resolution', type: 'INT' }
+  ]],
+  ['TextGenerate', [
+    { name: 'prompt', type: 'STRING', multiline: true },
+    { name: 'max_length', type: 'INT', min: 1, max: 32768, step: 1 },
+    { name: 'sampling_mode', type: 'COMBO', options: ['off', 'on'] },
+    { name: 'thinking', type: 'BOOLEAN' },
+    { name: 'use_default_template', type: 'BOOLEAN' },
+    { name: 'mtp', type: 'COMBO', options: ['auto', 'off', '2', '3', '4', '5', 'tree2s1', 'tree2s2', 'tree3s1', 'tree4s1m8'] }
+  ]],
+  ['QwenImage21Cache', [
+    { name: 'device', type: 'COMBO' },
+    { name: 'dtype', type: 'COMBO' }
+  ]],
+  ['CFGGuider', [{ name: 'cfg', type: 'FLOAT' }]],
+  ['KSamplerSelect', [{ name: 'sampler_name', type: 'COMBO' }]],
+  ['ManualSigmas', [{ name: 'sigmas', type: 'STRING' }]],
+  ['SamplerCustomAdvanced', []],
+  ['ImagePadForOutpaint', [
+    { name: 'left', type: 'INT', min: 0, max: 16384, step: 8 },
+    { name: 'top', type: 'INT', min: 0, max: 16384, step: 8 },
+    { name: 'right', type: 'INT', min: 0, max: 16384, step: 8 },
+    { name: 'bottom', type: 'INT', min: 0, max: 16384, step: 8 },
+    { name: 'feathering', type: 'INT', min: 0, max: 16384, step: 1 }
+  ]],
+  ['ImagePad', [
+    { name: 'left', type: 'INT', min: 0, max: 16384, step: 8 },
+    { name: 'top', type: 'INT', min: 0, max: 16384, step: 8 },
+    { name: 'right', type: 'INT', min: 0, max: 16384, step: 8 },
+    { name: 'bottom', type: 'INT', min: 0, max: 16384, step: 8 },
+    { name: 'feathering', type: 'INT', min: 0, max: 16384, step: 1 }
+  ]]
+]);
+
+/** Retain saved widget order and use server limits and choices when available. */
 function getRichWidgetSpecsFromObjectInfo(
   nodeType: string,
   objectInfo: Record<string, any> | null
 ): RichWidgetFieldSpec[] | null {
   const def = objectInfo?.[nodeType];
-  if (!def || !def.input) return null;
+  if (nodeType === 'TextEncodeMOSSImageEdit') {
+    const [prompt, format, strength] = NODE_INPUT_ORDER.TextEncodeMOSSImageEdit;
+    const spec = (name: string) => def?.input?.required?.[name] ?? def?.input?.optional?.[name];
+    const formats = extractComboOptionsFromSpec(spec(format));
+    const range = spec(strength)?.[1];
+    return [
+      { name: prompt, type: 'STRING', multiline: true },
+      {
+        name: format,
+        type: 'COMBO',
+        options: formats?.length ? formats : ['ai-toolkit', 'ai-toolkit (kv_cache off)', 'Moss-Image-Edit']
+      },
+      { name: strength, type: 'FLOAT', min: range?.min ?? 0, max: range?.max ?? 100, step: range?.step ?? 0.05 }
+    ];
+  }
+  const native = NATIVE_WIDGETS.get(nodeType);
+  if (!def || !def.input) return native ?? null;
 
   const specs: RichWidgetFieldSpec[] = [];
   const sections = [def.input.required, def.input.optional];
@@ -998,7 +1081,7 @@ function getRichWidgetSpecsFromObjectInfo(
     }
   }
 
-  return specs;
+  return native?.map((widget) => specs.find((spec) => spec.name === widget.name) ?? widget) ?? specs;
 }
 
 function getWidgetSpecsFromObjectInfo(
@@ -1210,23 +1293,263 @@ function extractDynamicNodeFields(
   return fields;
 }
 
+function isNegativeMossEdit(node: LiteGraphNode, wf: LiteGraphWorkflow): boolean {
+  if (/负向|负面|negative/i.test(node.title || '')) return true;
+  const targets = new Map(wf.nodes?.map((n) => [n.id, n]));
+  const sources = new Set([node.id]);
+  // Follow transparent reroutes only; a derived negative (e.g. zero-out) is not this prompt.
+  let negative = false;
+  for (const source of sources) {
+    for (const link of wf.links ?? []) {
+      if (link[1] !== source) continue;
+      const target = targets.get(link[3]);
+      if (!target || target.mode === 2) continue;
+      if (target.type === 'Reroute') sources.add(target.id);
+      const port = target.inputs?.[link[4]]?.name;
+      if (port === 'positive') return false;
+      if (port === 'negative') negative = true;
+    }
+  }
+  return negative;
+}
+
+const SINGLE_IMAGE_PREPROCESSOR_TYPES = new Set([
+  'ImageScaleToTotalPixels',
+  'ImageScale',
+  'ImageScaleBy'
+]);
+
+interface MultiRefSlotMeta {
+  refSlotIndex: number;
+  optional: boolean;
+  downstreamScalerIds: number[];
+}
+
+function collectMultiRefImageSlots(
+  nodes: LiteGraphNode[],
+  links: Array<[number, number, number, number, number, string]>
+): Map<string, MultiRefSlotMeta> {
+  const nodeMap = new Map<number, LiteGraphNode>();
+  for (const n of nodes) {
+    if (n) nodeMap.set(n.id, n);
+  }
+  const linkMap = new Map<number, [number, number, number, number, number, string]>();
+  for (const l of links) {
+    if (Array.isArray(l) && l.length >= 5) linkMap.set(l[0], l);
+  }
+
+  const outLinkCount = new Map<number, number>();
+  for (const l of links) {
+    if (!Array.isArray(l) || l.length < 5) continue;
+    outLinkCount.set(l[1], (outLinkCount.get(l[1]) ?? 0) + 1);
+  }
+
+  const result = new Map<string, MultiRefSlotMeta>();
+
+  const traceToLoadImage = (
+    linkId: number | null | undefined
+  ): { loadNode: LiteGraphNode; scalerIds: number[] } | null => {
+    let curLinkId = linkId;
+    const scalerIds: number[] = [];
+    const visited = new Set<number>();
+    while (curLinkId != null && !visited.has(curLinkId)) {
+      visited.add(curLinkId);
+      const link = linkMap.get(curLinkId);
+      if (!link) return null;
+      const origin = nodeMap.get(link[1]);
+      if (!origin || origin.mode === 2) return null;
+      if (origin.type === 'LoadImage') {
+        return { loadNode: origin, scalerIds };
+      }
+      if (origin.type === 'Reroute' || SINGLE_IMAGE_PREPROCESSOR_TYPES.has(origin.type)) {
+        if (SINGLE_IMAGE_PREPROCESSOR_TYPES.has(origin.type) && (outLinkCount.get(origin.id) ?? 0) <= 1) {
+          scalerIds.push(origin.id);
+        }
+        const imgInp =
+          origin.inputs?.find((inp) => inp.link != null && (inp.name === 'image' || inp.type === 'IMAGE')) ??
+          origin.inputs?.find((inp) => inp.link != null);
+        curLinkId = imgInp?.link ?? null;
+        continue;
+      }
+      return null;
+    }
+    return null;
+  };
+
+  for (const node of nodes) {
+    if (!node || node.mode === 2 || node.mode === 4) continue;
+    if (node.type !== 'TextEncodeQwenImage21' && node.type !== 'TextEncodeMOSSImageEdit') continue;
+    const inputs = Array.isArray(node.inputs) ? node.inputs : [];
+    for (const inp of inputs) {
+      if (inp.link == null) continue;
+      let slotIndex: number | null = null;
+      const qwenMatch = /^images\.image_(\d+)$/.exec(inp.name);
+      if (qwenMatch) {
+        slotIndex = Number(qwenMatch[1]);
+      } else if (node.type === 'TextEncodeMOSSImageEdit') {
+        const mossMatch = /^image(\d+)$/.exec(inp.name);
+        if (mossMatch) slotIndex = Number(mossMatch[1]);
+      }
+      if (!slotIndex || !Number.isFinite(slotIndex)) continue;
+      const traced = traceToLoadImage(inp.link);
+      if (!traced) continue;
+      const key = String(traced.loadNode.id);
+      const existing = result.get(key);
+      if (!existing || slotIndex < existing.refSlotIndex) {
+        result.set(key, {
+          refSlotIndex: slotIndex,
+          optional: slotIndex > 1,
+          downstreamScalerIds: traced.scalerIds
+        });
+      }
+    }
+  }
+  return result;
+}
+
+function applyImageSlotEnableModes(wf: LiteGraphWorkflow, overrides?: WorkflowOverrides): void {
+  if (!overrides || !Array.isArray(wf?.nodes)) return;
+  const links = Array.isArray(wf.links) ? wf.links : [];
+  const multiRefMap = collectMultiRefImageSlots(wf.nodes, links);
+  const nodeMap = new Map<number, LiteGraphNode>();
+  for (const n of wf.nodes) {
+    if (n) nodeMap.set(n.id, n);
+  }
+
+  for (const node of wf.nodes) {
+    if (!node || node.type !== 'LoadImage') continue;
+    const ov = overrides[String(node.id)];
+    if (!ov || typeof ov.__enabled !== 'boolean') continue;
+    const targetMode = ov.__enabled ? 0 : 4;
+    node.mode = targetMode;
+    const meta = multiRefMap.get(String(node.id));
+    if (meta) {
+      for (const scalerId of meta.downstreamScalerIds) {
+        const scaler = nodeMap.get(scalerId);
+        if (scaler && scaler.mode !== 2) {
+          scaler.mode = targetMode;
+        }
+      }
+    }
+  }
+}
+
+/** Extract editable fields, preserving distinct positive and negative inputs on one node. */
 export function extractEditableControls(
   rawWorkflow: unknown,
   objectInfo: Record<string, any> | null = null
 ): EditableControl[] {
   const wf = flattenSubgraphs(rawWorkflow);
   const nodes = Array.isArray(wf?.nodes) ? wf.nodes : [];
+  const links = Array.isArray(wf?.links) ? wf.links : [];
   const groups = Array.isArray(wf?.groups) ? wf.groups : [];
+  const multiRefMap = collectMultiRefImageSlots(nodes, links);
   const controls: EditableControl[] = [];
   const samplerPositions = new Map<string, number>();
 
   for (const node of nodes) {
-    if (!node || node.mode === 2 || node.mode === 4) continue;
+    if (!node || node.mode === 2) continue;
     const nodeId = String(node.id);
+    const multiRefMeta = node.type === 'LoadImage' ? multiRefMap.get(nodeId) : undefined;
+    if (node.mode === 4 && !multiRefMeta) continue;
     const title = node.title || node.type;
     const wv = Array.isArray(node.widgets_values) ? node.widgets_values : [];
 
     switch (node.type) {
+      case 'TextEncodeQwenImage21': {
+        const hasLinkedPrompt = Boolean(
+          node.inputs?.some((inp) => inp.name === 'prompt' && inp.link != null)
+        );
+        const fields = extractDynamicNodeFields(node, objectInfo);
+        for (const { name, value } of fields) {
+          if (name !== 'prompt' && name !== 'negative_prompt') continue;
+          if (name === 'prompt' && hasLinkedPrompt) continue;
+          controls.push({
+            kind: 'prompt', nodeId, title, field: name, text: String(value),
+            isNegative: name === 'negative_prompt'
+          });
+        }
+        const resolution = fields.find((field) => field.name === 'resolution');
+        if (resolution) {
+          controls.push({
+            kind: 'dynamic_node', nodeId, nodeType: node.type, title,
+            groupTitle: resolveNodeGroupTitle(node, groups), stage: 'prompt', fields: [resolution]
+          });
+        }
+        break;
+      }
+      case 'TextGenerate': {
+        const fields = extractDynamicNodeFields(node, objectInfo);
+        const promptField = fields.find((field) => field.name === 'prompt');
+        const hasLinkedPrompt = Boolean(
+          node.inputs?.some((inp) => inp.name === 'prompt' && inp.link != null)
+        );
+        if (!hasLinkedPrompt) {
+          controls.push({
+            kind: 'prompt',
+            nodeId,
+            title,
+            field: 'prompt',
+            text: String(promptField?.value ?? wv[0] ?? ''),
+            isNegative: false
+          });
+        }
+        const tuneFields = fields.filter(
+          (field) => field.name === 'max_length' || field.name === 'thinking'
+        );
+        if (tuneFields.length) {
+          controls.push({
+            kind: 'dynamic_node',
+            nodeId,
+            nodeType: node.type,
+            title,
+            groupTitle: resolveNodeGroupTitle(node, groups),
+            stage: 'prompt',
+            fields: tuneFields
+          });
+        }
+        break;
+      }
+      case 'CFGGuider': {
+        const [cfg] = extractDynamicNodeFields(node, objectInfo);
+        if (cfg) {
+          controls.push({
+            kind: 'number', nodeId, title, field: 'cfg', value: Number(cfg.value),
+            min: cfg.min ?? 0, max: cfg.max ?? 100, step: cfg.step ?? 0.1
+          });
+        }
+        break;
+      }
+      case 'TextEncodeMOSSImageEdit': {
+        if (!node.inputs?.some((input) => input.name === 'prompt' && input.link != null)) {
+          const values = node.widgets_values;
+          controls.push({
+            kind: 'prompt',
+            nodeId,
+            title,
+            field: 'prompt',
+            text: String((Array.isArray(values) ? values[0] : values?.prompt) ?? ''),
+            isNegative: isNegativeMossEdit(node, wf)
+          });
+        }
+        const values = node.widgets_values ?? [];
+        const schema = objectInfo?.[node.type]?.input;
+        const strength = (schema?.required?.image_strength ?? schema?.optional?.image_strength)?.[1]?.default ?? 1;
+        const format = schema?.required?.edit_format ?? schema?.optional?.edit_format;
+        const fallbackFormat = format?.[1]?.default ?? extractComboOptionsFromSpec(format)?.[0] ?? 'ai-toolkit';
+        const widgets = Array.isArray(values)
+          ? [values[0], values[1] ?? fallbackFormat, values[2] ?? strength]
+          : { ...values, edit_format: values.edit_format ?? fallbackFormat, image_strength: values.image_strength ?? strength };
+        const fields = extractDynamicNodeFields({ ...node, widgets_values: widgets }, objectInfo)
+          .filter((field) => field.name !== 'prompt');
+        if (fields.length) {
+          controls.push({
+            kind: 'dynamic_node', nodeId, nodeType: node.type, title,
+            groupTitle: resolveNodeGroupTitle(node, groups), stage: 'prompt', fields
+          });
+        }
+        break;
+      }
       case 'CLIPTextEncode': {
         const hasLinkedText = Boolean(
           node.inputs?.some((inp) => inp.name === 'text' && inp.link != null)
@@ -1248,7 +1571,11 @@ export function extractEditableControls(
       case 'PrimitiveStringMultiline': {
         const text = String(wv[0] ?? '');
         const isTemplate =
-          (title.includes('内置') || title.includes('结构化模板')) && text.length > 80;
+          (title.includes('内置') ||
+            title.includes('结构化模板') ||
+            title.includes('系统规则') ||
+            title.includes('System Prompt')) &&
+          text.length > 80;
         controls.push({
           kind: 'prompt',
           nodeId,
@@ -1536,7 +1863,14 @@ export function extractEditableControls(
           kind: 'image',
           nodeId,
           title,
-          filename: String(wv[0] ?? '')
+          filename: String(wv[0] ?? ''),
+          ...(multiRefMeta
+            ? {
+                optional: multiRefMeta.optional,
+                defaultDisabled: node.mode === 4,
+                refSlotIndex: multiRefMeta.refSlotIndex
+              }
+            : {})
         });
         break;
       }
@@ -1684,11 +2018,31 @@ export function extractEditableControls(
     dynamic_node: 14
   };
 
-  return controls.sort((a, b) => order[a.kind] - order[b.kind]);
+  return controls.sort((a, b) => {
+    const diff = order[a.kind] - order[b.kind];
+    if (diff !== 0) return diff;
+    if (a.kind === 'image' && b.kind === 'image') {
+      return (a.refSlotIndex ?? 999) - (b.refSlotIndex ?? 999);
+    }
+    return 0;
+  });
 }
 
 function generateRandomSeed(): number {
   return Math.floor(100000000000000 + Math.random() * 899999999999999);
+}
+
+function withMossEditOverrides(node: LiteGraphNode, ov?: Record<string, unknown>): LiteGraphNode {
+  if (!ov) return node;
+  const src = node.widgets_values ?? [];
+  const values = Array.isArray(src) ? [...src] : { ...src };
+  NODE_INPUT_ORDER.TextEncodeMOSSImageEdit.forEach((name, index) => {
+    if (ov[name] === undefined || node.inputs?.some((input) => input.name === name && input.link != null)) return;
+    const value = name === 'image_strength' ? Number(ov[name]) : String(ov[name]);
+    if (Array.isArray(values)) values[index] = value;
+    else values[name] = value;
+  });
+  return { ...node, widgets_values: values };
 }
 
 export function compileLiteGraphToApiPrompt(
@@ -1701,6 +2055,7 @@ export function compileLiteGraphToApiPrompt(
   }
 ): ApiPrompt {
   const wf = flattenSubgraphs(rawWorkflow);
+  applyImageSlotEnableModes(wf, overrides);
   const nodes = Array.isArray(wf?.nodes) ? wf.nodes : [];
   const links = Array.isArray(wf?.links) ? wf.links : [];
 
@@ -1756,12 +2111,18 @@ export function compileLiteGraphToApiPrompt(
   const virtualScalarRemap = new Map<string, unknown>();
   const loraLoaderActiveCount = new Map<string, number>();
 
-  for (const node of nodes) {
-    if (!node || UI_ONLY_NODE_TYPES.has(node.type)) continue;
-    if (node.mode === 2 || node.mode === 4) continue;
-    if (node.type === 'Reroute') continue;
+  for (const sourceNode of nodes) {
+    if (!sourceNode || UI_ONLY_NODE_TYPES.has(sourceNode.type)) continue;
+    if (sourceNode.mode === 2 || sourceNode.mode === 4) continue;
+    if (sourceNode.type === 'Reroute') continue;
 
-    const nodeIdStr = String(node.id);
+    const nodeIdStr = String(sourceNode.id);
+    let node = sourceNode;
+    switch (sourceNode.type) {
+      case 'TextEncodeMOSSImageEdit':
+        node = withMossEditOverrides(sourceNode, overrides?.[nodeIdStr]);
+        break;
+    }
     const inputs: Record<string, unknown> = {};
     const nodeInputs = Array.isArray(node.inputs) ? node.inputs : [];
     const inputByName = new Map(nodeInputs.map((inp) => [inp.name, inp]));
@@ -1771,7 +2132,8 @@ export function compileLiteGraphToApiPrompt(
       const clipLink = resolveUpstreamLink(inputByName.get('clip')?.link);
       const slots = overrides?.loraPanels?.[nodeIdStr] ?? parsePowerLoraSlots(node.widgets_values);
       const activeSlots = slots.filter((s) => {
-        if (!s.on || !String(s.lora || '').trim()) return false;
+        const loraName = String(s.lora || '').trim();
+        if (!s.on || !loraName || loraName.toLowerCase() === 'none') return false;
         if (options?.skipMissingLoras && loraComboOptions.length > 0) {
           const hit = matchModelFilename(String(s.lora), loraComboOptions).matched;
           if (!hit) {
@@ -2109,7 +2471,10 @@ export function compileLiteGraphToApiPrompt(
     const nodeOverrides = overrides?.[nodeIdStr];
     if (nodeOverrides && typeof nodeOverrides === 'object') {
       for (const [k, v] of Object.entries(nodeOverrides)) {
-        if (k === 'control_after_generate') continue;
+        if (k === 'control_after_generate' || k === '__enabled') continue;
+        // MOSS widgets were already applied in order; a stale override must not replace a live link.
+        if (node.type === 'TextEncodeMOSSImageEdit' &&
+            (inputByName.get(k)?.link != null || NODE_INPUT_ORDER.TextEncodeMOSSImageEdit.some((name) => name === k))) continue;
         if ((k === 'seed' || k === 'noise_seed') && Number(v) === -1) {
           inputs[k] = generateRandomSeed();
         } else {
@@ -2158,6 +2523,8 @@ export function compileLiteGraphToApiPrompt(
       }
       for (const [k, v] of Object.entries(inputs)) {
         if (Array.isArray(v)) continue;
+        // Never remap an explicit training layout to the first option of a different server version.
+        if (node.type === 'TextEncodeMOSSImageEdit' && k === 'edit_format') continue;
         const rawSpec = nodeSchema.required?.[k] ?? nodeSchema.optional?.[k];
         const comboOpts = extractComboOptionsFromSpec(rawSpec);
         if (comboOpts && comboOpts.length > 0) {
@@ -2258,6 +2625,7 @@ export function compileLiteGraphToApiPrompt(
 
 export function applyOverridesToLiteGraph(rawWorkflow: unknown, overrides: WorkflowOverrides): unknown {
   const clone = flattenSubgraphs(rawWorkflow);
+  applyImageSlotEnableModes(clone, overrides);
   if (!Array.isArray(clone.nodes)) return clone;
 
   for (const node of clone.nodes) {
@@ -2306,6 +2674,11 @@ export function applyOverridesToLiteGraph(rawWorkflow: unknown, overrides: Workf
     const ov = overrides[nodeId];
     if (!ov) continue;
 
+    if (node.type === 'TextEncodeMOSSImageEdit') {
+      node.widgets_values = withMossEditOverrides(node, ov).widgets_values;
+      continue;
+    }
+
     if (
       node.type === 'VHS_LoadVideo' &&
       node.widgets_values &&
@@ -2321,6 +2694,34 @@ export function applyOverridesToLiteGraph(rawWorkflow: unknown, overrides: Workf
     if (!Array.isArray(node.widgets_values)) continue;
 
     switch (node.type) {
+      case 'TextEncodeQwenImage21':
+        if (ov.prompt !== undefined) node.widgets_values[0] = String(ov.prompt);
+        if (ov.negative_prompt !== undefined) node.widgets_values[1] = String(ov.negative_prompt);
+        if (ov.resolution !== undefined) node.widgets_values[2] = Number(ov.resolution);
+        break;
+      case 'TextGenerate':
+        if (ov.prompt !== undefined) node.widgets_values[0] = String(ov.prompt);
+        if (ov.max_length !== undefined) node.widgets_values[1] = Number(ov.max_length);
+        if (ov.sampling_mode !== undefined) node.widgets_values[2] = String(ov.sampling_mode);
+        if (ov.thinking !== undefined) node.widgets_values[3] = Boolean(ov.thinking);
+        if (ov.use_default_template !== undefined) {
+          node.widgets_values[4] = Boolean(ov.use_default_template);
+        }
+        if (ov.mtp !== undefined) node.widgets_values[5] = String(ov.mtp);
+        break;
+      case 'QwenImage21Cache':
+        if (ov.device !== undefined) node.widgets_values[0] = String(ov.device);
+        if (ov.dtype !== undefined) node.widgets_values[1] = String(ov.dtype);
+        break;
+      case 'CFGGuider':
+        if (ov.cfg !== undefined) node.widgets_values[0] = Number(ov.cfg);
+        break;
+      case 'KSamplerSelect':
+        if (ov.sampler_name !== undefined) node.widgets_values[0] = String(ov.sampler_name);
+        break;
+      case 'ManualSigmas':
+        if (ov.sigmas !== undefined) node.widgets_values[0] = String(ov.sigmas);
+        break;
       case 'CLIPTextEncode':
         if (ov.text !== undefined) node.widgets_values[0] = ov.text;
         break;
@@ -2421,6 +2822,12 @@ export function applyOverridesToLiteGraph(rawWorkflow: unknown, overrides: Workf
         break;
       case 'ImageScaleBy':
         if (ov.scale_by !== undefined) node.widgets_values[1] = Number(ov.scale_by);
+        break;
+      case 'ImagePadForOutpaint':
+      case 'ImagePad':
+        for (const [index, name] of ['left', 'top', 'right', 'bottom', 'feathering'].entries()) {
+          if (ov[name] !== undefined) node.widgets_values[index] = Number(ov[name]);
+        }
         break;
       case 'LoadImage':
         if (ov.image !== undefined) node.widgets_values[0] = String(ov.image);
@@ -2544,6 +2951,11 @@ export function extractWorkflowModelDeps(
         const strClip = node.type === 'LoraLoader' ? Number(ov?.strength_clip ?? wv[2] ?? 1) : 0;
         const activeWeight = strModel > 0 || strClip > 0;
         if (chosen) pushDep(node, 'loras', chosen, !isMutedOrBypassed && activeWeight);
+        break;
+      }
+      case 'ModelPatchLoader': {
+        const chosen = String(ov?.name ?? wv[0] ?? '');
+        if (chosen) pushDep(node, 'other', chosen, !isMutedOrBypassed);
         break;
       }
       case 'ControlNetLoader':

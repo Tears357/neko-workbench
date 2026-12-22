@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  RefreshCw,
   Stethoscope,
+  Sparkles,
   BookOpen,
+  LayoutGrid,
   Box,
   Download,
   ExternalLink,
@@ -54,6 +57,7 @@ import { AboutModal } from './components/AboutModal';
 import { CommunityView } from './components/CommunityView';
 import { GalleryView } from './components/GalleryView';
 import { GuideModal } from './components/GuideModal';
+import { CreativeHubView, type HubTab } from './components/CreativeHubView';
 import { InterrogateView } from './components/InterrogateView';
 import { ModelsView } from './components/ModelsView';
 import { NekoMascot } from './components/NekoMascot';
@@ -64,9 +68,12 @@ import { SettingsView } from './components/SettingsView';
 import { SplashOverlay } from './components/SplashOverlay';
 import { StudioView } from './components/StudioView';
 import { VaultView } from './components/VaultView';
-import { AppearanceModal, BrandMark, Toast, toMediaUrl } from './components/ui';
+import {
+  appFontFamily, AppearanceModal, AuthorRecommendedModal, BrandMark, playCompletionSound, Toast, toMediaUrl
+} from './components/ui';
 
 type NavTab =
+  | 'hub'
   | 'create'
   | 'video'
   | 'interrogate'
@@ -156,7 +163,20 @@ export default function App() {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [hub, setHub] = useState<{ start: HubTab; nodeId?: string; hubNonce:number }>({ hubNonce:0, start:'library' });
+  function openHub(start: HubTab, nodeId?: string) {
+    setHub(prev => ({ start, nodeId, hubNonce:prev.hubNonce+1 }));
+    setTab('hub');
+  }
+  const mountDb = (danbooruDbPath: string) => setConfig(prev => prev ? { ...prev, danbooruDbPath } : prev);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [recommendationOpen, setRecommendationOpen] = useState(false);
+  const completionSound = useRef(config?.completionSound);
+  const finishedPrompts = useRef(new Set<string>());
+  const lastCompletionTime = useRef(-Infinity);
+  React.useLayoutEffect(() => {
+    completionSound.current = config?.completionSound;
+  }, [config?.completionSound]);
   const [systemTone, setSystemTone] = useState<'light' | 'dark'>('light');
   const [appVersion, setAppVersion] = useState('');
   const [toastMsg, setToastMsg] = useState('');
@@ -213,6 +233,9 @@ export default function App() {
   const [pendingK2Patch, setPendingK2Patch] = useState<McpK2EditorialInput | null>(null);
   const [pendingRecreatePatch, setPendingRecreatePatch] = useState<FullRecreatePatch | null>(null);
   const [pendingPromptPatch, setPendingPromptPatch] = useState<{
+    layoutSize?: [number, number];
+    promptSize?: [number, number];
+    nodeId?: string;
     mode: 'replace' | 'append' | 'style';
     positive: string;
     negative?: string;
@@ -249,10 +272,44 @@ export default function App() {
     try {
       const res = await window.workbench.scanModels();
       setModelScan(res);
+      return res.items.length;
     } finally {
       setModelsLoading(false);
     }
   }, []);
+
+  const [globalRefreshing, setGlobalRefreshing] = useState(false);
+  const refreshingRef = useRef(false);
+  const handleGlobalRefresh = useCallback(async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    setGlobalRefreshing(true);
+    try {
+      const count = await refreshModels().catch(() => null);
+      const local = count === null ? '本地扫描失败' : '已重扫本地模型 ' + count + ' 个';
+      const connected = comfyStatus.state === 'running' || comfyStatus.state === 'attached';
+      const result = connected ? await window.workbench.refreshComfyNodes().catch(() => null) : null;
+      window.dispatchEvent(new Event('comfy-nodes-refreshed'));
+      window.dispatchEvent(new Event('workbench-global-refreshed'));
+      notify(local + (!connected ? ' · 引擎离线' : result?.ok
+        ? ' · 节点 ' + result.nodeCount + ' · LoRA ' + result.loraCount + ' · UNet ' + result.unetCount
+        : ' · 引擎热刷新失败'));
+    } finally {
+      refreshingRef.current = false;
+      setGlobalRefreshing(false);
+    }
+  }, [comfyStatus.state, notify, refreshModels]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.shiftKey || e.key.toLowerCase() !== 'r') return;
+      if (!e.altKey && document.activeElement?.closest('input,textarea,select,[contenteditable]')) return;
+      e.preventDefault();
+      void handleGlobalRefresh();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [handleGlobalRefresh]);
 
   useEffect(() => {
     void (async () => {
@@ -271,7 +328,7 @@ export default function App() {
           window.workbench.getMcpInfo(),
           window.workbench.getSplashStartupInfo(),
           window.workbench.getSystemTheme(),
-          window.workbench.getAppVersion().catch(() => '1.3.1')
+          window.workbench.getAppVersion().catch(() => '1.4.0')
         ]);
       if (currentVer) setAppVersion(currentVer);
       void window.workbench.getVault().then(setVaultData).catch(() => {});
@@ -316,7 +373,23 @@ export default function App() {
     const offLog = window.workbench.onComfyLog((entry) =>
       setLogs((prev) => [...prev.slice(-499), entry])
     );
-    const offGen = window.workbench.onGenerationEvent((ev) => setGenEvent(ev));
+    const offGen = window.workbench.onGenerationEvent((ev) => {
+      setGenEvent(ev);
+      if (ev.type !== 'completed' && ev.type !== 'error') return;
+      const now = performance.now();
+      if (ev.promptId) {
+        const seen = finishedPrompts.current;
+        if (seen.has(ev.promptId)) return;
+        seen.add(ev.promptId);
+        if (seen.size > 256) seen.delete(seen.values().next().value!);
+      } else if (now - lastCompletionTime.current < 1200) {
+        return;
+      }
+      lastCompletionTime.current = now;
+      if (ev.type !== 'completed' || ev.interrupted || ev.error) return;
+      const sound = completionSound.current;
+      if (sound?.enabled !== false) playCompletionSound(sound?.tone, sound?.volume);
+    });
     const offMcpUi = window.workbench.onMcpUiCommand((cmd) => {
       if (cmd.tab) setTab(cmd.tab);
       if (cmd.presetId) {
@@ -335,6 +408,7 @@ export default function App() {
       }
       if (cmd.positivePrompt || cmd.negativePrompt) {
         setPendingPromptPatch({
+          layoutSize: cmd.layoutSize,
           mode: cmd.promptMode || 'replace',
           positive: cmd.positivePrompt || '',
           negative: cmd.negativePrompt
@@ -394,6 +468,22 @@ export default function App() {
   }, [tab]);
 
   useEffect(() => {
+    const style = document.documentElement.style;
+    style.setProperty('--app-font-family', appFontFamily(effectiveAppearance));
+    style.setProperty('--app-font-size', (effectiveAppearance.fontSize || 13) + 'px');
+  }, [effectiveAppearance]);
+
+  const studioStage = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (tab !== 'create' && tab !== 'video') return;
+    const stage = studioStage.current;
+    if (!stage) return;
+    stage.classList.remove('view-fade-enter');
+    void stage.offsetWidth;
+    stage.classList.add('view-fade-enter');
+  }, [tab]);
+
+  useEffect(() => {
     void window.workbench.setTitleBarTheme(effectiveAppearance.themeTone || 'light');
   }, [effectiveAppearance.themeTone]);
 
@@ -437,8 +527,21 @@ export default function App() {
     await window.workbench.saveConfig(nextCfg);
   };
 
-  const handleToggleShowNsfw = async (next: boolean) => {
+  const handleApplyMangaToStudio = ({ layoutJson, width, height, title }: {
+    layoutJson: string; width: number; height: number; title: string;
+  }) => {
+    setPendingPromptPatch({ positive: layoutJson, mode: 'replace', layoutSize: [width,height] });
+    setTab('create');
+    notify('正在填入分镜「' + title + '」');
+  };
+
+  const handleToggleShowNsfw = async (next: boolean, manga = false) => {
     if (!config) return;
+    if (manga) {
+      if (!bossKeyActive) await handleUpdatePrivacy({ nsfwVaultEnabled: next })
+        .catch(() => notify('隐私设置保存失败'));
+      return;
+    }
     const nextCfg = { ...config, showNsfwPromptTags: next };
     setConfig(nextCfg);
     await window.workbench.saveConfig(nextCfg);
@@ -724,7 +827,7 @@ export default function App() {
           <div className="brand-group">
             <BrandMark size={22} />
             <span className="brand-title">猫猫工作台</span>
-            <span className="pill pill-cyan">v{appVersion || '1.3.1'}</span>
+            <span className="pill pill-cyan">v{appVersion || '1.4.0'}</span>
             {addon?.loaded && (
               <span className="pill pill-violet brand-addon-pill">
                 扩展包 · {addon.presets.length} 预设
@@ -817,7 +920,7 @@ export default function App() {
 
           <div className="topbar-divider" aria-hidden="true" />
 
-          <div className="topbar-controls">
+          <div className="topbar-controls topbar-right">
             <button type="button" className="btn btn-sm" title="环境体检" aria-label="环境体检" onClick={() => setDiagnosticsOpen(true)}>
               <Stethoscope size={14} />
             </button>
@@ -901,7 +1004,13 @@ export default function App() {
               </button>
             )}
 
+            <button className="btn btn-sm" disabled={globalRefreshing} onClick={handleGlobalRefresh}
+              title="全局刷新：重扫本地底模/LoRA 并热刷新 ComfyUI 节点与模型列表（快捷键 R / Alt+R，无需重启引擎）">
+              <RefreshCw size={12} className={globalRefreshing ? 'refresh-spinning' : ''} />
+              <span className="topbar-btn-label">{globalRefreshing ? '刷新中...' : '刷新'}</span>
+            </button>
             <QueuePopover
+              onGlobalRefresh={handleGlobalRefresh}
               comfyStatus={comfyStatus}
               isGenerating={studioIsGenerating}
               onNotify={notify}
@@ -909,7 +1018,7 @@ export default function App() {
 
             <select
               className="select"
-              style={{ width: 108, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
+              style={{ width: 96, paddingTop: 5, paddingBottom: 5, fontSize: 11.5 }}
               value={config?.launchProfile || '8g_main'}
               onChange={(e) => void handleProfileChange(e.target.value as '8g_main' | '6g_ultra')}
               disabled={isRunning}
@@ -943,23 +1052,23 @@ export default function App() {
                   onClick={() => void handleFreeVram()}
                   title="卸载模型释放显存"
                 >
-                  <Trash2 size={12} /> {freeHint || '清显存'}
+                  <Trash2 size={12} /> <span className="topbar-engine-label">{freeHint || '清显存'}</span>
                 </button>
                 <button
                   className="btn btn-sm"
                   onClick={() => void window.workbench.openNativeComfy()}
+                  title="原生画布"
                 >
-                  <ExternalLink size={12} /> 原生画布
-                </button>
-                <button
-                  className="btn btn-danger btn-sm"
-                  onClick={() => void window.workbench.stopComfy()}
-                >
-                  <Square size={11} /> 停止
+                  <ExternalLink size={12} /> <span className="topbar-engine-label">原生画布</span>
                 </button>
               </>
             )}
           </div>
+          {isRunning && (
+            <button className="btn btn-danger btn-sm topbar-stop" onClick={() => void window.workbench.stopComfy()}>
+              <Square size={11} /> 停止
+            </button>
+          )}
         </header>
 
         <div className="main-body">
@@ -970,6 +1079,9 @@ export default function App() {
             >
               <Wand2 size={18} />
               <span>创作</span>
+            </button>
+            <button className={`nav-btn ${tab === 'hub' ? 'active' : ''}`} onClick={() => { setHub(prev => ({...prev,nodeId:undefined})); setTab('hub'); }}>
+              <LayoutGrid size={18} /><span>工坊</span>
             </button>
             <button
               className={`nav-btn ${tab === 'video' ? 'active' : ''}`}
@@ -1042,10 +1154,17 @@ export default function App() {
               <Settings size={18} />
               <span>设置</span>
             </button>
+            <button className="nav-btn" style={{ marginTop: 'auto' }}
+              title="作者推荐 · LightCC 光算云（云端低价炼丹与弹性算力）"
+              onClick={() => setRecommendationOpen(true)}>
+              <Sparkles size={17} />
+              <span>云炼丹</span>
+            </button>
           </nav>
 
           <main className="workspace-content">
             <div
+              ref={studioStage}
               style={{
                 display: isStudioTab ? 'flex' : 'none',
                 flex: 1,
@@ -1054,6 +1173,8 @@ export default function App() {
               }}
             >
               <StudioView
+                onOpenDanbooru={nodeId => openHub('gacha', nodeId)}
+                onOpenCraft={nodeId => openHub('cover', nodeId)}
                 active={isStudioTab}
                 workspaceMode={tab === 'video' ? 'video' : 'create'}
                 addon={addon}
@@ -1121,7 +1242,19 @@ export default function App() {
                 onDeleteUserPreset={(id) => void handleDeleteUserPreset(id)}
                 onSaveCustomRecipe={(r) => handleSaveCustomRecipe(r)}
                 onRecipesUpdated={handleRecipesUpdated}
-                onRefreshModels={() => refreshModels()}
+                onRefreshModels={handleGlobalRefresh}
+                customExportDir={config?.customExportDir}
+                customExportMode={config?.customExportMode}
+                onExportChange={async (customExportDir, customExportMode) => {
+                  if (!config) return;
+                  try {
+                    const saved = await window.workbench.saveConfig({ ...config, customExportDir, customExportMode });
+                    setConfig(saved);
+                    notify(saved.customExportMode === 'off' ? '已恢复默认输出目录' : '已更新成品存放路径');
+                  } catch (err) {
+                    notify('存放路径保存失败 ' + String(err));
+                  }
+                }}
                 onStartComfy={() => void handleStartComfy()}
                 onAttachComfy={() => void handleAttachComfy()}
                 onGoToModels={() => setTab('models')}
@@ -1132,6 +1265,7 @@ export default function App() {
             </div>
 
             <div
+              className={tab === 'interrogate' ? 'view-fade-enter' : ''}
               style={{
                 display: tab === 'interrogate' ? 'flex' : 'none',
                 flex: 1,
@@ -1140,6 +1274,11 @@ export default function App() {
               }}
             >
               <InterrogateView
+                active={tab === 'interrogate'}
+                onFullRecreateToStudio={patch => {
+                  setPendingRecreatePatch(patch);
+                  setTab('create');
+                }}
                 comfyStatus={comfyStatus}
                 incomingImagePath={incomingInterrogatePath}
                 onClearIncomingImagePath={() => setIncomingInterrogatePath(null)}
@@ -1152,6 +1291,19 @@ export default function App() {
               />
             </div>
 
+            <div style={{ display:tab === 'hub' ? 'flex' : 'none', flex:1, minWidth:0, minHeight:0 }}>
+              {config && <CreativeHubView hubStartTab={hub.start} hubNonce={hub.hubNonce} libraryPath={config.danbooruDbPath} privacy={config?.privacy} bossKeyActive={bossKeyActive}
+                onMount={mountDb}
+                onApplyPromptToStudio={(positive, negative, promptSize) => {
+                  setPendingPromptPatch({ positive, negative, promptSize, mode:'replace', nodeId:hub.nodeId });
+                  setTab('create');
+                }}
+                onToggleShowNsfw={next => void handleToggleShowNsfw(next, true)}
+                onApplyMangaToStudio={handleApplyMangaToStudio} onNotify={notify} />}
+            </div>
+
+            {!isStudioTab && tab !== 'interrogate' && tab !== 'hub' && (
+              <div key={tab} className="view-fade-enter view-stage-fill">
             {tab === 'vault' && (
               <VaultView
                 vault={vaultData}
@@ -1287,6 +1439,7 @@ export default function App() {
 
             {tab === 'gallery' && (
               <GalleryView
+                customExportDir={config?.customExportDir}
                 upscaleConfig={config?.upscale}
                 comfyStatus={comfyStatus}
                 privacy={config?.privacy}
@@ -1336,6 +1489,10 @@ export default function App() {
 
             {tab === 'settings' && (
               <SettingsView
+                onMountDb={mountDb}
+                onOpenDictionary={() => openHub('library')}
+                globalModels={modelScan}
+                onGlobalRefresh={handleGlobalRefresh}
                 onDiagnose={() => setDiagnosticsOpen(true)}
                 config={config}
                 addon={addon}
@@ -1355,6 +1512,8 @@ export default function App() {
                 onOpenAboutModal={() => setAboutOpen(true)}
                 onNotify={notify}
               />
+            )}
+              </div>
             )}
           </main>
         </div>
@@ -1376,6 +1535,7 @@ export default function App() {
 
       {diagnosticsOpen && <EnvDiagnosticsModal onClose={() => setDiagnosticsOpen(false)} />}
       <AboutModal open={aboutOpen} appVersion={appVersion} onClose={() => setAboutOpen(false)} />
+      <AuthorRecommendedModal open={recommendationOpen} onClose={() => setRecommendationOpen(false)} />
 
       <NekoMascot
         visible={config?.showMascot !== false}

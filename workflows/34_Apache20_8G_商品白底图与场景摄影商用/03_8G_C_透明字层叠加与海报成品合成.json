@@ -1,0 +1,307 @@
+{
+  "id": "fb340003-2280-41a7-8a24-600000000003",
+  "revision": 0,
+  "last_node_id": 5,
+  "last_link_id": 5,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "title": "① 上传 02_scene 场景成品",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "order": 0,
+      "pos": [
+        62,
+        155
+      ],
+      "size": [
+        380,
+        408
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 2,
+      "type": "LoadImage",
+      "title": "② 上传离线工具导出的透明字层",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "order": 1,
+      "pos": [
+        62,
+        633
+      ],
+      "size": [
+        380,
+        408
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 3,
+      "type": "InvertMask",
+      "title": "转换透明度与前景遮罩",
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            4
+          ]
+        }
+      ],
+      "widgets_values": [],
+      "order": 2,
+      "pos": [
+        502,
+        155
+      ],
+      "size": [
+        380,
+        102
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "InvertMask"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 4,
+      "type": "ImageCompositeMasked",
+      "title": "透明处保留原场景",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "name": "source",
+          "type": "IMAGE",
+          "link": 3
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 4,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            5
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        false
+      ],
+      "order": 3,
+      "pos": [
+        502,
+        327
+      ],
+      "size": [
+        380,
+        237
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageCompositeMasked"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 5,
+      "type": "SaveImage",
+      "title": "保存  /  03_poster",
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        "Ep34_Product/release34/03_poster"
+      ],
+      "order": 4,
+      "pos": [
+        502,
+        634
+      ],
+      "size": [
+        380,
+        390
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      1,
+      3,
+      0,
+      "MASK"
+    ],
+    [
+      2,
+      1,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      2,
+      0,
+      4,
+      1,
+      "IMAGE"
+    ],
+    [
+      4,
+      3,
+      0,
+      4,
+      2,
+      "MASK"
+    ],
+    [
+      5,
+      4,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "34-C   /   双图同尺寸",
+      "bounding": [
+        40,
+        60,
+        428,
+        1023
+      ],
+      "color": "#265965",
+      "font_size": 21,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "海报  /  按原坐标叠加",
+      "bounding": [
+        480,
+        60,
+        428,
+        1006
+      ],
+      "color": "#695038",
+      "font_size": 21,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.65,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

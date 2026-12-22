@@ -6,6 +6,7 @@ import type {
   AppUpdateConfig,
   BaseModelRule,
   ComfyConfig,
+  CompletionSoundConfig,
   ModelHubConfig,
   PrivacyConfig,
   PrivacyMaskMode,
@@ -52,7 +53,27 @@ export function normalizeModelHubConfig(raw?: Partial<ModelHubConfig>): ModelHub
   };
 }
 
+const DEFAULT_COMPLETION_SOUND: CompletionSoundConfig = {
+  enabled: true,
+  volume: 0.45,
+  tone: 'chime'
+};
+
+function normalizeCompletionSound(raw?: Partial<CompletionSoundConfig>): CompletionSoundConfig {
+  const volume = raw?.volume;
+  const tone = raw?.tone;
+  return {
+    enabled: typeof raw?.enabled === 'boolean' ? raw.enabled : DEFAULT_COMPLETION_SOUND.enabled,
+    volume: typeof volume === 'number' && Number.isFinite(volume)
+      ? Math.max(0, Math.min(1, volume)) : DEFAULT_COMPLETION_SOUND.volume,
+    tone: tone === 'bell' || tone === 'soft' || tone === 'chime' ? tone : DEFAULT_COMPLETION_SOUND.tone
+  };
+}
+
 const DEFAULT_APPEARANCE: AppearanceConfig = {
+  fontPreset: 'system',
+  customFontFamily: '',
+  fontSize: 13,
   mode: 'preset',
   preset: 'pastel-sakura',
   themeTone: 'light',
@@ -228,6 +249,12 @@ function normalizeAppearance(
   }
 
   return {
+    fontPreset: typeof raw.fontPreset === 'string' &&
+      ['system', 'yahei', 'source-han', 'harmony', 'rounded', 'kaiti', 'mono', 'custom'].includes(raw.fontPreset)
+      ? raw.fontPreset : 'system',
+    customFontFamily: typeof raw.customFontFamily === 'string'
+      ? raw.customFontFamily.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80) : '',
+    fontSize: raw.fontSize && [12, 13, 14, 15].includes(raw.fontSize) ? raw.fontSize : 13,
     mode: raw.mode === 'image' ? 'image' : 'preset',
     preset,
     themeTone: inferredTone,
@@ -563,6 +590,13 @@ export function resolvePrivateAddonDir(savedDir?: string): string {
 }
 
 function applyDerivedComfyPaths(cfg: ComfyConfig): ComfyConfig {
+  const dir = typeof cfg.customExportDir === 'string' ? cfg.customExportDir.trim() : '';
+  const customExportDir = path.isAbsolute(dir) ? path.normalize(dir) : '';
+  cfg = {
+    ...cfg, customExportDir,
+    customExportMode: customExportDir && (cfg.customExportMode === 'move' || cfg.customExportMode === 'copy')
+      ? cfg.customExportMode : 'off'
+  };
   const comfyDir = String(cfg.comfyUiDir || '').trim();
   if (!comfyDir) return cfg;
   return {
@@ -648,11 +682,14 @@ export function loadConfig(): ComfyConfig {
   const defaults: ComfyConfig = {
     installDir: detected.installDir || '',
     comfyUiDir: detected.comfyUiDir || '',
+    danbooruDbPath: '',
     pythonPath: detected.pythonPath || '',
     sharedModelsDir: detected.sharedModelsDir || '',
     extraModelDirs: [],
     inputDir: detected.inputDir || '',
     outputDir: detected.outputDir || '',
+    customExportDir: '',
+    customExportMode: 'off',
     launchProfile: '8g_main',
     preferredPort: 8188,
     privateAddonDir: '',
@@ -677,6 +714,7 @@ export function loadConfig(): ComfyConfig {
     },
     modelHub: { ...DEFAULT_MODEL_HUB },
     appearance: { ...DEFAULT_APPEARANCE },
+    completionSound: { ...DEFAULT_COMPLETION_SOUND },
     splash: { ...DEFAULT_SPLASH },
     upscale: { ...DEFAULT_UPSCALE },
     appUpdate: { ...DEFAULT_APP_UPDATE }
@@ -699,9 +737,12 @@ export function loadConfig(): ComfyConfig {
   const merged: ComfyConfig = {
     installDir: (savedComfyValid ? saved.installDir : '') || defaults.installDir,
     comfyUiDir: (savedComfyValid ? saved.comfyUiDir : '') || defaults.comfyUiDir,
+    danbooruDbPath: saved.danbooruDbPath || '',
     pythonPath: (savedComfyValid ? saved.pythonPath : '') || defaults.pythonPath,
     sharedModelsDir: (savedComfyValid ? saved.sharedModelsDir : '') || defaults.sharedModelsDir,
     extraModelDirs: normalizeExtraModelDirs(saved.extraModelDirs),
+    customExportDir: saved.customExportDir,
+    customExportMode: saved.customExportMode,
     inputDir: (savedComfyValid ? saved.inputDir : '') || defaults.inputDir,
     outputDir: (savedComfyValid ? saved.outputDir : '') || defaults.outputDir,
     launchProfile: saved.launchProfile === '6g_ultra' ? '6g_ultra' : '8g_main',
@@ -733,6 +774,7 @@ export function loadConfig(): ComfyConfig {
     },
     modelHub: normalizeModelHubConfig(saved.modelHub),
     appearance: normalizeAppearance(saved.appearance),
+    completionSound: normalizeCompletionSound(saved.completionSound),
     splash: normalizeSplashConfig(saved.splash),
     upscale: normalizeUpscaleConfig(saved.upscale),
     appUpdate: normalizeAppUpdateConfig(saved.appUpdate)
@@ -776,6 +818,7 @@ export function saveConfig(next: ComfyConfig): ComfyConfig {
     },
     modelHub: normalizeModelHubConfig(next.modelHub),
     appearance: normalizeAppearance(next.appearance),
+    completionSound: normalizeCompletionSound(next.completionSound),
     splash: normalizeSplashConfig(next.splash),
     upscale: normalizeUpscaleConfig(next.upscale),
     appUpdate: normalizeAppUpdateConfig(next.appUpdate)

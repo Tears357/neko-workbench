@@ -29,6 +29,7 @@ import type {
   HubModelFileOption,
   HubSearchParams,
   HubSearchResult,
+  DanbooruQuery, DanbooruStatus, DanbooruEntry,
   InterrogateMode,
   InterrogateResult,
   K2BuildPromptParams,
@@ -55,6 +56,7 @@ import type {
   PreparedCommunityWorkflow,
   PresetCoverMap,
   PrivateAddonState,
+  LibraryCategory, LibraryStatus, LibraryQueryParams, LibraryQueryResult, LibraryItem,
   RecipeHallSubmissionPayload,
   RecipeHallSubmitResult,
   RecipeImportResult,
@@ -99,6 +101,11 @@ const workbenchApi = {
     ipcRenderer.invoke('dialog:pickExtraModelYaml'),
 
   getAddon: (): Promise<PrivateAddonState> => ipcRenderer.invoke('addon:get'),
+  getLibraryStatus: (): Promise<LibraryStatus> => ipcRenderer.invoke('library:status'),
+  getLibraryCategories: (params?: LibraryQueryParams): Promise<LibraryCategory[]> => ipcRenderer.invoke('library:categories', params),
+  queryLibrary: (params?: LibraryQueryParams): Promise<LibraryQueryResult> => ipcRenderer.invoke('library:query', params),
+  randomLibrary: (params?: LibraryQueryParams): Promise<LibraryItem[]> => ipcRenderer.invoke('library:random', params),
+  importLibraryPack: (): Promise<LibraryStatus | null> => ipcRenderer.invoke('library:importPack'),
   pickAddonDir: (): Promise<PrivateAddonState | null> => ipcRenderer.invoke('addon:pickDir'),
   clearAddonDir: (): Promise<PrivateAddonState> => ipcRenderer.invoke('addon:clear'),
   openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('shell:openExternal', url),
@@ -144,9 +151,9 @@ const workbenchApi = {
   }> => ipcRenderer.invoke('workflow:queue', payload),
 
   listGallery: (
-    subfolder = ''
+    subfolder = '', source: 'output' | 'custom' = 'output'
   ): Promise<{ subfolders: string[]; items: GalleryItem[] }> =>
-    ipcRenderer.invoke('gallery:list', subfolder),
+    ipcRenderer.invoke('gallery:list', subfolder, source),
   readGalleryMeta: (filePath: string): Promise<GalleryMetadata> =>
     ipcRenderer.invoke('gallery:readMeta', filePath),
   readImageDataUrl: (filePath: string): Promise<string> =>
@@ -258,6 +265,15 @@ const workbenchApi = {
     groups: string[];
     changedCount: number;
   }> => ipcRenderer.invoke('recipes:autoGroup'),
+  saveTempInterrogateImage: (payload: { bytesBase64: string; ext?: string; filename?: string }): Promise<{ filePath: string }> =>
+    ipcRenderer.invoke('files:saveTempInterrogateImage', payload),
+  pickDanbooruDb: (): Promise<DanbooruStatus | null> => ipcRenderer.invoke('danbooru:pickDb'),
+  getDanbooruDbStatus: (): Promise<DanbooruStatus | null> => ipcRenderer.invoke('danbooru:status'),
+  searchDanbooruDb: (params: DanbooruQuery): Promise<DanbooruEntry[]> => ipcRenderer.invoke('danbooru:search', params),
+  rollDanbooruGacha: (params: DanbooruQuery): Promise<DanbooruEntry[]> => ipcRenderer.invoke('danbooru:random', params),
+  addRecipePreviewImage: (id: string, file: string): Promise<CustomRecipe[]> => ipcRenderer.invoke('recipes:addPreviewImage', id, file),
+  removeRecipePreviewImage: (id: string, file: string): Promise<CustomRecipe[]> => ipcRenderer.invoke('recipes:removePreviewImage', id, file),
+  setRecipePrimaryPreview: (id: string, file: string): Promise<CustomRecipe[]> => ipcRenderer.invoke('recipes:setPrimaryPreview', id, file),
   pickRecipePreviewImage: (): Promise<string | null> =>
     ipcRenderer.invoke('recipes:pickPreviewImage'),
   setRecipePreviewImage: (recipeId: string, sourceImagePath: string): Promise<CustomRecipe[]> =>
@@ -539,7 +555,7 @@ const workbenchApi = {
     ipcRenderer.invoke('vault:toggleCharacter', input),
   toggleVaultFeaturedLora: (loraName: string): Promise<CollectionVaultData> =>
     ipcRenderer.invoke('vault:toggleFeaturedLora', loraName),
-  refreshComfyNodes: (): Promise<{ ok: boolean; nodeCount: number; message: string }> =>
+  refreshComfyNodes: (): Promise<{ ok: boolean; nodeCount: number; loraCount: number; unetCount: number; message: string }> =>
     ipcRenderer.invoke('comfy:refreshNodes'),
   getComfyQueue: (): Promise<ComfyQueueSnapshot> => ipcRenderer.invoke('comfy:getQueue'),
   deleteComfyQueueItem: (promptId: string): Promise<boolean> =>

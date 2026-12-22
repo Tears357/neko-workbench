@@ -1,0 +1,1812 @@
+{
+  "id": "fb310002-2280-41a7-8a24-600000000002",
+  "revision": 0,
+  "last_node_id": 302,
+  "last_link_id": 48,
+  "nodes": [
+    {
+      "id": 9,
+      "type": "RandomNoise",
+      "pos": [
+        1336,
+        427
+      ],
+      "size": [
+        367,
+        122
+      ],
+      "order": 0,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "slot_index": 0,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "title": "正面 · 种子",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        311110,
+        "fixed"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        55,
+        172
+      ],
+      "size": [
+        367,
+        125
+      ],
+      "order": 1,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "千问 2.1 Turbo · 非商业研究或评估",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "QwenImage21Cache",
+      "pos": [
+        55,
+        363
+      ],
+      "size": [
+        367,
+        128
+      ],
+      "order": 2,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            5,
+            19,
+            33
+          ]
+        }
+      ],
+      "title": "参考缓存 · CPU",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "QwenImage21Cache"
+      },
+      "widgets_values": [
+        "cpu",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        55,
+        552
+      ],
+      "size": [
+        367,
+        145
+      ],
+      "order": 3,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            2,
+            16,
+            30
+          ]
+        }
+      ],
+      "title": "视觉语言编码器 · Qwen3-VL",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_8b_w4a8.safetensors",
+        "qwen_image",
+        "default"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        55,
+        772
+      ],
+      "size": [
+        367,
+        118
+      ],
+      "order": 4,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            3,
+            14,
+            17,
+            28,
+            31,
+            42
+          ]
+        }
+      ],
+      "title": "千问 2.1 VAE",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    {
+      "id": 20,
+      "type": "LoadImage",
+      "pos": [
+        482,
+        172
+      ],
+      "size": [
+        367,
+        435
+      ],
+      "order": 5,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            4,
+            18,
+            32
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "图 1 · 上传完整单人竖图",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        909,
+        172
+      ],
+      "size": [
+        367,
+        388
+      ],
+      "order": 6,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 2
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 3,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "label": "image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 2,
+          "links": [
+            12
+          ]
+        }
+      ],
+      "title": "正面 · 描述与要求",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "制作单人全身角色设定图，画面中仅有一人，居中站立。正面，脸、肩、骨盆和鞋尖均正对镜头，双眼对称。保留图1人物的五官、体型、发型与发饰、服装层次、色彩、配件和鞋履，保持原图画风或照片质感。双臂放下稍离身体，双腿伸直，不交叉，正面和背面双脚平行分开，鞋子都可见。移除原背景、底座和其他物品，纯白无缝背景。平视全身，头顶至鞋底均留余量，无文字、框线或标注。",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 8,
+      "type": "CFGGuider",
+      "pos": [
+        1336,
+        172
+      ],
+      "size": [
+        367,
+        167
+      ],
+      "order": 7,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 5
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 6
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "slot_index": 0,
+          "links": [
+            9
+          ]
+        }
+      ],
+      "title": "正面 · 引导 · CFG 1",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "KSamplerSelect",
+      "pos": [
+        55,
+        962
+      ],
+      "size": [
+        367,
+        96
+      ],
+      "order": 8,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "slot_index": 0,
+          "links": [
+            10,
+            24,
+            38
+          ]
+        }
+      ],
+      "title": "采样器 · Euler",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "euler"
+      ]
+    },
+    {
+      "id": 11,
+      "type": "ManualSigmas",
+      "pos": [
+        55,
+        1132
+      ],
+      "size": [
+        367,
+        135
+      ],
+      "order": 9,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "slot_index": 0,
+          "links": [
+            11,
+            25,
+            39
+          ]
+        }
+      ],
+      "title": "8 步噪声序列",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ManualSigmas"
+      },
+      "widgets_values": [
+        "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+      ]
+    },
+    {
+      "id": 12,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1763,
+        172
+      ],
+      "size": [
+        367,
+        181
+      ],
+      "order": 10,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 8
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 9
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 10
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 11
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            13
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "正面 · 采样",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 13,
+      "type": "VAEDecode",
+      "pos": [
+        2190,
+        172
+      ],
+      "size": [
+        367,
+        98
+      ],
+      "order": 11,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 13
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            15,
+            44
+          ]
+        }
+      ],
+      "title": "正面 · 解码",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 14,
+      "type": "SaveImage",
+      "pos": [
+        2617,
+        172
+      ],
+      "size": [
+        367,
+        462
+      ],
+      "order": 12,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "正面 · 保存",
+      "color": "#21635c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep31_Character/02_front"
+      ]
+    },
+    {
+      "id": 109,
+      "type": "RandomNoise",
+      "pos": [
+        1336,
+        1107
+      ],
+      "size": [
+        367,
+        122
+      ],
+      "order": 13,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "slot_index": 0,
+          "links": [
+            22
+          ]
+        }
+      ],
+      "title": "左向侧面 · 种子",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        311111,
+        "fixed"
+      ]
+    },
+    {
+      "id": 107,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        909,
+        852
+      ],
+      "size": [
+        367,
+        388
+      ],
+      "order": 14,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 16
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 17,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "label": "image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            20
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            21
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 2,
+          "links": [
+            26
+          ]
+        }
+      ],
+      "title": "左向侧面 · 描述与要求",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "制作单人全身角色设定图，画面中仅有一人，居中站立。严格90度侧面，鼻尖指向画面左边，只见一只眼，头部、身体和鞋尖一致朝向画面左边，不看镜头。保留图1人物的五官、体型、发型与发饰、服装层次、色彩、配件和鞋履，保持原图画风或照片质感。双臂放下稍离身体，双腿伸直，不交叉，正面和背面双脚平行分开，鞋子都可见。移除原背景、底座和其他物品，纯白无缝背景。平视全身，头顶至鞋底均留余量，无文字、框线或标注。",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 108,
+      "type": "CFGGuider",
+      "pos": [
+        1336,
+        852
+      ],
+      "size": [
+        367,
+        167
+      ],
+      "order": 15,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 19
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 20
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 21
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "slot_index": 0,
+          "links": [
+            23
+          ]
+        }
+      ],
+      "title": "左向侧面 · 引导 · CFG 1",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 112,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1763,
+        852
+      ],
+      "size": [
+        367,
+        181
+      ],
+      "order": 16,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 22
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 23
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 24
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 25
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 26
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            27
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "左向侧面 · 采样",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 113,
+      "type": "VAEDecode",
+      "pos": [
+        2190,
+        852
+      ],
+      "size": [
+        367,
+        98
+      ],
+      "order": 17,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 27
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 28
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            29,
+            45
+          ]
+        }
+      ],
+      "title": "左向侧面 · 解码",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 114,
+      "type": "SaveImage",
+      "pos": [
+        2617,
+        852
+      ],
+      "size": [
+        367,
+        462
+      ],
+      "order": 18,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 29
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "左向侧面 · 保存",
+      "color": "#6a508c",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep31_Character/02_side"
+      ]
+    },
+    {
+      "id": 209,
+      "type": "RandomNoise",
+      "pos": [
+        1336,
+        1787
+      ],
+      "size": [
+        367,
+        122
+      ],
+      "order": 19,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "slot_index": 0,
+          "links": [
+            36
+          ]
+        }
+      ],
+      "title": "背面 · 种子",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        311112,
+        "fixed"
+      ]
+    },
+    {
+      "id": 207,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        909,
+        1532
+      ],
+      "size": [
+        367,
+        388
+      ],
+      "order": 20,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 30
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 31,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "label": "image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            34
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "slot_index": 1,
+          "links": [
+            35
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "slot_index": 2,
+          "links": [
+            40
+          ]
+        }
+      ],
+      "title": "背面 · 描述与要求",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "制作单人全身角色设定图，画面中仅有一人，居中站立。严格180度正背面，后脑勺、后背与鞋跟正对镜头，不回头，不露脸，服饰背部结构合理。保留图1人物的五官、体型、发型与发饰、服装层次、色彩、配件和鞋履，保持原图画风或照片质感。双臂放下稍离身体，双腿伸直，不交叉，正面和背面双脚平行分开，鞋子都可见。移除原背景、底座和其他物品，纯白无缝背景。平视全身，头顶至鞋底均留余量，无文字、框线或标注。",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 208,
+      "type": "CFGGuider",
+      "pos": [
+        1336,
+        1532
+      ],
+      "size": [
+        367,
+        167
+      ],
+      "order": 21,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 33
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 34
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 35
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "slot_index": 0,
+          "links": [
+            37
+          ]
+        }
+      ],
+      "title": "背面 · 引导 · CFG 1",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 212,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1763,
+        1532
+      ],
+      "size": [
+        367,
+        181
+      ],
+      "order": 22,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 36
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 37
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 38
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 39
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 40
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            41
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "slot_index": 1,
+          "links": []
+        }
+      ],
+      "title": "背面 · 采样",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 213,
+      "type": "VAEDecode",
+      "pos": [
+        2190,
+        1532
+      ],
+      "size": [
+        367,
+        98
+      ],
+      "order": 23,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 41
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 42
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            43,
+            47
+          ]
+        }
+      ],
+      "title": "背面 · 解码",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 214,
+      "type": "SaveImage",
+      "pos": [
+        2617,
+        1532
+      ],
+      "size": [
+        367,
+        462
+      ],
+      "order": 24,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 43
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "背面 · 保存",
+      "color": "#8e5537",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep31_Character/02_back"
+      ]
+    },
+    {
+      "id": 300,
+      "type": "ImageStitch",
+      "pos": [
+        3044,
+        172
+      ],
+      "size": [
+        367,
+        218
+      ],
+      "order": 25,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 44
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 45,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            46
+          ]
+        }
+      ],
+      "title": "正面与侧面拼接",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "right",
+        true,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 301,
+      "type": "ImageStitch",
+      "pos": [
+        3044,
+        488
+      ],
+      "size": [
+        367,
+        218
+      ],
+      "order": 26,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image1",
+          "type": "IMAGE",
+          "link": 46
+        },
+        {
+          "name": "image2",
+          "type": "IMAGE",
+          "link": 47,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            48
+          ]
+        }
+      ],
+      "title": "追加背面",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageStitch"
+      },
+      "widgets_values": [
+        "right",
+        true,
+        0,
+        "white"
+      ]
+    },
+    {
+      "id": 302,
+      "type": "SaveImage",
+      "pos": [
+        3044,
+        797
+      ],
+      "size": [
+        367,
+        444
+      ],
+      "order": 27,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 48
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存 · 三视图拼版",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep31_Character/02_sheet"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      5,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      7,
+      0,
+      "CLIP"
+    ],
+    [
+      3,
+      3,
+      0,
+      7,
+      1,
+      "VAE"
+    ],
+    [
+      4,
+      20,
+      0,
+      7,
+      2,
+      "IMAGE"
+    ],
+    [
+      5,
+      5,
+      0,
+      8,
+      0,
+      "MODEL"
+    ],
+    [
+      6,
+      7,
+      0,
+      8,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      7,
+      7,
+      1,
+      8,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      9,
+      0,
+      12,
+      0,
+      "NOISE"
+    ],
+    [
+      9,
+      8,
+      0,
+      12,
+      1,
+      "GUIDER"
+    ],
+    [
+      10,
+      10,
+      0,
+      12,
+      2,
+      "SAMPLER"
+    ],
+    [
+      11,
+      11,
+      0,
+      12,
+      3,
+      "SIGMAS"
+    ],
+    [
+      12,
+      7,
+      2,
+      12,
+      4,
+      "LATENT"
+    ],
+    [
+      13,
+      12,
+      0,
+      13,
+      0,
+      "LATENT"
+    ],
+    [
+      14,
+      3,
+      0,
+      13,
+      1,
+      "VAE"
+    ],
+    [
+      15,
+      13,
+      0,
+      14,
+      0,
+      "IMAGE"
+    ],
+    [
+      16,
+      2,
+      0,
+      107,
+      0,
+      "CLIP"
+    ],
+    [
+      17,
+      3,
+      0,
+      107,
+      1,
+      "VAE"
+    ],
+    [
+      18,
+      20,
+      0,
+      107,
+      2,
+      "IMAGE"
+    ],
+    [
+      19,
+      5,
+      0,
+      108,
+      0,
+      "MODEL"
+    ],
+    [
+      20,
+      107,
+      0,
+      108,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      21,
+      107,
+      1,
+      108,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      22,
+      109,
+      0,
+      112,
+      0,
+      "NOISE"
+    ],
+    [
+      23,
+      108,
+      0,
+      112,
+      1,
+      "GUIDER"
+    ],
+    [
+      24,
+      10,
+      0,
+      112,
+      2,
+      "SAMPLER"
+    ],
+    [
+      25,
+      11,
+      0,
+      112,
+      3,
+      "SIGMAS"
+    ],
+    [
+      26,
+      107,
+      2,
+      112,
+      4,
+      "LATENT"
+    ],
+    [
+      27,
+      112,
+      0,
+      113,
+      0,
+      "LATENT"
+    ],
+    [
+      28,
+      3,
+      0,
+      113,
+      1,
+      "VAE"
+    ],
+    [
+      29,
+      113,
+      0,
+      114,
+      0,
+      "IMAGE"
+    ],
+    [
+      30,
+      2,
+      0,
+      207,
+      0,
+      "CLIP"
+    ],
+    [
+      31,
+      3,
+      0,
+      207,
+      1,
+      "VAE"
+    ],
+    [
+      32,
+      20,
+      0,
+      207,
+      2,
+      "IMAGE"
+    ],
+    [
+      33,
+      5,
+      0,
+      208,
+      0,
+      "MODEL"
+    ],
+    [
+      34,
+      207,
+      0,
+      208,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      35,
+      207,
+      1,
+      208,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      36,
+      209,
+      0,
+      212,
+      0,
+      "NOISE"
+    ],
+    [
+      37,
+      208,
+      0,
+      212,
+      1,
+      "GUIDER"
+    ],
+    [
+      38,
+      10,
+      0,
+      212,
+      2,
+      "SAMPLER"
+    ],
+    [
+      39,
+      11,
+      0,
+      212,
+      3,
+      "SIGMAS"
+    ],
+    [
+      40,
+      207,
+      2,
+      212,
+      4,
+      "LATENT"
+    ],
+    [
+      41,
+      212,
+      0,
+      213,
+      0,
+      "LATENT"
+    ],
+    [
+      42,
+      3,
+      0,
+      213,
+      1,
+      "VAE"
+    ],
+    [
+      43,
+      213,
+      0,
+      214,
+      0,
+      "IMAGE"
+    ],
+    [
+      44,
+      13,
+      0,
+      300,
+      0,
+      "IMAGE"
+    ],
+    [
+      45,
+      113,
+      0,
+      300,
+      1,
+      "IMAGE"
+    ],
+    [
+      46,
+      300,
+      0,
+      301,
+      0,
+      "IMAGE"
+    ],
+    [
+      47,
+      213,
+      0,
+      301,
+      1,
+      "IMAGE"
+    ],
+    [
+      48,
+      301,
+      0,
+      302,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "第 31 期  /  B · 正侧背独立生成与拼版",
+      "bounding": [
+        25,
+        65,
+        854,
+        1240
+      ],
+      "color": "#245678",
+      "font_size": 23,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "正面",
+      "bounding": [
+        881,
+        65,
+        2124,
+        624
+      ],
+      "color": "#21635c",
+      "font_size": 25,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "左向侧面",
+      "bounding": [
+        881,
+        745,
+        2124,
+        624
+      ],
+      "color": "#6a508c",
+      "font_size": 25,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "背面",
+      "bounding": [
+        881,
+        1425,
+        2124,
+        624
+      ],
+      "color": "#8e5537",
+      "font_size": 25,
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "合并与保存",
+      "bounding": [
+        3011,
+        65,
+        430,
+        1250
+      ],
+      "color": "#245678",
+      "font_size": 25,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.42,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

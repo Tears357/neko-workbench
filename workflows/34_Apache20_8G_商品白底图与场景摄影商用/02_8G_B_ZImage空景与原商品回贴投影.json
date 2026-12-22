@@ -1,0 +1,2424 @@
+{
+  "id": "fb340002-2280-41a7-8a24-600000000002",
+  "revision": 0,
+  "last_node_id": 44,
+  "last_link_id": 52,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "title": "Z-Image Turbo INT8",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            3
+          ]
+        }
+      ],
+      "widgets_values": [
+        "z_image_turbo_int8_convrot.safetensors",
+        "default"
+      ],
+      "order": 0,
+      "pos": [
+        62,
+        155
+      ],
+      "size": [
+        380,
+        156
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "title": "Qwen3 4B FP8 · 文本编码器",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        "qwen_3_4b_fp8_mixed.safetensors",
+        "lumina2",
+        "default"
+      ],
+      "order": 1,
+      "pos": [
+        62,
+        381
+      ],
+      "size": [
+        380,
+        183
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "title": "AE 解码器",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            9
+          ]
+        }
+      ],
+      "widgets_values": [
+        "ae.safetensors"
+      ],
+      "order": 2,
+      "pos": [
+        62,
+        634
+      ],
+      "size": [
+        380,
+        129
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 4,
+      "type": "CLIPTextEncode",
+      "title": "修改空景 · 保留中央空位",
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            2,
+            5
+          ]
+        }
+      ],
+      "widgets_values": [
+        "高端静物摄影，青灰色石膏墙，画面下方三分之一浅米色大理石桌面延伸至画面底边，左上自然窗光，右侧有柔和枝叶投影，真实质感，极简。空无一物的空桌面，中央空旷，只有光影和材质，无文字。"
+      ],
+      "order": 3,
+      "pos": [
+        62,
+        833
+      ],
+      "size": [
+        380,
+        258
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 5,
+      "type": "ConditioningZeroOut",
+      "title": "零负向条件",
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            6
+          ]
+        }
+      ],
+      "widgets_values": [],
+      "order": 4,
+      "pos": [
+        62,
+        1161
+      ],
+      "size": [
+        380,
+        102
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 6,
+      "type": "ModelSamplingAuraFlow",
+      "title": "偏移 3",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            4
+          ]
+        }
+      ],
+      "widgets_values": [
+        3.0
+      ],
+      "order": 5,
+      "pos": [
+        502,
+        155
+      ],
+      "size": [
+        380,
+        129
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ModelSamplingAuraFlow"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 7,
+      "type": "EmptySD3LatentImage",
+      "title": "画布 768 × 768",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            7
+          ]
+        }
+      ],
+      "widgets_values": [
+        768,
+        768,
+        1
+      ],
+      "order": 6,
+      "pos": [
+        502,
+        354
+      ],
+      "size": [
+        380,
+        183
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "EmptySD3LatentImage"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 8,
+      "type": "KSampler",
+      "title": "固定种子 · 改种子换光影",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 4
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 5
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 6
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "widgets_values": [
+        340201,
+        "fixed",
+        8,
+        1.0,
+        "res_multistep",
+        "simple",
+        1.0
+      ],
+      "order": 7,
+      "pos": [
+        502,
+        607
+      ],
+      "size": [
+        380,
+        340
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 9,
+      "type": "VAEDecode",
+      "title": "解码空景",
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 8
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            10,
+            13,
+            27
+          ]
+        }
+      ],
+      "widgets_values": [],
+      "order": 8,
+      "pos": [
+        502,
+        1017
+      ],
+      "size": [
+        380,
+        129
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 10,
+      "type": "SaveImage",
+      "title": "保存  /  02_empty",
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        "Ep34_Product/release34/02_empty"
+      ],
+      "order": 9,
+      "pos": [
+        502,
+        1216
+      ],
+      "size": [
+        380,
+        390
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 11,
+      "type": "LoadImage",
+      "title": "上传 01_rgba · 透明 PNG",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            14,
+            50
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": [
+            11
+          ]
+        }
+      ],
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "order": 10,
+      "pos": [
+        942,
+        155
+      ],
+      "size": [
+        380,
+        408
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 12,
+      "type": "InvertMask",
+      "title": "转换透明度与前景遮罩",
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            12,
+            15,
+            42,
+            48
+          ]
+        }
+      ],
+      "widgets_values": [],
+      "order": 11,
+      "pos": [
+        942,
+        633
+      ],
+      "size": [
+        380,
+        102
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "InvertMask"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 13,
+      "type": "MaskToImage",
+      "title": "遮罩转灰度图",
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            17,
+            43
+          ]
+        }
+      ],
+      "widgets_values": [],
+      "order": 12,
+      "pos": [
+        942,
+        805
+      ],
+      "size": [
+        380,
+        102
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskToImage"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 14,
+      "type": "ImageCompositeMasked",
+      "title": "直接回贴 · 保留全部像素",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "IMAGE",
+          "link": 13
+        },
+        {
+          "name": "source",
+          "type": "IMAGE",
+          "link": 14
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 15,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            16
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        false
+      ],
+      "order": 13,
+      "pos": [
+        942,
+        977
+      ],
+      "size": [
+        380,
+        237
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageCompositeMasked"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 15,
+      "type": "SaveImage",
+      "title": "保存  /  02_flat",
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        "Ep34_Product/release34/02_flat"
+      ],
+      "order": 14,
+      "pos": [
+        942,
+        1284
+      ],
+      "size": [
+        380,
+        390
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 16,
+      "type": "ImageCrop",
+      "title": "截取底部 · 随商品调整 y",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            18,
+            30
+          ]
+        }
+      ],
+      "widgets_values": [
+        768,
+        72,
+        0,
+        578
+      ],
+      "order": 15,
+      "pos": [
+        1382,
+        155
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 17,
+      "type": "EmptyImage",
+      "title": "投影颜色",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            28,
+            40
+          ]
+        }
+      ],
+      "widgets_values": [
+        768,
+        768,
+        1,
+        2366487
+      ],
+      "order": 16,
+      "pos": [
+        1382,
+        435
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 18,
+      "type": "SolidMask",
+      "title": "透明画布",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            20
+          ]
+        }
+      ],
+      "widgets_values": [
+        0.0,
+        768,
+        768
+      ],
+      "order": 17,
+      "pos": [
+        1822,
+        155
+      ],
+      "size": [
+        380,
+        183
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "SolidMask"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 19,
+      "type": "ImageScale",
+      "title": "缩放至 768 × 32",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            19
+          ]
+        }
+      ],
+      "widgets_values": [
+        "area",
+        768,
+        32,
+        "disabled"
+      ],
+      "order": 18,
+      "pos": [
+        1822,
+        408
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 20,
+      "type": "ImageToMask",
+      "title": "读取 red 通道",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 19
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            21
+          ]
+        }
+      ],
+      "widgets_values": [
+        "red"
+      ],
+      "order": 19,
+      "pos": [
+        1822,
+        688
+      ],
+      "size": [
+        380,
+        129
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageToMask"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 21,
+      "type": "MaskComposite",
+      "title": "投影位置 · 调整 x 和 y",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 20
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 21
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            22
+          ]
+        }
+      ],
+      "widgets_values": [
+        36,
+        632,
+        "add"
+      ],
+      "order": 20,
+      "pos": [
+        1822,
+        887
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 22,
+      "type": "SolidMask",
+      "title": "远影浓度",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            26
+          ]
+        }
+      ],
+      "widgets_values": [
+        0.3,
+        768,
+        768
+      ],
+      "order": 21,
+      "pos": [
+        1822,
+        1167
+      ],
+      "size": [
+        380,
+        183
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "SolidMask"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 23,
+      "type": "MaskToImage",
+      "title": "遮罩转灰度图",
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 22
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            23
+          ]
+        }
+      ],
+      "widgets_values": [],
+      "order": 22,
+      "pos": [
+        1822,
+        1420
+      ],
+      "size": [
+        380,
+        102
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskToImage"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 24,
+      "type": "ImageBlur",
+      "title": "柔化 · σ 0.42",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 23
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            24
+          ]
+        }
+      ],
+      "widgets_values": [
+        29,
+        0.42
+      ],
+      "order": 23,
+      "pos": [
+        1822,
+        1592
+      ],
+      "size": [
+        380,
+        156
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageBlur"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 25,
+      "type": "ImageToMask",
+      "title": "读取 red 通道",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 24
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            25
+          ]
+        }
+      ],
+      "widgets_values": [
+        "red"
+      ],
+      "order": 24,
+      "pos": [
+        1822,
+        1818
+      ],
+      "size": [
+        380,
+        129
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageToMask"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 26,
+      "type": "MaskComposite",
+      "title": "遮罩 · multiply",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 25
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 26
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            29
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        "multiply"
+      ],
+      "order": 25,
+      "pos": [
+        1822,
+        2017
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 27,
+      "type": "ImageCompositeMasked",
+      "title": "远影叠加",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "IMAGE",
+          "link": 27
+        },
+        {
+          "name": "source",
+          "type": "IMAGE",
+          "link": 28
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 29,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            39
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        false
+      ],
+      "order": 26,
+      "pos": [
+        1822,
+        2297
+      ],
+      "size": [
+        380,
+        237
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageCompositeMasked"
+      },
+      "color": "#695038",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 28,
+      "type": "SolidMask",
+      "title": "透明画布",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            32
+          ]
+        }
+      ],
+      "widgets_values": [
+        0.0,
+        768,
+        768
+      ],
+      "order": 27,
+      "pos": [
+        2262,
+        155
+      ],
+      "size": [
+        380,
+        183
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "SolidMask"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 29,
+      "type": "ImageScale",
+      "title": "缩放至 768 × 11",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 30
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            31
+          ]
+        }
+      ],
+      "widgets_values": [
+        "area",
+        768,
+        11,
+        "disabled"
+      ],
+      "order": 28,
+      "pos": [
+        2262,
+        408
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 30,
+      "type": "ImageToMask",
+      "title": "读取 red 通道",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 31
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            33
+          ]
+        }
+      ],
+      "widgets_values": [
+        "red"
+      ],
+      "order": 29,
+      "pos": [
+        2262,
+        688
+      ],
+      "size": [
+        380,
+        129
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageToMask"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 31,
+      "type": "MaskComposite",
+      "title": "投影位置 · 调整 x 和 y",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 32
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 33
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            34
+          ]
+        }
+      ],
+      "widgets_values": [
+        3,
+        642,
+        "add"
+      ],
+      "order": 30,
+      "pos": [
+        2262,
+        887
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 32,
+      "type": "SolidMask",
+      "title": "接触影浓度",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            38
+          ]
+        }
+      ],
+      "widgets_values": [
+        0.57,
+        768,
+        768
+      ],
+      "order": 31,
+      "pos": [
+        2262,
+        1167
+      ],
+      "size": [
+        380,
+        183
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "SolidMask"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 33,
+      "type": "MaskToImage",
+      "title": "遮罩转灰度图",
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 34
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            35
+          ]
+        }
+      ],
+      "widgets_values": [],
+      "order": 32,
+      "pos": [
+        2262,
+        1420
+      ],
+      "size": [
+        380,
+        102
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskToImage"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 34,
+      "type": "ImageBlur",
+      "title": "柔化 · σ 0.35",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 35
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            36
+          ]
+        }
+      ],
+      "widgets_values": [
+        10,
+        0.35
+      ],
+      "order": 33,
+      "pos": [
+        2262,
+        1592
+      ],
+      "size": [
+        380,
+        156
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageBlur"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 35,
+      "type": "ImageToMask",
+      "title": "读取 red 通道",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 36
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            37
+          ]
+        }
+      ],
+      "widgets_values": [
+        "red"
+      ],
+      "order": 34,
+      "pos": [
+        2262,
+        1818
+      ],
+      "size": [
+        380,
+        129
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageToMask"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 36,
+      "type": "MaskComposite",
+      "title": "遮罩 · multiply",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 37
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 38
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            41
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        "multiply"
+      ],
+      "order": 35,
+      "pos": [
+        2262,
+        2017
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 37,
+      "type": "ImageCompositeMasked",
+      "title": "接触影叠加",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "IMAGE",
+          "link": 39
+        },
+        {
+          "name": "source",
+          "type": "IMAGE",
+          "link": 40
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 41,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            49
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        false
+      ],
+      "order": 36,
+      "pos": [
+        2262,
+        2297
+      ],
+      "size": [
+        380,
+        237
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageCompositeMasked"
+      },
+      "color": "#414f73",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 38,
+      "type": "GrowMask",
+      "title": "保护内部原色",
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 42
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            46
+          ]
+        }
+      ],
+      "widgets_values": [
+        -2,
+        false
+      ],
+      "order": 37,
+      "pos": [
+        2702,
+        155
+      ],
+      "size": [
+        380,
+        156
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "GrowMask"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 39,
+      "type": "ImageBlur",
+      "title": "柔化 · σ 0.35",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 43
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            44
+          ]
+        }
+      ],
+      "widgets_values": [
+        2,
+        0.35
+      ],
+      "order": 38,
+      "pos": [
+        2702,
+        381
+      ],
+      "size": [
+        380,
+        156
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageBlur"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 40,
+      "type": "ImageToMask",
+      "title": "读取 red 通道",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 44
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            45
+          ]
+        }
+      ],
+      "widgets_values": [
+        "red"
+      ],
+      "order": 39,
+      "pos": [
+        2702,
+        607
+      ],
+      "size": [
+        380,
+        129
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageToMask"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 41,
+      "type": "MaskComposite",
+      "title": "遮罩 · add",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 45
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 46
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            47
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        "add"
+      ],
+      "order": 40,
+      "pos": [
+        2702,
+        806
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 42,
+      "type": "MaskComposite",
+      "title": "遮罩 · multiply",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 47
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 48
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            51
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        "multiply"
+      ],
+      "order": 41,
+      "pos": [
+        2702,
+        1086
+      ],
+      "size": [
+        380,
+        210
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 43,
+      "type": "ImageCompositeMasked",
+      "title": "保留包装细节",
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "IMAGE",
+          "link": 49
+        },
+        {
+          "name": "source",
+          "type": "IMAGE",
+          "link": 50
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 51,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            52
+          ]
+        }
+      ],
+      "widgets_values": [
+        0,
+        0,
+        false
+      ],
+      "order": 42,
+      "pos": [
+        2702,
+        1366
+      ],
+      "size": [
+        380,
+        237
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "ImageCompositeMasked"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    },
+    {
+      "id": 44,
+      "type": "SaveImage",
+      "title": "保存  /  02_scene",
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 52
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        "Ep34_Product/release34/02_scene"
+      ],
+      "order": 43,
+      "pos": [
+        2702,
+        1673
+      ],
+      "size": [
+        380,
+        390
+      ],
+      "mode": 0,
+      "flags": {},
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "color": "#265965",
+      "bgcolor": "#162931"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      4,
+      0,
+      "CLIP"
+    ],
+    [
+      2,
+      4,
+      0,
+      5,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      3,
+      1,
+      0,
+      6,
+      0,
+      "MODEL"
+    ],
+    [
+      4,
+      6,
+      0,
+      8,
+      0,
+      "MODEL"
+    ],
+    [
+      5,
+      4,
+      0,
+      8,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      6,
+      5,
+      0,
+      8,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      7,
+      7,
+      0,
+      8,
+      3,
+      "LATENT"
+    ],
+    [
+      8,
+      8,
+      0,
+      9,
+      0,
+      "LATENT"
+    ],
+    [
+      9,
+      3,
+      0,
+      9,
+      1,
+      "VAE"
+    ],
+    [
+      10,
+      9,
+      0,
+      10,
+      0,
+      "IMAGE"
+    ],
+    [
+      11,
+      11,
+      1,
+      12,
+      0,
+      "MASK"
+    ],
+    [
+      12,
+      12,
+      0,
+      13,
+      0,
+      "MASK"
+    ],
+    [
+      13,
+      9,
+      0,
+      14,
+      0,
+      "IMAGE"
+    ],
+    [
+      14,
+      11,
+      0,
+      14,
+      1,
+      "IMAGE"
+    ],
+    [
+      15,
+      12,
+      0,
+      14,
+      2,
+      "MASK"
+    ],
+    [
+      16,
+      14,
+      0,
+      15,
+      0,
+      "IMAGE"
+    ],
+    [
+      17,
+      13,
+      0,
+      16,
+      0,
+      "IMAGE"
+    ],
+    [
+      18,
+      16,
+      0,
+      19,
+      0,
+      "IMAGE"
+    ],
+    [
+      19,
+      19,
+      0,
+      20,
+      0,
+      "IMAGE"
+    ],
+    [
+      20,
+      18,
+      0,
+      21,
+      0,
+      "MASK"
+    ],
+    [
+      21,
+      20,
+      0,
+      21,
+      1,
+      "MASK"
+    ],
+    [
+      22,
+      21,
+      0,
+      23,
+      0,
+      "MASK"
+    ],
+    [
+      23,
+      23,
+      0,
+      24,
+      0,
+      "IMAGE"
+    ],
+    [
+      24,
+      24,
+      0,
+      25,
+      0,
+      "IMAGE"
+    ],
+    [
+      25,
+      25,
+      0,
+      26,
+      0,
+      "MASK"
+    ],
+    [
+      26,
+      22,
+      0,
+      26,
+      1,
+      "MASK"
+    ],
+    [
+      27,
+      9,
+      0,
+      27,
+      0,
+      "IMAGE"
+    ],
+    [
+      28,
+      17,
+      0,
+      27,
+      1,
+      "IMAGE"
+    ],
+    [
+      29,
+      26,
+      0,
+      27,
+      2,
+      "MASK"
+    ],
+    [
+      30,
+      16,
+      0,
+      29,
+      0,
+      "IMAGE"
+    ],
+    [
+      31,
+      29,
+      0,
+      30,
+      0,
+      "IMAGE"
+    ],
+    [
+      32,
+      28,
+      0,
+      31,
+      0,
+      "MASK"
+    ],
+    [
+      33,
+      30,
+      0,
+      31,
+      1,
+      "MASK"
+    ],
+    [
+      34,
+      31,
+      0,
+      33,
+      0,
+      "MASK"
+    ],
+    [
+      35,
+      33,
+      0,
+      34,
+      0,
+      "IMAGE"
+    ],
+    [
+      36,
+      34,
+      0,
+      35,
+      0,
+      "IMAGE"
+    ],
+    [
+      37,
+      35,
+      0,
+      36,
+      0,
+      "MASK"
+    ],
+    [
+      38,
+      32,
+      0,
+      36,
+      1,
+      "MASK"
+    ],
+    [
+      39,
+      27,
+      0,
+      37,
+      0,
+      "IMAGE"
+    ],
+    [
+      40,
+      17,
+      0,
+      37,
+      1,
+      "IMAGE"
+    ],
+    [
+      41,
+      36,
+      0,
+      37,
+      2,
+      "MASK"
+    ],
+    [
+      42,
+      12,
+      0,
+      38,
+      0,
+      "MASK"
+    ],
+    [
+      43,
+      13,
+      0,
+      39,
+      0,
+      "IMAGE"
+    ],
+    [
+      44,
+      39,
+      0,
+      40,
+      0,
+      "IMAGE"
+    ],
+    [
+      45,
+      40,
+      0,
+      41,
+      0,
+      "MASK"
+    ],
+    [
+      46,
+      38,
+      0,
+      41,
+      1,
+      "MASK"
+    ],
+    [
+      47,
+      41,
+      0,
+      42,
+      0,
+      "MASK"
+    ],
+    [
+      48,
+      12,
+      0,
+      42,
+      1,
+      "MASK"
+    ],
+    [
+      49,
+      37,
+      0,
+      43,
+      0,
+      "IMAGE"
+    ],
+    [
+      50,
+      11,
+      0,
+      43,
+      1,
+      "IMAGE"
+    ],
+    [
+      51,
+      42,
+      0,
+      43,
+      2,
+      "MASK"
+    ],
+    [
+      52,
+      43,
+      0,
+      44,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "34-B   /   Z-Image Turbo · Apache-2.0",
+      "bounding": [
+        40,
+        60,
+        428,
+        1245
+      ],
+      "color": "#265965",
+      "font_size": 21,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "空景  /  8 步 · CFG 1",
+      "bounding": [
+        480,
+        60,
+        428,
+        1588
+      ],
+      "color": "#695038",
+      "font_size": 21,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "原件  /  商品底边约 y = 648",
+      "bounding": [
+        920,
+        60,
+        428,
+        1656
+      ],
+      "color": "#414f73",
+      "font_size": 21,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "投影  /  底部轮廓取样",
+      "bounding": [
+        1360,
+        60,
+        428,
+        627
+      ],
+      "color": "#265965",
+      "font_size": 21,
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "远影  /  调整强度与位置",
+      "bounding": [
+        1800,
+        60,
+        428,
+        2516
+      ],
+      "color": "#695038",
+      "font_size": 21,
+      "flags": {}
+    },
+    {
+      "id": 6,
+      "title": "接触影  /  调整强度与位置",
+      "bounding": [
+        2240,
+        60,
+        428,
+        2516
+      ],
+      "color": "#414f73",
+      "font_size": 21,
+      "flags": {}
+    },
+    {
+      "id": 7,
+      "title": "成品  /  内侧微羽化",
+      "bounding": [
+        2680,
+        60,
+        428,
+        2045
+      ],
+      "color": "#265965",
+      "font_size": 21,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.37,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

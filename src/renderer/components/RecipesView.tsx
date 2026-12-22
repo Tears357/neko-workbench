@@ -11,7 +11,6 @@ import {
   GripVertical,
   Image as ImageIcon,
   Layers,
-  Maximize2,
   Pin,
   Plus,
   Search,
@@ -48,6 +47,10 @@ interface Props {
   onOpenCommunity: () => void;
   onShareRecipeToCommunity: (recipe: CustomRecipe | LoraRecipe) => void;
   onNotify: (msg: string) => void;
+}
+
+function getRecipeImages(rec: LoraRecipe) {
+  return [...new Set([rec.previewImage, ...(rec.previewImages || [])].filter((p): p is string => !!p))];
 }
 
 export const RecipesView: React.FC<Props> = ({
@@ -240,30 +243,51 @@ export const RecipesView: React.FC<Props> = ({
     onNotify('已更新方案排序');
   };
 
-  const handlePickAndSetPreview = async (recipeId: string) => {
-    try {
-      const imgPath = await window.workbench.pickRecipePreviewImage();
-      if (!imgPath) return;
-      const updated = await window.workbench.setRecipePreviewImage(recipeId, imgPath);
-      onRecipesUpdated(updated);
-      if (editingRecipe && editingRecipe.id === recipeId) {
-        const refreshed = updated.find((r) => r.id === recipeId);
-        if (refreshed) setEditingRecipe(refreshed);
-      }
-      onNotify('已更新方案展示图');
-    } catch (err) {
-      onNotify(`设置展示图失败: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
-
-  const handleClearPreview = async (recipeId: string) => {
-    const updated = await window.workbench.setRecipePreviewImage(recipeId, '');
-    onRecipesUpdated(updated);
-    if (editingRecipe && editingRecipe.id === recipeId) {
-      const refreshed = updated.find((r) => r.id === recipeId);
-      if (refreshed) setEditingRecipe(refreshed);
-    }
-    onNotify('已清除方案展示图');
+  const [selectedImages, setSelectedImages] = useState<Record<string, string>>({});
+  const renderPreview = (rec: CustomRecipe) => {
+    const images = getRecipeImages(rec);
+    const index = Math.max(0, images.indexOf(selectedImages[rec.id]));
+    const current = images[index];
+    const select = (file: string) => setSelectedImages(prev => ({ ...prev, [rec.id]: file }));
+    const change = async (action: 'add' | 'remove' | 'primary') => {
+      try {
+        const file = action === 'add' ? await window.workbench.pickRecipePreviewImage() : current;
+        if (!file) return;
+        const api = window.workbench;
+        const updated = await (action === 'add' ? api.addRecipePreviewImage :
+          action === 'primary' ? api.setRecipePrimaryPreview : api.removeRecipePreviewImage)(rec.id, file);
+        onRecipesUpdated(updated);
+        const next = updated.find(r => r.id === rec.id);
+        if (!next) return;
+        const list = getRecipeImages(next);
+        select((action === 'add' ? list.at(-1) : action === 'primary' ? list[0] : list[index] ?? list.at(-1)) || '');
+        setEditingRecipe(prev => prev?.id === rec.id ? { ...prev, previewImage: next.previewImage, previewImages: list } : prev);
+      } catch (err) { onNotify(String(err)); }
+    };
+    return <>
+      <div className="recipe-cover-box">
+        {current ? <>
+          <img src={toMediaUrl(current)} alt={rec.name} onClick={() => setLightboxSrc({ src: toMediaUrl(current), title: rec.name })} />
+          <span className="recipe-count">{index + 1} / {images.length}</span>
+          {images.length > 1 && <>
+            <button className="btn recipe-prev" aria-label="上一张" onClick={() => select(images[(index + images.length - 1) % images.length])}>‹</button>
+            <button className="btn recipe-next" aria-label="下一张" onClick={() => select(images[(index + 1) % images.length])}>›</button>
+          </>}
+        </> : <button className="recipe-cover-placeholder" onClick={() => void change('add')}><ImageIcon size={18}/>点击添加方案展示图</button>}
+        {rec.pinned && <span className="recipe-pin-badge"><Pin size={10}/> 置顶</span>}
+      </div>
+      {images.length > 1 && <div className="recipe-strip">{images.map((file,i) =>
+        <button key={file} aria-pressed={current === file} onClick={() => select(file)}>
+          <img src={toMediaUrl(file)} alt={i === 0 ? '主封面' : '展示图 ' + (i + 1)}/>
+        </button>)}</div>}
+      <div className="craft-row recipe-tools">
+        <button className="btn btn-sm" disabled={images.length >= 8} onClick={() => void change('add')}>+ 添图</button>
+        {current && <>
+          <button className="btn btn-sm" disabled={!index} onClick={() => void change('primary')}>{index ? '设为主封面' : '主封面'}</button>
+          <button className="btn btn-sm btn-danger" onClick={() => void change('remove')}>删除当前图</button>
+        </>}
+      </div>
+    </>;
   };
 
   const handleImportRecipes = async () => {
@@ -615,68 +639,7 @@ export const RecipesView: React.FC<Props> = ({
                     }}
                     className={`recipe-card ${isDragOver ? 'recipe-drag-over' : ''}`}
                   >
-                    <div className="recipe-cover-box">
-                      {rec.previewImage ? (
-                        <>
-                          <img
-                            src={toMediaUrl(rec.previewImage)}
-                            alt={rec.name}
-                            onClick={() =>
-                              setLightboxSrc({
-                                src: toMediaUrl(rec.previewImage!),
-                                title: rec.name
-                              })
-                            }
-                          />
-                          <div className="recipe-cover-actions">
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              onClick={() =>
-                                setLightboxSrc({
-                                  src: toMediaUrl(rec.previewImage!),
-                                  title: rec.name
-                                })
-                              }
-                              title="查看大图"
-                            >
-                              <Maximize2 size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              onClick={() => void handlePickAndSetPreview(rec.id)}
-                              title="更换展示图"
-                            >
-                              <ImageIcon size={11} /> 换图
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => void handleClearPreview(rec.id)}
-                              title="清除展示图"
-                            >
-                              <X size={11} />
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="recipe-cover-placeholder"
-                          onClick={() => void handlePickAndSetPreview(rec.id)}
-                        >
-                          <ImageIcon size={18} />
-                          <span>点击添加方案展示图</span>
-                        </button>
-                      )}
-                      {rec.pinned && (
-                        <span className="recipe-pin-badge">
-                          <Pin size={10} /> 置顶
-                        </span>
-                      )}
-                    </div>
-
+                    {renderPreview(rec)}
                     <div className="recipe-card-body">
                       <div className="card-title" style={{ alignItems: 'flex-start', gap: 6 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
@@ -1032,7 +995,7 @@ export const RecipesView: React.FC<Props> = ({
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr minmax(230px, 44%)', gap: 10, alignItems: 'end' }}>
               <div className="field">
                 <label>推荐底模</label>
                 <input
@@ -1045,24 +1008,8 @@ export const RecipesView: React.FC<Props> = ({
                   }
                 />
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => void handlePickAndSetPreview(editingRecipe.id)}
-                >
-                  <ImageIcon size={12} /> {editingRecipe.previewImage ? '更换展示图' : '设置展示图'}
-                </button>
-                {editingRecipe.previewImage && (
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={() => void handleClearPreview(editingRecipe.id)}
-                  >
-                    清除图
-                  </button>
-                )}
-              </div>
+              <div>{renderPreview(editingRecipe)}</div>
+
             </div>
 
             <div className="field">

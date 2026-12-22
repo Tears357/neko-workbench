@@ -2,6 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compileMangaPage } from '../core/mangaStudioEngine';
+import {
+  compileMossCoverLayoutJson, compileNineSegmentCoverPrompt, layouts, presets,
+  rollRandomPromptCraft, themes, type CoverState
+} from '../core/promptCraftData';
 import {
   getHistory,
   getObjectInfo,
@@ -93,6 +99,50 @@ interface McpToolDef {
 }
 
 const MCP_TOOLS: McpToolDef[] = [
+  {
+    name: 'run_workflow_batch',
+    description: 'Run generate_image tasks sequentially. In params (including overrides), use @{step:0} for a prior completed image, @{absolute path}, @{file:///...} or @{data:image/png;base64,...}. Use wait=true for dependencies.',
+    inputSchema: {
+      type: 'object', required: ['tasks'], properties: {
+        tasks: { type: 'array', minItems: 1, items: {
+          type: 'object', properties: {
+            presetId: { type: 'string' }, prompt: { type: 'string' }, negativePrompt: { type: 'string' },
+            params: { type: 'object', description: 'generate_image arguments, including imagePath or node overrides' },
+            wait: { type: 'boolean', default: true }
+          }
+        } }
+      }
+    }
+  },
+  {
+    name: 'compile_prompt_craft',
+    description: 'Compile a nine-segment English cover prompt or MOSS Layout JSON. Explicit fields override randomized values.',
+    inputSchema: { type: 'object', properties: {
+      layoutId: { type: 'string', enum: layouts.map(l => l.id) },
+      theme: { type: 'integer', minimum: 0, maximum: themes.length - 1 },
+      character: { type: 'string' }, title: { type: 'string' }, sound: { type: 'string' },
+      format: { type: 'string', enum: ['prompt','layoutJson'] },
+      gacha: { type: 'boolean' }, applyToUi: { type: 'boolean' }
+    } }
+  },
+  {
+    name: 'compile_manga_page',
+    description: 'Compile a manga page with top-left [x1,y1,x2,y2] boxes into MOSS Layout JSON, diagnostics and stats.',
+    inputSchema: { type: 'object', required: ['page'], properties: {
+      page: { type: 'object', required: ['id','title','size','style','vertical','items'], properties: {
+        id: { type: 'string' }, title: { type: 'string' }, style: { enum: ['mono','color','sketch','real'] },
+        size: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' } },
+        vertical: { type: 'boolean' }, items: { type: 'array', items: {
+          type: 'object', required: ['id','type','bbox'], properties: {
+            id: { type: 'string' }, type: { enum: ['panel','bubble','character','native'] },
+            bbox: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'number' } },
+            desc: { type: 'string' }, text: { type: 'string' }, ref: { type: 'string' },
+            label: { type: 'string' }, caption: { type: 'string' }
+          }
+        } }
+      } }, project: { type: 'object' }, applyToUi: { type: 'boolean' }
+    } }
+  },
   {
     name: 'workbench_status',
     description:
@@ -1021,11 +1071,116 @@ export class WorkbenchMcpServer {
     };
   }
 
+  // Batch image references adapted from https://github.com/Lotus0614/ComfyUI-APP-MCP (MIT License).
+  private async resolveImageRefInput(refValue: string, stepOutputs?: Array<string[]>): Promise<string> {
+    const ref = /^@\{(.+)\}$/.exec(refValue)?.[1];
+    if (!ref) return refValue;
+    const step = /^step:(\d+)$/.exec(ref);
+    if (step) {
+      const image = stepOutputs?.[Number(step[1])]?.[0];
+      if (!image) throw new Error('No completed image for ' + ref);
+      return image;
+    }
+    const data = /^data:image\/(png|jpeg|webp);base64,([a-z0-9+/]+=*)$/i.exec(ref);
+    const local = /^file:\/\/\//i.test(ref) ? fileURLToPath(ref) : ref;
+    if (!data && !path.isAbsolute(local)) return refValue;
+    const st = this.hooks.getComfyManager().getStatus();
+    if (st.state !== 'running' && st.state !== 'attached') throw new Error('ComfyUI is not running');
+    if (!data) {
+      if (!/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(local) || /^[\\/]{2}/.test(local))
+        throw new Error('Expected a local image file');
+      const uploaded = await uploadImage(st.port, local);
+      return path.posix.join(uploaded.subfolder || '', uploaded.name);
+    }
+    const form = new FormData();
+    const bytes = new Uint8Array(Buffer.from(data[2], 'base64'));
+    form.append('image', new Blob([bytes], { type: 'image/' + data[1] }), crypto.randomUUID() + '.' + data[1]);
+    const response = await fetch('http://127.0.0.1:' + st.port + '/upload/image', {
+      method: 'POST', body: form, signal: AbortSignal.timeout(20000)
+    });
+    if (!response.ok) throw new Error('ComfyUI image upload failed: ' + response.status);
+    const uploaded = await response.json() as { name: string; subfolder?: string };
+    return path.posix.join(uploaded.subfolder || '', uploaded.name);
+  }
+
   private async callTool(name: string, args: Record<string, any>): Promise<unknown> {
     const cfg = this.hooks.getConfig();
     const mgr = this.hooks.getComfyManager();
 
     switch (name) {
+      case 'compile_manga_page': {
+        const result = compileMangaPage(args.page, args.project);
+        if (args.applyToUi) await this.callTool('ui_push_state', {
+          tab: 'create', positivePrompt: result.json, promptMode: 'replace', layoutSize: args.page.size
+        });
+        return result;
+      }
+      case 'compile_prompt_craft': {
+        const base = args.gacha ? rollRandomPromptCraft() : {
+          ...Object.fromEntries(Object.entries(presets).map(([key,values]) => [key,values[1]])),
+          layoutId: layouts[0].id, theme: 0, character: 'a traveler in a navy coat', title: 'Daybreak'
+        } as CoverState;
+        const theme = args.theme ?? base.theme;
+        const layoutId = args.layoutId ?? base.layoutId;
+        if (!Number.isInteger(theme) || !themes[theme] || !layouts.some(l => l.id === layoutId))
+          throw new Error('Unknown cover theme or layoutId');
+        const state: CoverState = { ...base, theme, layoutId, character: args.character ?? base.character,
+          title: args.title ?? base.title, sound: args.sound ?? themes[theme][3] };
+        const layout = args.format === 'layoutJson';
+        const output = layout ? compileMossCoverLayoutJson(state) : compileNineSegmentCoverPrompt(state);
+        if (args.applyToUi) await this.callTool('ui_push_state', {
+          tab: 'create', positivePrompt: output, promptMode: 'replace', layoutSize: layout ? [1024,1536] : undefined
+        });
+        return layout ? { layoutJson: output, state } : { prompt: output, state };
+      }
+      case 'run_workflow_batch': {
+        if (!Array.isArray(args.tasks) || !args.tasks.length) throw new Error('Expected a nonempty tasks array');
+        const results: unknown[] = [];
+        const outputs: string[][] = [];
+        const outputPaths: (string | undefined)[] = [];
+        const resolve = async (value: unknown): Promise<unknown> => {
+          if (typeof value === 'string') {
+            const step = /^@\{step:(\d+)\}$/.exec(value);
+            if (step) {
+              const index = Number(step[1]);
+              const file = outputPaths[index];
+              // LoadImage reads the input directory. Stage each referenced output once.
+              if (file && fs.existsSync(file)) {
+                outputs[index][0] = await this.resolveImageRefInput('@{' + file + '}');
+                outputPaths[index] = undefined;
+              }
+            }
+            return this.resolveImageRefInput(value, outputs);
+          }
+          if (Array.isArray(value)) return Promise.all(value.map(resolve));
+          if (!value || typeof value !== 'object') return value;
+          const entries: [string,unknown][] = [];
+          for (const [key,child] of Object.entries(value)) entries.push([key, await resolve(child)]);
+          return Object.fromEntries(entries);
+        };
+        for (const task of args.tasks) {
+          const index = results.length;
+          outputs[index] = [];
+          try {
+            const params = await resolve(task.params ?? {}) as Record<string,unknown>;
+            if (params.imagePath !== task.params?.imagePath) {
+              params.uploadedImage = params.imagePath;
+              delete params.imagePath;
+            }
+            const result = await this.callTool('generate_image', {
+              ...params, presetId: task.presetId ?? params.presetId, positivePrompt: task.prompt ?? params.positivePrompt,
+              negativePrompt: task.negativePrompt ?? params.negativePrompt, wait: task.wait ?? params.wait ?? true
+            }) as { outputs?: { filename: string; subfolder?: string; fullPath?: string }[] };
+            const images = result.outputs?.filter(o => /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(o.filename)) ?? [];
+            outputs[index] = images.map(o => path.posix.join(o.subfolder || '', o.filename));
+            outputPaths[index] = images[0]?.fullPath;
+            results.push(result);
+          } catch (error) {
+            results.push({ completed: false, error: error instanceof Error ? error.message : String(error) });
+          }
+        }
+        return { results };
+      }
       case 'workbench_status': {
         const comfyStatus: ComfyStatus = mgr.getStatus();
         const telemetry = this.hooks.getTelemetry();
@@ -1465,7 +1620,11 @@ export class WorkbenchMcpServer {
           if (hCtrl && hCtrl.kind === 'number') setField(hCtrl.nodeId, 'height', args.height);
         }
 
-        if (typeof args.imagePath === 'string' && args.imagePath) {
+        if (typeof args.uploadedImage === 'string' && args.uploadedImage) {
+          const imgCtrl = controls.find(c => c.kind === 'image');
+          if (!imgCtrl) throw new Error('Workflow has no image input');
+          setField(imgCtrl.nodeId, 'image', args.uploadedImage);
+        } else if (typeof args.imagePath === 'string' && args.imagePath) {
           if (!fs.existsSync(args.imagePath)) {
             throw new Error(`Input image not found: ${args.imagePath}`);
           }
@@ -1933,6 +2092,7 @@ export class WorkbenchMcpServer {
 
         const cmd: McpUiCommand = {
           tab: args.tab,
+          layoutSize: args.layoutSize,
           presetId: args.presetId,
           workflowPath: args.workflowPath,
           positivePrompt,

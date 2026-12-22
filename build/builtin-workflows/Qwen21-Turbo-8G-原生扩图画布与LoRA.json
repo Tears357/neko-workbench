@@ -1,0 +1,759 @@
+{
+  "id": "e26b0002-7b4d-4d8a-9c52-260000000002",
+  "revision": 0,
+  "last_node_id": 18,
+  "last_link_id": 22,
+  "nodes": [
+    {
+      "id": 90,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        -240
+      ],
+      "size": [
+        1540,
+        195
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "title": "第 26 期 · Qwen-Image-2.1 原生扩图画布与功能 LoRA 主流程（空槽版）",
+      "color": "#16354d",
+      "bgcolor": "#1b3a54",
+      "widgets_values": [
+        "## Qwen-Image-2.1 原生扩图画布与功能 LoRA 主流程（8GB 公开合规版）\n- **授权协议**：**Qwen Research License（仅限研究与非商业用途）**。\n- **适用硬件**：NVIDIA 8GB 显存及以上 + 32GB 内存及以上；运行环境：ComfyUI ≥ 0.43.2。\n- **实测重要结论**：不使用扩图 LoRA 直接送入 `ImagePadForOutpaint` 外扩画布时，原图主体容易发生整体缩重构（中心区域实测 MAE 高达 `52.99`）；在下方 `Power Lora Loader (rgthree)` 槽 1 填入扩图 LoRA（推荐强度 **`0.80`**）后，中心原图保真度 MAE 直降至 **`3.33`（漂移下降 `93.7%`）**，四周外延自然无缝。\n- **用法**：1) 在左侧「外扩画布设置 (`ImagePadForOutpaint`)」调节 `left / top / right / bottom` 像素（步长 8）；2) 在 LoRA 槽 1 开启扩图权重（默认空槽合规不捆绑三方权重）；3) 在工作台可免 `rgthree-comfy` 自动降级直连运行。"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        340,
+        82
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "主模型加载 (Qwen2.1-Turbo INT8)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        40,
+        170
+      ],
+      "size": [
+        340,
+        106
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "文本编码器 (Qwen3-VL 8B W4A8 原生)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_8b_w4a8.safetensors",
+        "qwen_image",
+        "default"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        40,
+        320
+      ],
+      "size": [
+        340,
+        58
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            3,
+            4
+          ]
+        }
+      ],
+      "title": "64通道原生 RGBA VAE",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "qwen_image_2.1_vae_bf16.safetensors"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "Power Lora Loader (rgthree)",
+      "pos": [
+        440,
+        40
+      ],
+      "size": [
+        380,
+        200
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        },
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "shape": 7,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": []
+        }
+      ],
+      "title": "扩图/功能 LoRA 面板 (纯 DiT · 默认空槽关闭)",
+      "color": "#27272a",
+      "bgcolor": "#18181b",
+      "properties": {
+        "Node name for S&R": "Power Lora Loader (rgthree)",
+        "Show Strengths": "Single Strength"
+      },
+      "widgets_values": [
+        {},
+        {
+          "type": "PowerLoraHeaderWidget"
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0.8,
+          "strengthTwo": null
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0.5,
+          "strengthTwo": null
+        },
+        {
+          "on": false,
+          "lora": "None",
+          "strength": 0.7,
+          "strengthTwo": null
+        },
+        {}
+      ]
+    },
+    {
+      "id": 5,
+      "type": "QwenImage21Cache",
+      "pos": [
+        880,
+        40
+      ],
+      "size": [
+        280,
+        82
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "title": "Qwen 2.1 KV 缓存控制",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "QwenImage21Cache"
+      },
+      "widgets_values": [
+        "auto",
+        "default"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "LoadImage",
+      "pos": [
+        40,
+        440
+      ],
+      "size": [
+        340,
+        314
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            17
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "输入原图 (待扩图画布底图)",
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 17,
+      "type": "ImagePadForOutpaint",
+      "pos": [
+        40,
+        800
+      ],
+      "size": [
+        340,
+        160
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            19
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "外扩画布设置 (左右/上下像素)",
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "ImagePadForOutpaint"
+      },
+      "widgets_values": [
+        192,
+        64,
+        192,
+        64,
+        24
+      ]
+    },
+    {
+      "id": 7,
+      "type": "TextEncodeQwenImage21",
+      "pos": [
+        440,
+        330
+      ],
+      "size": [
+        460,
+        320
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 2
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "shape": 7,
+          "link": 3
+        },
+        {
+          "name": "images.image_1",
+          "label": "image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 19
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "title": "Qwen 2.1 扩图指令编码",
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "TextEncodeQwenImage21"
+      },
+      "widgets_values": [
+        "向外自然扩充补全四周外延画布，顺畅延展左右两侧与上下延伸的环境细节、建筑景深与人物服饰轮廓，无缝融合过渡边缘并保持原图中心主体五官与光影质感不变。",
+        "",
+        1024
+      ]
+    },
+    {
+      "id": 8,
+      "type": "CFGGuider",
+      "pos": [
+        960,
+        220
+      ],
+      "size": [
+        240,
+        98
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 6
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 7
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "title": "CFG 引导器 (Turbo 锁 1.0)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "RandomNoise",
+      "pos": [
+        960,
+        360
+      ],
+      "size": [
+        240,
+        82
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "title": "随机噪声种子",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        2026121502,
+        "randomize"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "KSamplerSelect",
+      "pos": [
+        960,
+        480
+      ],
+      "size": [
+        240,
+        58
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "title": "采样器选择 (euler)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "euler"
+      ]
+    },
+    {
+      "id": 11,
+      "type": "ManualSigmas",
+      "pos": [
+        960,
+        580
+      ],
+      "size": [
+        320,
+        58
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "title": "官方 8 步 Turbo Sigmas",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "ManualSigmas"
+      },
+      "widgets_values": [
+        "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+      ]
+    },
+    {
+      "id": 12,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1320,
+        220
+      ],
+      "size": [
+        280,
+        146
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 11
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 10
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 12
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 13
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            14
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "title": "高级自定义采样器 (denoise=1)",
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 13,
+      "type": "VAEDecode",
+      "pos": [
+        1640,
+        220
+      ],
+      "size": [
+        210,
+        46
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 14
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "title": "VAE 解码 (原生支持 RGBA)",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 14,
+      "type": "SaveImage",
+      "pos": [
+        1900,
+        140
+      ],
+      "size": [
+        320,
+        270
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 15
+        }
+      ],
+      "outputs": [],
+      "title": "保存图像",
+      "color": "#1e293b",
+      "bgcolor": "#0f172a",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Qwen21_Ep26_Outpaint/01_outpaint"
+      ]
+    }
+  ],
+  "links": [
+    [1, 1, 0, 4, 0, "MODEL"],
+    [2, 2, 0, 7, 0, "CLIP"],
+    [3, 3, 0, 7, 1, "VAE"],
+    [4, 3, 0, 13, 1, "VAE"],
+    [5, 4, 0, 5, 0, "MODEL"],
+    [6, 5, 0, 8, 0, "MODEL"],
+    [7, 7, 0, 8, 1, "CONDITIONING"],
+    [8, 7, 1, 8, 2, "CONDITIONING"],
+    [9, 7, 2, 12, 4, "LATENT"],
+    [10, 8, 0, 12, 1, "GUIDER"],
+    [11, 9, 0, 12, 0, "NOISE"],
+    [12, 10, 0, 12, 2, "SAMPLER"],
+    [13, 11, 0, 12, 3, "SIGMAS"],
+    [14, 12, 0, 13, 0, "LATENT"],
+    [15, 13, 0, 14, 0, "IMAGE"],
+    [17, 6, 0, 17, 0, "IMAGE"],
+    [19, 17, 0, 7, 2, "IMAGE"]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "模型加载、扩图 LoRA 面板与 KV 缓存",
+      "bounding": [20, 10, 1160, 390],
+      "color": "#2a3b4c",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "输入原图、外扩画布与扩图指令编码",
+      "bounding": [20, 410, 900, 580],
+      "color": "#2a4c3b",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "Turbo 8 步语义外扩采样与输出",
+      "bounding": [940, 160, 1300, 500],
+      "color": "#3b2a4c",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.72,
+      "offset": [0, 0]
+    }
+  },
+  "version": 0.4
+}

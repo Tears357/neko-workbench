@@ -5,6 +5,7 @@ export const BUILTIN_BASE_MODEL_LABELS: string[] = [
   'MOSS',
   'Anima',
   'FLUX',
+  'Qwen-Image-2.1',
   'Qwen-Image',
   'Z-Image',
   'SDXL',
@@ -26,12 +27,15 @@ export const BUILTIN_BASE_MODEL_LABELS: string[] = [
   'SeedVR2'
 ];
 
+const QWEN_IMAGE_21 = /qwen[-_\s]?(?:image[-_\s]?)?2\.?1|\bqwen3vl_8b_w4a8\b/i;
+
 const BUILTIN_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: 'Anima', pattern: /\banima\b|anima[-_\s]?(?:base|2\.?9|v\d|turbo|preview)/i },
   { label: 'Krea2 / Kroma', pattern: /krea[-_\s]?2|krea2|\bkrea\b|kroma/i },
   { label: 'MOSS', pattern: /\bmoss\b|moss[-_]?image|moss25d/i },
   { label: 'MiniMax H3', pattern: /minimax[-_\s]?h3|\bh3[-_](?:fl2v|hybrid|ref2va|edit|flex)|pika_h3/i },
-  { label: 'Qwen-Image', pattern: /qwen[-_\s]?image|qwen2\.?1|qwen21|qwen3\.?5.*(?:i2i|t2i)|qwen[-_\s]?vl/i },
+  { label: 'Qwen-Image-2.1', pattern: QWEN_IMAGE_21 },
+  { label: 'Qwen-Image', pattern: /qwen[-_\s]?image|qwen[-_\s]?vl/i },
   { label: 'Z-Image', pattern: /z[-_\s]?image|zimage/i },
   { label: 'FLUX', pattern: /\bflux\b|flux\.?1|flux\.?2|flux2|klein|schnell|kontext/i },
   { label: 'Illustrious', pattern: /illustrious|ilxl|\bil[-_]/i },
@@ -125,6 +129,7 @@ export function mapBaseModelToFamily(baseModel: string): string {
   if (!clean || clean === '未分类') return 'generic';
   if (clean === 'Krea2 / Kroma') return 'krea2';
   if (clean === 'MOSS') return 'moss';
+  if (clean === 'Qwen-Image-2.1') return 'qwen21';
   if (clean === 'MiniMax H3') return 'h3';
   return clean
     .toLowerCase()
@@ -140,7 +145,8 @@ export function inferModelFamilyKey(filenameOrLabel: string): string {
   if (/\bmoss\b|moss[-_]?image|moss25d/i.test(low)) return 'moss';
   if (/\banima\b|anima[-_\s]?(?:base|2\.?9|v\d|turbo|preview)/i.test(low)) return 'anima';
   if (/\bflux\b|flux\.?1|flux\.?2|flux2|klein|schnell|kontext/i.test(low)) return 'flux';
-  if (/qwen[-_\s]?image|qwen2\.?1|qwen21|qwen[-_\s]?vl/i.test(low)) return 'qwen';
+  if (QWEN_IMAGE_21.test(low)) return 'qwen21';
+  if (low === 'qwen' || /qwen[-_\s]?image|qwen[-_\s]?vl/i.test(low)) return 'qwen';
   if (/z[-_\s]?image|zimage/i.test(low)) return 'zimage';
   if (/illustrious|ilxl|\bil[-_]|noobai|\bnoob[-_\s]?xl|\bvpred|\bpony\b|ponydiffusion|pdxl|sdxl|sd[-_]?xl|_xl\b|xl_/i.test(low)) {
     return 'sdxl';

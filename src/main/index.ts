@@ -16,6 +16,7 @@ import {
   Tray
 } from 'electron';
 import { execFileSync } from 'node:child_process';
+import { getDanbooruDbStatus, searchDanbooruDb, rollDanbooruGacha } from './danbooruDbService';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -91,6 +92,7 @@ import type {
   WorkflowOverrides
 } from '../shared/types';
 import { loadPrivateAddon } from './addonLoader';
+import { disposeUnifiedLibraryWorker, getUnifiedLibraryStatus, getUnifiedLibraryCategories, queryUnifiedLibrary, randomUnifiedLibrary } from './unifiedLibraryService';
 import {
   checkAppUpdate,
   downloadAndLaunchAppUpdate,
@@ -162,7 +164,7 @@ import {
   reorderCustomRecipes,
   saveCustomRecipe,
   saveRecipeGroups,
-  setRecipePreviewImage
+  addRecipePreviewImage, removeRecipePreviewImage, setRecipePrimaryPreview, setRecipePreviewImage
 } from './recipeStore';
 import { listSplashVideos, resolveSplashVideoPath } from './splashStore';
 import { TelemetryMonitor } from './telemetry';
@@ -362,6 +364,88 @@ function failActivePrompt(pid: string | undefined, errorMsg: string, interrupted
   });
 }
 
+function engineModels(info: Record<string, any> | null) {
+  const unetNames = Array.from(
+    new Set([
+      ...(extractComboOptionsFromSpec(info?.UNETLoader?.input?.required?.unet_name) || []),
+      ...(extractComboOptionsFromSpec(info?.UnetLoaderGGUF?.input?.required?.unet_name) || []),
+      ...(extractComboOptionsFromSpec(info?.UNETLoaderGGUF?.input?.required?.unet_name) || []),
+      ...(extractComboOptionsFromSpec(info?.DiffusionModelLoader?.input?.required?.model_name) ||
+        [])
+    ])
+  );
+  const loraNames = Array.from(new Set([
+    ...(extractComboOptionsFromSpec(info?.LoraLoader?.input?.required?.lora_name) || []),
+    ...(extractComboOptionsFromSpec(info?.LoraLoaderModelOnly?.input?.required?.lora_name) || [])
+  ]));
+  return { unetNames, loraNames };
+}
+
+const archivedPaths = new Map<string, string>();
+const copiedVersions = new Map<string, string>();
+const outputMedia = /\.(png|jpe?g|webp|gif|bmp|avif|mp4|webm|mov|mkv|avi)$/i;
+
+function insideDirectory(root: string, file: string) {
+  const rel = path.relative(root, file);
+  return !!rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+}
+
+function archiveGeneratedOutput(img: OutputImageRef) {
+  const { outputDir, customExportDir: dir, customExportMode: mode } = currentConfig;
+  if (img.type !== 'output' || !outputDir || !dir || (mode !== 'move' && mode !== 'copy') ||
+      !path.relative(outputDir, dir) || !outputMedia.test(img.filename)) return;
+  const src = path.resolve(outputDir, img.subfolder || '', img.filename);
+  const target = path.resolve(dir, img.subfolder || '', img.filename);
+  if (!insideDirectory(outputDir, src) || !insideDirectory(dir, target)) return;
+  const useArchive = (dest: string) => {
+    img.fullPath = dest;
+    img.url = 'neko-media://file/?path=' + encodeURIComponent(dest);
+  };
+  try {
+    const previous = archivedPaths.get(src);
+    if (!fs.existsSync(src)) {
+      if (previous && fs.existsSync(previous)) useArchive(previous);
+      return;
+    }
+    const stat = fs.lstatSync(src);
+    if (!stat.isFile() || !stat.size ||
+        !insideDirectory(fs.realpathSync(outputDir), fs.realpathSync(src))) return;
+    const version = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+    if (previous && copiedVersions.get(src) === version && fs.existsSync(previous)) return;
+
+    fs.mkdirSync(dir, { recursive: true });
+    const root = fs.realpathSync(dir);
+    if (!path.relative(root, fs.realpathSync(outputDir))) return;
+    const parsed = path.parse(target);
+    fs.mkdirSync(parsed.dir, { recursive: true });
+    if (!insideDirectory(root, path.join(fs.realpathSync(parsed.dir), parsed.base))) return;
+    let dest = target;
+    for (let i = 1; fs.existsSync(dest); i++) {
+      dest = path.join(parsed.dir, parsed.name + '_' + i + parsed.ext);
+    }
+    fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+    const after = fs.statSync(src);
+    if (!fs.existsSync(dest) || fs.statSync(dest).size !== stat.size ||
+        after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ino !== stat.ino) {
+      throw new Error('文件校验失败，已保留原件');
+    }
+    archivedPaths.delete(src);
+    archivedPaths.set(src, dest);
+    copiedVersions.set(src, version);
+    if (archivedPaths.size > 1024) {
+      const oldest = archivedPaths.keys().next().value!;
+      archivedPaths.delete(oldest);
+      copiedVersions.delete(oldest);
+    }
+    if (mode === 'move') {
+      fs.unlinkSync(src);
+      useArchive(dest);
+    }
+  } catch (err) {
+    console.warn('成品归档失败，已保留原件', err);
+  }
+}
+
 function extractOutputsFromHistoryEntry(port: number, entry: any): OutputImageRef[] {
   const results: OutputImageRef[] = [];
   const outputsObj = entry?.outputs;
@@ -419,6 +503,7 @@ async function reconcileActivePrompt(): Promise<void> {
     const entry = histRes?.[pid];
     if (entry) {
       const outputs = extractOutputsFromHistoryEntry(st.port, entry);
+      outputs.forEach(archiveGeneratedOutput);
       if (outputs.length > 0 && !activePromptOutputsEmitted) {
         activePromptOutputsEmitted = true;
         emitGenerationEvent({
@@ -679,6 +764,7 @@ function ensureWebSocket(port: number): void {
                 img.fullPath = candidatePath;
               }
             }
+            archiveGeneratedOutput(img);
           }
         }
       }
@@ -1266,8 +1352,9 @@ function registerIpc(): void {
     }
   );
 
-  ipcMain.handle('gallery:list', (_e, subfolder = '') => {
-    return scanGallery(currentConfig.outputDir, subfolder, 90);
+  ipcMain.handle('gallery:list', (_e, subfolder = '', source = 'output') => {
+    const root = source === 'custom' ? currentConfig.customExportDir : currentConfig.outputDir;
+    return scanGallery(root || '', subfolder, 90);
   });
 
   ipcMain.handle('gallery:readMeta', (_e, filePath: string) => {
@@ -1754,6 +1841,85 @@ function registerIpc(): void {
   ipcMain.handle('recipes:deleteGroup', (_e, groupName: string) => deleteRecipeGroup(groupName));
   ipcMain.handle('recipes:reorder', (_e, orderedIds: string[]) => reorderCustomRecipes(orderedIds));
   ipcMain.handle('recipes:autoGroup', () => autoGroupBracketRecipes());
+  ipcMain.handle('recipes:addPreviewImage', (_, id, file) => addRecipePreviewImage(id, file));
+  ipcMain.handle('recipes:removePreviewImage', (_, id, file) => removeRecipePreviewImage(id, file));
+  ipcMain.handle('recipes:setPrimaryPreview', (_, id, file) => setRecipePrimaryPreview(id, file));
+
+  let importedLibrary: { path:string; addonDir:string } | undefined;
+  function resolveEffectiveLibraryPaths() {
+    const addon = loadPrivateAddon(currentConfig.privateAddonDir);
+    const manual = importedLibrary && importedLibrary.path === currentConfig.danbooruDbPath &&
+      importedLibrary.addonDir === currentConfig.privateAddonDir && importedLibrary.path !== addon.privateLibraryDbPath;
+    return {
+      pythonPath: currentConfig.pythonPath,
+      privateLibraryDbPath: manual ? undefined : addon.privateLibraryDbPath,
+      privateLibraryMediaDir: manual ? undefined : addon.privateLibraryMediaDir,
+      danbooruDbPath: currentConfig.danbooruDbPath?.trim() || addon.danbooruDbPath
+    };
+  }
+  ipcMain.handle('library:status', () => getUnifiedLibraryStatus(resolveEffectiveLibraryPaths()));
+  ipcMain.handle('library:categories', (_, params) => getUnifiedLibraryCategories(resolveEffectiveLibraryPaths(), params));
+  ipcMain.handle('library:query', (_, params) => queryUnifiedLibrary(resolveEffectiveLibraryPaths(), params));
+  ipcMain.handle('library:random', (_, params) => randomUnifiedLibrary(resolveEffectiveLibraryPaths(), params));
+  ipcMain.handle('library:importPack', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: '挂载词库', properties: ['openFile'],
+      filters: [{ name: 'SQLite', extensions: ['db','sqlite','sqlite3'] }]
+    });
+    if (canceled || !filePaths[0]) return null;
+    const status = await getUnifiedLibraryStatus({ pythonPath: currentConfig.pythonPath, danbooruDbPath: filePaths[0] });
+    if (!status.mounted || !status.path) return status;
+    importedLibrary = { path:status.path, addonDir:currentConfig.privateAddonDir };
+    currentConfig = saveConfig({ ...currentConfig, danbooruDbPath: status.path });
+    return status;
+  });
+  ipcMain.handle('danbooru:pickDb', async () => {
+    const { filePaths } = await dialog.showOpenDialog({
+      title: '挂载 Danbooru 离线词库', properties: ['openFile'],
+      filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3'] }]
+    });
+    if (!filePaths[0]) return null;
+    const status = await getDanbooruDbStatus({ ...currentConfig, danbooruDbPath: filePaths[0] });
+    currentConfig = saveConfig({ ...currentConfig, danbooruDbPath: status.path });
+    return status;
+  });
+  const resolveEffectiveDanbooruDbPath = (): string => {
+    const direct = (currentConfig.danbooruDbPath || '').trim();
+    if (direct) return direct;
+    return (loadPrivateAddon(currentConfig.privateAddonDir).danbooruDbPath || '').trim();
+  };
+  ipcMain.handle('danbooru:status', () => {
+    const dbPath = resolveEffectiveDanbooruDbPath();
+    return dbPath ? getDanbooruDbStatus({ ...currentConfig, danbooruDbPath: dbPath }) : null;
+  });
+  ipcMain.handle('danbooru:search', (_, params) => {
+    const dbPath = resolveEffectiveDanbooruDbPath();
+    return searchDanbooruDb({ ...currentConfig, danbooruDbPath: dbPath }, params);
+  });
+  ipcMain.handle('danbooru:random', (_, params) => {
+    const dbPath = resolveEffectiveDanbooruDbPath();
+    return rollDanbooruGacha({ ...currentConfig, danbooruDbPath: dbPath }, params);
+  });
+
+  ipcMain.handle('files:saveTempInterrogateImage', (_, { bytesBase64 }: {
+    bytesBase64: string; ext?: string; filename?: string;
+  }) => {
+    const limit = 32 * 1024 * 1024;
+    if (typeof bytesBase64 !== 'string' || bytesBase64.length > Math.ceil(limit / 3) * 4)
+      throw new Error('粘贴图片上限为 32 MiB');
+    const bytes = Buffer.from(bytesBase64, 'base64');
+    if (bytes.length > limit) throw new Error('粘贴图片上限为 32 MiB');
+    const ext = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ? '.png'
+      : bytes[0] === 255 && bytes[1] === 216 ? '.jpg'
+      : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? '.webp' : '';
+    if (!ext) throw new Error('请粘贴 PNG / JPEG / WebP 图片');
+    const dir = path.join(app.getPath('userData'), 'temp-interrogate');
+    fs.mkdirSync(dir, { recursive: true });
+    const filePath = path.join(dir, crypto.randomUUID() + ext);
+    fs.writeFileSync(filePath, bytes, { flag: 'wx' });
+    return { filePath };
+  });
+
   ipcMain.handle('recipes:pickPreviewImage', async () => {
     const res = await dialog.showOpenDialog({
       title: '选择方案展示图',
@@ -1958,15 +2124,7 @@ function registerIpc(): void {
         getObjectInfo(st.port),
         getSystemStats(st.port).catch(() => null)
       ]);
-      const unetNames = Array.from(
-        new Set([
-          ...(extractComboOptionsFromSpec(info?.UNETLoader?.input?.required?.unet_name) || []),
-          ...(extractComboOptionsFromSpec(info?.UnetLoaderGGUF?.input?.required?.unet_name) || []),
-          ...(extractComboOptionsFromSpec(info?.UNETLoaderGGUF?.input?.required?.unet_name) || []),
-          ...(extractComboOptionsFromSpec(info?.DiffusionModelLoader?.input?.required?.model_name) ||
-            [])
-        ])
-      );
+      const { unetNames, loraNames } = engineModels(info);
       const ckptNames =
         extractComboOptionsFromSpec(info?.CheckpointLoaderSimple?.input?.required?.ckpt_name) || [];
       const clipNames = Array.from(
@@ -1983,10 +2141,6 @@ function registerIpc(): void {
           ...(extractComboOptionsFromSpec(info?.VAELoader?.input?.required?.vae_name) || [])
         ])
       );
-      const loraNames =
-        extractComboOptionsFromSpec(info?.LoraLoader?.input?.required?.lora_name) ||
-        extractComboOptionsFromSpec(info?.LoraLoaderModelOnly?.input?.required?.lora_name) ||
-        [];
       const samplers = extractComboOptionsFromSpec(info?.KSampler?.input?.required?.sampler_name) || [];
       const schedulers = extractComboOptionsFromSpec(info?.KSampler?.input?.required?.scheduler) || [];
       const resolutionAspectRatios =
@@ -2761,11 +2915,14 @@ function registerIpc(): void {
     const st = comfyManager.getStatus();
     clearObjectInfoCache();
     if (st.state !== 'running' && st.state !== 'attached') {
-      return { ok: false, nodeCount: 0, message: 'ComfyUI 未连接' };
+      return { ok: false, nodeCount: 0, loraCount: 0, unetCount: 0, message: 'ComfyUI 未连接' };
     }
     const info = await getObjectInfo(st.port, true).catch(() => null);
     const nodeCount = info && typeof info === 'object' ? Object.keys(info).length : 0;
+    const models = engineModels(info);
     return {
+      loraCount: models.loraNames.length,
+      unetCount: models.unetNames.length,
       ok: nodeCount > 0,
       nodeCount,
       message: nodeCount > 0 ? `已热刷新 ${nodeCount} 个 ComfyUI 节点定义` : '刷新失败，请确认 ComfyUI 已就绪'
@@ -3023,6 +3180,16 @@ app.whenReady().then(async () => {
           return new Response('Bad comfy-view request', { status: 400 });
         }
 
+        const { outputDir, customExportDir } = currentConfig;
+        if (safeType === 'output' && outputDir && customExportDir && outputMedia.test(filename)) {
+          const src = path.resolve(outputDir, subfolder, filename);
+          const dest = archivedPaths.get(src) || path.resolve(customExportDir, subfolder, filename);
+          if (insideDirectory(outputDir, src) && insideDirectory(customExportDir, dest) &&
+              !fs.existsSync(src) && fs.existsSync(dest) &&
+              insideDirectory(fs.realpathSync(customExportDir), fs.realpathSync(dest))) {
+            return net.fetch(pathToFileURL(dest).href, { headers: request.headers });
+          }
+        }
         const upstreamPath = `/view?filename=${encodeURIComponent(filename)}&subfolder=${encodeURIComponent(
           subfolder
         )}&type=${encodeURIComponent(safeType)}`;
@@ -3185,7 +3352,7 @@ app.whenReady().then(async () => {
       if (!targetPath || !allowed.has(ext) || !fs.existsSync(targetPath)) {
         return new Response('Not found', { status: 404 });
       }
-      return net.fetch(pathToFileURL(targetPath).href);
+      return net.fetch(pathToFileURL(targetPath).href, { headers: request.headers });
     } catch {
       return new Response('Bad request', { status: 400 });
     }
@@ -3220,6 +3387,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', async () => {
+  disposeUnifiedLibraryWorker();
   isQuitting = true;
   if (mascotWindow && !mascotWindow.isDestroyed()) {
     mascotWindow.close();

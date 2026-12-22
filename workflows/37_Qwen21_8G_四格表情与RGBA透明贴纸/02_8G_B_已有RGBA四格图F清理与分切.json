@@ -1,0 +1,1518 @@
+{
+  "id": "fb370002-2280-41a7-8a24-600000000002",
+  "revision": 0,
+  "last_node_id": 63,
+  "last_link_id": 32,
+  "nodes": [
+    {
+      "id": 20,
+      "type": "LoadImage",
+      "pos": [
+        55,
+        172
+      ],
+      "size": [
+        367,
+        435
+      ],
+      "order": 0,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            22
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "上传透明四格 PNG · 1024×1024",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ]
+    },
+    {
+      "id": 30,
+      "type": "InvertMask",
+      "pos": [
+        482,
+        172
+      ],
+      "size": [
+        367,
+        90
+      ],
+      "order": 1,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            2,
+            16
+          ]
+        }
+      ],
+      "title": "恢复 Alpha · 白色为主体",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "InvertMask"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 31,
+      "type": "ThresholdMask",
+      "pos": [
+        482,
+        388
+      ],
+      "size": [
+        367,
+        106
+      ],
+      "order": 2,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            3,
+            6,
+            11
+          ]
+        }
+      ],
+      "title": "主体阈值 · 0.50",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ThresholdMask"
+      },
+      "widgets_values": [
+        0.5
+      ]
+    },
+    {
+      "id": 32,
+      "type": "GrowMask",
+      "pos": [
+        909,
+        172
+      ],
+      "size": [
+        367,
+        142
+      ],
+      "order": 3,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            4
+          ]
+        }
+      ],
+      "title": "向外扩展 1 像素",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "GrowMask"
+      },
+      "widgets_values": [
+        1,
+        false
+      ]
+    },
+    {
+      "id": 35,
+      "type": "SolidMask",
+      "pos": [
+        909,
+        390
+      ],
+      "size": [
+        367,
+        127
+      ],
+      "order": 4,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            5
+          ]
+        }
+      ],
+      "title": "权重 0.34",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SolidMask"
+      },
+      "widgets_values": [
+        0.34,
+        1024,
+        1024
+      ]
+    },
+    {
+      "id": 38,
+      "type": "MaskComposite",
+      "pos": [
+        1336,
+        266
+      ],
+      "size": [
+        367,
+        172
+      ],
+      "order": 5,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 4
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            9
+          ]
+        }
+      ],
+      "title": "第 1 层加权",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "widgets_values": [
+        0,
+        0,
+        "multiply"
+      ]
+    },
+    {
+      "id": 33,
+      "type": "GrowMask",
+      "pos": [
+        909,
+        570
+      ],
+      "size": [
+        367,
+        142
+      ],
+      "order": 6,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            7
+          ]
+        }
+      ],
+      "title": "向外扩展 2 像素",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "GrowMask"
+      },
+      "widgets_values": [
+        2,
+        false
+      ]
+    },
+    {
+      "id": 36,
+      "type": "SolidMask",
+      "pos": [
+        909,
+        788
+      ],
+      "size": [
+        367,
+        127
+      ],
+      "order": 7,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "title": "权重 0.33",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SolidMask"
+      },
+      "widgets_values": [
+        0.33,
+        1024,
+        1024
+      ]
+    },
+    {
+      "id": 39,
+      "type": "MaskComposite",
+      "pos": [
+        1336,
+        664
+      ],
+      "size": [
+        367,
+        172
+      ],
+      "order": 8,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 7
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            10
+          ]
+        }
+      ],
+      "title": "第 2 层加权",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "widgets_values": [
+        0,
+        0,
+        "multiply"
+      ]
+    },
+    {
+      "id": 41,
+      "type": "MaskComposite",
+      "pos": [
+        1763,
+        240
+      ],
+      "size": [
+        367,
+        172
+      ],
+      "order": 9,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 9
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            14
+          ]
+        }
+      ],
+      "title": "叠加前两层",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "widgets_values": [
+        0,
+        0,
+        "add"
+      ]
+    },
+    {
+      "id": 34,
+      "type": "GrowMask",
+      "pos": [
+        909,
+        968
+      ],
+      "size": [
+        367,
+        142
+      ],
+      "order": 10,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            12
+          ]
+        }
+      ],
+      "title": "向外扩展 3 像素",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "GrowMask"
+      },
+      "widgets_values": [
+        3,
+        false
+      ]
+    },
+    {
+      "id": 37,
+      "type": "SolidMask",
+      "pos": [
+        909,
+        1186
+      ],
+      "size": [
+        367,
+        127
+      ],
+      "order": 11,
+      "flags": {},
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            13
+          ]
+        }
+      ],
+      "title": "权重 0.33",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SolidMask"
+      },
+      "widgets_values": [
+        0.33,
+        1024,
+        1024
+      ]
+    },
+    {
+      "id": 40,
+      "type": "MaskComposite",
+      "pos": [
+        1336,
+        1062
+      ],
+      "size": [
+        367,
+        172
+      ],
+      "order": 12,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 12
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            15
+          ]
+        }
+      ],
+      "title": "第 3 层加权",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "widgets_values": [
+        0,
+        0,
+        "multiply"
+      ]
+    },
+    {
+      "id": 42,
+      "type": "MaskComposite",
+      "pos": [
+        1763,
+        520
+      ],
+      "size": [
+        367,
+        172
+      ],
+      "order": 13,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 14
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            17
+          ]
+        }
+      ],
+      "title": "合并三层 · 1 / 0.66 / 0.33",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "widgets_values": [
+        0,
+        0,
+        "add"
+      ]
+    },
+    {
+      "id": 43,
+      "type": "MaskComposite",
+      "pos": [
+        1763,
+        796
+      ],
+      "size": [
+        367,
+        172
+      ],
+      "order": 14,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 16
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            18,
+            19
+          ]
+        }
+      ],
+      "title": "保留原始透明过渡",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "widgets_values": [
+        0,
+        0,
+        "multiply"
+      ]
+    },
+    {
+      "id": 44,
+      "type": "ThresholdMask",
+      "pos": [
+        1763,
+        1085
+      ],
+      "size": [
+        367,
+        109
+      ],
+      "order": 15,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            20
+          ]
+        }
+      ],
+      "title": "低值清理 · 0.02",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ThresholdMask"
+      },
+      "widgets_values": [
+        0.02
+      ]
+    },
+    {
+      "id": 45,
+      "type": "MaskComposite",
+      "pos": [
+        2190,
+        172
+      ],
+      "size": [
+        367,
+        172
+      ],
+      "order": 16,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "destination",
+          "type": "MASK",
+          "link": 19
+        },
+        {
+          "name": "source",
+          "type": "MASK",
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            21
+          ]
+        }
+      ],
+      "title": "清除背景残留",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "MaskComposite"
+      },
+      "widgets_values": [
+        0,
+        0,
+        "multiply"
+      ]
+    },
+    {
+      "id": 46,
+      "type": "InvertMask",
+      "pos": [
+        2190,
+        440
+      ],
+      "size": [
+        367,
+        90
+      ],
+      "order": 17,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 21
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 0,
+          "links": [
+            23
+          ]
+        }
+      ],
+      "title": "转换为透明遮罩",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "InvertMask"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 47,
+      "type": "JoinImageWithAlpha",
+      "pos": [
+        2190,
+        632
+      ],
+      "size": [
+        367,
+        105
+      ],
+      "order": 18,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 22
+        },
+        {
+          "name": "alpha",
+          "type": "MASK",
+          "link": 23
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            24,
+            25,
+            27,
+            29,
+            31
+          ]
+        }
+      ],
+      "title": "合并 RGBA",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "JoinImageWithAlpha"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 48,
+      "type": "SaveImage",
+      "pos": [
+        2190,
+        854
+      ],
+      "size": [
+        367,
+        447
+      ],
+      "order": 19,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 24
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存 F 整图 · 可交给居中工具",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep37_Stickers/release37/02_F_sheet"
+      ]
+    },
+    {
+      "id": 50,
+      "type": "ImageCrop",
+      "pos": [
+        2617,
+        172
+      ],
+      "size": [
+        367,
+        191
+      ],
+      "order": 20,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 25
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            26
+          ]
+        }
+      ],
+      "title": "切片 01 · 512×512",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        512,
+        512,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 60,
+      "type": "SaveImage",
+      "pos": [
+        3044,
+        172
+      ],
+      "size": [
+        367,
+        438
+      ],
+      "order": 21,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 26
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存第 1 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep37_Stickers/release37/02_tile_01"
+      ]
+    },
+    {
+      "id": 51,
+      "type": "ImageCrop",
+      "pos": [
+        3471,
+        172
+      ],
+      "size": [
+        367,
+        191
+      ],
+      "order": 22,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 27
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            28
+          ]
+        }
+      ],
+      "title": "切片 02 · 512×512",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        512,
+        512,
+        512,
+        0
+      ]
+    },
+    {
+      "id": 61,
+      "type": "SaveImage",
+      "pos": [
+        3898,
+        172
+      ],
+      "size": [
+        367,
+        438
+      ],
+      "order": 23,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 28
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存第 2 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep37_Stickers/release37/02_tile_02"
+      ]
+    },
+    {
+      "id": 52,
+      "type": "ImageCrop",
+      "pos": [
+        2617,
+        772
+      ],
+      "size": [
+        367,
+        191
+      ],
+      "order": 24,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 29
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            30
+          ]
+        }
+      ],
+      "title": "切片 03 · 512×512",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        512,
+        512,
+        0,
+        512
+      ]
+    },
+    {
+      "id": 62,
+      "type": "SaveImage",
+      "pos": [
+        3044,
+        772
+      ],
+      "size": [
+        367,
+        438
+      ],
+      "order": 25,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 30
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存第 3 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep37_Stickers/release37/02_tile_03"
+      ]
+    },
+    {
+      "id": 53,
+      "type": "ImageCrop",
+      "pos": [
+        3471,
+        772
+      ],
+      "size": [
+        367,
+        191
+      ],
+      "order": 26,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 31
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            32
+          ]
+        }
+      ],
+      "title": "切片 04 · 512×512",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        512,
+        512,
+        512,
+        512
+      ]
+    },
+    {
+      "id": 63,
+      "type": "SaveImage",
+      "pos": [
+        3898,
+        772
+      ],
+      "size": [
+        367,
+        438
+      ],
+      "order": 27,
+      "flags": {},
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": []
+        }
+      ],
+      "title": "保存第 4 格",
+      "color": "#245678",
+      "bgcolor": "#172431",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Ep37_Stickers/release37/02_tile_04"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      20,
+      1,
+      30,
+      0,
+      "MASK"
+    ],
+    [
+      2,
+      30,
+      0,
+      31,
+      0,
+      "MASK"
+    ],
+    [
+      3,
+      31,
+      0,
+      32,
+      0,
+      "MASK"
+    ],
+    [
+      4,
+      32,
+      0,
+      38,
+      0,
+      "MASK"
+    ],
+    [
+      5,
+      35,
+      0,
+      38,
+      1,
+      "MASK"
+    ],
+    [
+      6,
+      31,
+      0,
+      33,
+      0,
+      "MASK"
+    ],
+    [
+      7,
+      33,
+      0,
+      39,
+      0,
+      "MASK"
+    ],
+    [
+      8,
+      36,
+      0,
+      39,
+      1,
+      "MASK"
+    ],
+    [
+      9,
+      38,
+      0,
+      41,
+      0,
+      "MASK"
+    ],
+    [
+      10,
+      39,
+      0,
+      41,
+      1,
+      "MASK"
+    ],
+    [
+      11,
+      31,
+      0,
+      34,
+      0,
+      "MASK"
+    ],
+    [
+      12,
+      34,
+      0,
+      40,
+      0,
+      "MASK"
+    ],
+    [
+      13,
+      37,
+      0,
+      40,
+      1,
+      "MASK"
+    ],
+    [
+      14,
+      41,
+      0,
+      42,
+      0,
+      "MASK"
+    ],
+    [
+      15,
+      40,
+      0,
+      42,
+      1,
+      "MASK"
+    ],
+    [
+      16,
+      30,
+      0,
+      43,
+      0,
+      "MASK"
+    ],
+    [
+      17,
+      42,
+      0,
+      43,
+      1,
+      "MASK"
+    ],
+    [
+      18,
+      43,
+      0,
+      44,
+      0,
+      "MASK"
+    ],
+    [
+      19,
+      43,
+      0,
+      45,
+      0,
+      "MASK"
+    ],
+    [
+      20,
+      44,
+      0,
+      45,
+      1,
+      "MASK"
+    ],
+    [
+      21,
+      45,
+      0,
+      46,
+      0,
+      "MASK"
+    ],
+    [
+      22,
+      20,
+      0,
+      47,
+      0,
+      "IMAGE"
+    ],
+    [
+      23,
+      46,
+      0,
+      47,
+      1,
+      "MASK"
+    ],
+    [
+      24,
+      47,
+      0,
+      48,
+      0,
+      "IMAGE"
+    ],
+    [
+      25,
+      47,
+      0,
+      50,
+      0,
+      "IMAGE"
+    ],
+    [
+      26,
+      50,
+      0,
+      60,
+      0,
+      "IMAGE"
+    ],
+    [
+      27,
+      47,
+      0,
+      51,
+      0,
+      "IMAGE"
+    ],
+    [
+      28,
+      51,
+      0,
+      61,
+      0,
+      "IMAGE"
+    ],
+    [
+      29,
+      47,
+      0,
+      52,
+      0,
+      "IMAGE"
+    ],
+    [
+      30,
+      52,
+      0,
+      62,
+      0,
+      "IMAGE"
+    ],
+    [
+      31,
+      47,
+      0,
+      53,
+      0,
+      "IMAGE"
+    ],
+    [
+      32,
+      53,
+      0,
+      63,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "第 37 期  /  已有 RGBA 四格图",
+      "bounding": [
+        25,
+        65,
+        422,
+        1310
+      ],
+      "color": "#245678",
+      "font_size": 22,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "F  /  保护主体与半透明边缘",
+      "bounding": [
+        452,
+        65,
+        2130,
+        1310
+      ],
+      "color": "#21635c",
+      "font_size": 22,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "四格等分  /  按行保存",
+      "bounding": [
+        2587,
+        65,
+        1703,
+        1310
+      ],
+      "color": "#6a508c",
+      "font_size": 22,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.38,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

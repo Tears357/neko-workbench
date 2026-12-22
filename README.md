@@ -11,7 +11,7 @@
 >
 > 本项目采用[自定义非商业许可](./LICENSE)，引用 GNU AGPL-3.0 的源码共享条款，未按标准 AGPL 授权。第三方内容和旧版分别适用各自随附的许可。
 >
-> 本次为 v1.2.6 许可更新版及后续版本（含 v1.3.0 / v1.3.1），仅限非商业使用。原版 v1.2.6 的 MIT 授权仍然有效。
+> 本次为 v1.2.6 许可更新版及后续版本（含 v1.3.0 / v1.3.1 / v1.4.0 / v1.5.0 / v1.5.1），仅限非商业使用。原版 v1.2.6 的 MIT 授权仍然有效。
 
 一个面向 ComfyUI 创作者的轻量级、零显存占用（禁用 Chromium GPU 合成）Windows 桌面工作台，内置 **4 套开箱即用工作流**、**GitHub Releases 自动检查与更新**、**K2-Editorial 官方授权扩展一键安装与更新**、**万能工作流反射 / Subgraph 展平与悬停原生 SeedVR2 超分**、**MOSS 坐标构图画板**、**6 源模型库 + 45,023 条离线模型收录（来源：小翼）**、**离线 Prompt Forge 词库 & 自定义模板导入**、**本地反推画风解析** 以及 **内置 Agent / MCP 双模服务（HTTP + 零依赖 Stdio）**。
 
@@ -29,6 +29,7 @@
 2. **傻瓜式 3 步上手 & 4 套内置初始工作流**
    - 自动扫描本机 Comfy Desktop（`installations.json`）、官方 ComfyUI 桌面端以及常见盘符与用户目录下的便携版 / 整合包及 Python 虚拟环境。
    - 内置 4 套开箱即用预设：`K2 白垩光标准档（猫猫工作台优化版）`、`K2 平面设计档（猫猫工作台优化版）`、`Krea2 原生SeedVR2真4K`、`原生SeedVR2 本地真4K超分`（全链路原生 ComfyUI 节点 + 分块解码，开箱兼容全系显卡）。
+   - **顶栏全局刷新、完成提示音与作者推荐**：顶栏新增全局刷新按钮与 **`R` / `Alt+R`** 快捷键（联动重扫本地底模/LoRA 与 ComfyUI `/object_info`）；支持出图/出视频完成提示音（Web Audio 零显存合成三档音色，设置可开关/试听）；提供零网页内嵌的「作者推荐 · LightCC 光算云」纯浏览器外链推荐卡（弹性 GPU 按秒计费云端炼丹）。
    - **预览区悬停操作条、局部重绘与多图工具**：生成预览与画廊支持悬停自定义倍率（`1.0x~4.0x`）一键调用原生 SeedVR2 图片/视频超分（要求 `ComfyUI ≥ 0.42.3`）、全屏灯箱查看、PNG 原图全参数一键复现与 2–4 张多图拼图 PNG 导出；创作页内置纯 2D Canvas 局部重绘遮罩编辑器、多参考图槽位面板、LoRA 家族联动与独立去重、顶栏实时队列管理气泡及固定种子单变量批测。
    - 顶部提供「使用说明」快捷弹窗与本地 `README-使用与MCP接入说明.txt` 一键打开入口。
 
@@ -53,18 +54,21 @@
    - 接入 `ModelScope`、`HF-Mirror`、`Hugging Face`、`Civitai`、`GitHub`，支持系统/直连/自定义代理与一键测速，下载后自动归位到对应 `models/` 子目录。
    - 内置压缩打包的 **本地模型收录**（`45,023` 条去重模型预览，分「生图类 / 视频类」，内置基准 `2026-12-06`，**来源：小翼**），与在线模型市场模块独立；日常筛选检索零网络开销，仅在点击时按需联网解析真实下载直链；在线市场查询到的模型信息也会自动增量同步至本地缓存。
 
-6. **MOSS 坐标构图画板 · Prompt Forge 词库 · 本地反推**
-   - 针对 MOSS-Image 工作流提供可视化网格框选画板，自动导出官方 `abs_centralized` `yxyx` JSON 坐标。
-   - Prompt Forge 内置 2,742 标签、1,401 角色（分番剧 / 游戏 / VTuber）、302 套预设与 165 套精选模板（含社区投稿署名与严格隔离的分级管理），并支持「+ 存为提示词」与多文件（`.json`/`.txt`/`.md`）批量导入导出；「反推」页支持 0ms 提取 PNG 元数据及本机 `QwenVL` / `PixAITaggerPlus` / `WD14Tagger` 节点。
+6. **统一「工坊」中心（资料库 · 防冲突脑洞抽卡 · 封面分镜 · 漫画工作台）& 全局触发词 & 完整反推**
+   - 左侧导航栏单一清爽入口 **「工坊」**（支持 `display: none` 常驻热缓存与 `localStorage` 持久化），融合 **`资料库`** / **`脑洞抽卡 & 构图`** / **`封面分镜`** / **`漫画工作台`** 四大子页；5 维槽位采用常显 `▾` 箭头的主题化滚轮 `SlotCombobox`，顶部采用双轨分段胶囊栏（`全部类型 / 角色特写 / 全身立绘 / 场景插画` + `全部混抽 / SFW 清新 / 擦边微露 / NSFW`，老板键强制锁定 SFW）。
+   - **防肢体错乱智能抽卡引擎**：统一内置 Prompt Forge 全部 25 个分类 / 1,401 角色 / 302 预设 / 165 模板及可选扩展库；支持三套构图方案与快速标签摇一摇双模式，自动过滤主体人数/景别/双手占用与手持道具/基础服装冲突并同步防崩坏负向词。
+   - **长驻 SQLite 只读 Worker**：支持可选挂载本地只读 `danbooru.db` 或通过扩展包 `manifest.json` 自动加载统一扩展词库与缩略图（公开版零 `.db` 分发），`meta` 预统计与分类/分页缓存实现毫秒级切换。
+   - **创作页常驻「全局画风 / 光影触发词」输入框**：出图自动拼接（前置/后置切换、去重、兼容 MOSS Layout JSON `summary.caption`），从工坊/反推/漫画一键填入创作页时不会被清空。
+   - **MOSS 坐标构图画板 & 完整反推 & 多图配方**：「反推」页支持 **PNG / JPEG EXIF / WebP EXIF** 多格式（ComfyUI / WebUI / NovelAI）解析与 **`Ctrl+V` 粘贴**，展示底模 / LoRA × 权重与 Civitai 搜索并支持 **一键全套复刻进创作页**；自定义配方支持最多 **8 张**多图预览相册。
 
 7. **内置 Agent / MCP 接管服务**
-   - 默认在 `http://127.0.0.1:18188/mcp` 提供 Streamable HTTP MCP 服务，并内置零依赖 `mcp-stdio.cjs` 桥接脚本，暴露 13 个闭环工具。
+   - 默认在 `http://127.0.0.1:18188/mcp` 提供 Streamable HTTP MCP 服务，并内置零依赖 `mcp-stdio.cjs` 桥接脚本，暴露 **18 个闭环工具**（含 `run_workflow_batch`、`compile_prompt_craft`、`compile_manga_page` 与 `@{path}` / `@{file:///...}` / `@{data:...}` / `@{step:N}` 图片引用自动上传串联）。
    - 在「设置」页支持一键快捷接入 DeepSeek Harness (DSH)、Claude Code、Cursor 与 Claude Desktop（自动备份原配置）。
 
 ## 快速使用
 
-- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.3.1.exe` 安装运行（支持覆盖升级自动保留 `preset-pack` 与用户配置，后续新版可在工作台「设置」内一键检测更新）。
-- **绿色便携版**：解压 `猫猫工作台-1.3.1-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.5.1.exe` 安装运行（支持覆盖升级自动保留 `preset-pack` 与用户配置，后续新版可在工作台「设置」内一键检测更新）。
+- **绿色便携版**：解压 `猫猫工作台-1.5.1-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
 - **历期公开工作流**：仓库内置 [`workflows/`](workflows/README.md) 目录，收录第 1–13 期共 30 套已脱敏低显存工作流（MOSS / Krea2 / MiniMax-H3 / 原生 SeedVR2 4K / Depth 控姿），拖入工作台即可直接解析参数运行。
 - **社区索引**：仓库内置 [`recipes/`](recipes/README.md) 目录与 `recipes/index.json`，工作台左侧独立 **「社区」** 页面可直接拉取与分享工作流、配方方案及提示词/光影构图预设。
 - **多盘模型识别**：支持自动解析 ComfyUI `extra_model_paths.yaml`（含 `ComfyUI_Share/models/...` 外置共享目录）与设置页自定义追加多盘模型路径。
@@ -88,6 +92,7 @@ npm run dist
 - 如果你觉得猫猫工作台帮到了你的创作，欢迎到爱发电请作者喝杯无糖饮料：
   - ☕ **爱发电主页**：<https://ifdian.net/a/neko-workbench>
 - 社区功能共建鸣谢：**星月夜**（水晶主题、水晶收藏室与效率套件）、**次元硅基猫娘**（LoRA 家族联动与面板去重方案）。
+- 上游 MIT 开源致谢：[`Luxvanyu/prompt-craft`](https://github.com/Luxvanyu/prompt-craft)（构图工坊）、[`Lotus0614/ComfyUI-Prompt-Gallery`](https://github.com/Lotus0614/ComfyUI-Prompt-Gallery)（图库与词库参考）、[`Lotus0614/moss-manga-studio`](https://github.com/Lotus0614/moss-manga-studio)（MOSS 漫画工作台）、[`Lotus0614/ComfyUI-APP-MCP`](https://github.com/Lotus0614/ComfyUI-APP-MCP)（APP-Mode MCP 增强）。
 - 工作台内可在「设置 -> 关于猫猫工作台」（或使用说明底部）打开关于弹窗查看版本信息、作者支持入口与「特别鸣谢」展示区（后续支持者昵称将随版本更新收录）。
 
 ## 使用许可

@@ -1,7 +1,7 @@
 import React from 'react';
 import licenseText from '../../../LICENSE?raw';
 import { Coffee, ExternalLink, Github, Heart, Info, ShieldCheck, X } from 'lucide-react';
-import { BrandMark, SectionLabel } from './ui';
+import { AuthorRecommendedCard, BrandMark, SectionLabel } from './ui';
 
 interface SupporterItem {
   name: string;
@@ -24,7 +24,7 @@ interface Props {
 export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
   if (!open) return null;
 
-  const ver = appVersion || '1.3.1';
+  const ver = appVersion || '1.4.0';
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -137,6 +137,7 @@ export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
             </button>
           </div>
 
+          <AuthorRecommendedCard compact />
           <SectionLabel title="💖 特别鸣谢" />
           <div style={{ fontSize: 12, lineHeight: 1.7 }}>社区功能共建：星月夜（水晶主题、水晶收藏室与效率套件）· 次元硅基猫娘（LoRA 家族联动与面板去重方案）</div>
           <div className="card" style={{ gap: 10 }}>
@@ -195,6 +196,14 @@ export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
                 lineHeight: 1.55
               }}
             >
+              <div>
+                {['Luxvanyu/prompt-craft', 'Lotus0614/ComfyUI-Prompt-Gallery',
+                  'Lotus0614/moss-manga-studio', 'Lotus0614/ComfyUI-APP-MCP'].map(repo => (
+                  <button key={repo} className="btn btn-sm" onClick={() => void window.workbench.openExternal('https://github.com/' + repo)}>
+                    {repo.split('/')[1]}（MIT License） · 作者 {repo.split('/')[0]}
+                  </button>
+                ))}
+              </div>
               <div>
                 <strong>K2-Editorial</strong>（PolyForm Strict License 1.0.0 授权内置）：插件作者{' '}
                 <strong>灵冻不冻 (lingdongbudong)</strong> · 母题创作者 <strong>辞雪沐春</strong>

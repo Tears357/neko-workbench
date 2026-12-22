@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CustomRecipe, LoraRecipe } from '../shared/types';
@@ -53,25 +54,8 @@ function removeManagedPreviewFile(filePath?: string): void {
   }
 }
 
-function removeManagedPreviewsForId(recipeId: string, keepPath?: string): void {
-  const dir = getRecipePreviewsDir();
-  if (!fs.existsSync(dir)) return;
-  const prefix = `${sanitizeFileStem(recipeId)}-`;
-  const keepResolved = keepPath ? path.resolve(keepPath).toLowerCase() : '';
-  try {
-    for (const ent of fs.readdirSync(dir)) {
-      if (!ent.startsWith(prefix)) continue;
-      const full = path.join(dir, ent);
-      if (keepResolved && path.resolve(full).toLowerCase() === keepResolved) continue;
-      try {
-        fs.unlinkSync(full);
-      } catch {
-        // ignore single file removal failures
-      }
-    }
-  } catch {
-    // ignore dir read failures
-  }
+function getRecipeImages(rec: LoraRecipe): string[] {
+  return [...new Set([rec.previewImage, ...(rec.previewImages || [])].filter((v): v is string => !!v))];
 }
 
 function mergeGroupList(base: string[], extra: Array<string | undefined>): string[] {
@@ -131,6 +115,12 @@ export function saveCustomRecipe(recipe: CustomRecipe): CustomRecipe[] {
   };
 
   const idx = current.findIndex((r) => r.id === normalizedRecipe.id);
+  const images = getRecipeImages(normalizedRecipe);
+  if (images.length > 8) throw new Error('每个配方最多 8 张展示图');
+  if (images.length) {
+    normalizedRecipe.previewImage = images[0];
+    normalizedRecipe.previewImages = images;
+  }
   let next: CustomRecipe[];
   if (idx >= 0) {
     next = current.map((r, i) => (i === idx ? normalizedRecipe : r));
@@ -165,8 +155,7 @@ export function deleteCustomRecipe(id: string): CustomRecipe[] {
   const next = current.filter((r) => r.id !== id);
   writeRecipes(next);
   if (target) {
-    removeManagedPreviewFile(target.previewImage);
-    removeManagedPreviewsForId(id);
+    getRecipeImages(target).forEach(removeManagedPreviewFile);
   }
   return next;
 }
@@ -274,48 +263,49 @@ export function saveRecipePreviewBuffer(recipeId: string, buf: Buffer, ext: stri
   const safeExt = ALLOWED_IMAGE_EXTS.has(lowerExt) ? lowerExt : '.png';
   const dir = getRecipePreviewsDir();
   fs.mkdirSync(dir, { recursive: true });
-  const filename = `${sanitizeFileStem(recipeId)}-${Date.now()}${safeExt}`;
+  const filename = `${sanitizeFileStem(recipeId)}-${Date.now()}-${randomUUID()}${safeExt}`;
   const targetPath = path.join(dir, filename);
-  fs.writeFileSync(targetPath, buf);
-  removeManagedPreviewsForId(recipeId, targetPath);
+  fs.writeFileSync(targetPath, buf, { flag: 'wx' });
   return targetPath;
 }
 
-export function setRecipePreviewImage(recipeId: string, sourceImagePath: string): CustomRecipe[] {
-  const current = listCustomRecipes();
-  const idx = current.findIndex((r) => r.id === recipeId);
-  if (idx < 0) return current;
-
-  const trimmed = String(sourceImagePath || '').trim();
-  if (!trimmed) {
-    const oldPath = current[idx].previewImage;
-    const updated: CustomRecipe = { ...current[idx], updatedAt: Date.now() };
-    delete updated.previewImage;
-    const next = current.map((r, i) => (i === idx ? updated : r));
-    writeRecipes(next);
-    removeManagedPreviewFile(oldPath);
-    removeManagedPreviewsForId(recipeId);
-    return next;
+function updatePreviews(id: string, action: 'add' | 'remove' | 'primary' | 'replace', target: string) {
+  const list = listCustomRecipes();
+  const rec = list.find(r => r.id === id);
+  if (!rec) throw new Error('未找到配方');
+  const old = getRecipeImages(rec);
+  let images = old.filter(p => p !== target);
+  let added: string | undefined;
+  if (action === 'add' && !target) throw new Error('请选择展示图');
+  if (action === 'add' || action === 'replace') {
+    images = action === 'add' ? old.slice() : old.slice(1);
+    if (target) {
+      if (images.length >= 8) throw new Error('每个配方最多 8 张展示图');
+      const ext = path.extname(target).toLowerCase();
+      if (!ALLOWED_IMAGE_EXTS.has(ext)) throw new Error('仅支持 PNG / JPEG / WebP');
+      added = saveRecipePreviewBuffer(id, fs.readFileSync(target), ext);
+      if (action === 'add') images.push(added);
+      else images.unshift(added);
+    }
+  } else {
+    if (!old.includes(target)) throw new Error('未找到展示图');
+    if (action === 'primary') images.unshift(target);
   }
-
-  if (!fs.existsSync(trimmed)) {
-    throw new Error(`展示图文件不存在: ${trimmed}`);
+  Object.assign(rec, { previewImage: images[0], previewImages: images, updatedAt: Date.now() });
+  try {
+    writeRecipes(list);
+  } catch (err) {
+    removeManagedPreviewFile(added);
+    throw err;
   }
-  const ext = path.extname(trimmed).toLowerCase();
-  if (!ALLOWED_IMAGE_EXTS.has(ext)) {
-    throw new Error('仅支持 PNG / JPG / JPEG / WebP 格式图片');
-  }
-
-  const buf = fs.readFileSync(trimmed);
-  const managedPath = saveRecipePreviewBuffer(recipeId, buf, ext);
-  const updated: CustomRecipe = {
-    ...current[idx],
-    previewImage: managedPath,
-    updatedAt: Date.now()
-  };
-  const next = current.map((r, i) => (i === idx ? updated : r));
-  return writeRecipes(next);
+  old.filter(p => !images.includes(p)).forEach(removeManagedPreviewFile);
+  return list;
 }
+
+export const addRecipePreviewImage = (id: string, file: string) => updatePreviews(id, 'add', file);
+export const removeRecipePreviewImage = (id: string, file: string) => updatePreviews(id, 'remove', file);
+export const setRecipePrimaryPreview = (id: string, file: string) => updatePreviews(id, 'primary', file);
+export const setRecipePreviewImage = (id: string, file: string) => updatePreviews(id, 'replace', file);
 
 function extToMime(ext: string): string {
   const lower = ext.toLowerCase();

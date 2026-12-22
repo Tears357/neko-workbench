@@ -11,26 +11,32 @@ interface Props {
   controls: Extract<EditableControl, { kind: 'image' }>[];
   uploadedImages: Record<string, ImageValue>;
   maskedImageNodes?: Record<string, boolean>;
+  enabledImageNodes?: Record<string, boolean>;
   inputDir: string;
   onPick: (nodeId: string) => void;
   onDrop: (nodeId: string, file: File) => void;
   onClear: (nodeId: string) => void;
   onSwap: (a: string, b: string) => void;
   onMask: (ctrl: Extract<EditableControl, { kind: 'image' }>) => void;
+  onToggleSlot?: (nodeId: string, enabled: boolean) => void;
   isMossWorkflow?: boolean;
+  isQwen21Workflow?: boolean;
 }
 
 export function MultiRefSlotsPanel({
   controls,
   uploadedImages,
   maskedImageNodes,
+  enabledImageNodes,
   inputDir,
   onPick,
   onDrop,
   onClear,
   onSwap,
   onMask,
-  isMossWorkflow
+  onToggleSlot,
+  isMossWorkflow,
+  isQwen21Workflow
 }: Props) {
   return (
     <div className="multi-ref-panel">
@@ -39,10 +45,16 @@ export function MultiRefSlotsPanel({
           <strong>多图参考槽位</strong>
           <span>按编号管理输入图片</span>
         </div>
-        {(controls.length >= 3 || isMossWorkflow) && (
+        {isQwen21Workflow ? (
           <div className="multi-ref-tip">
-            8GB 显存友好：4 路参考图建议单路 ≤ 0.25 MP（约 512px），防止 ref_kv 爆显存
+            图 1 决定输出画幅；3～4 路多图 8GB 显存建议将 QwenImage21Cache 设为 cpu（实测 39.50s 提速 3.58 倍），或设 resolution=0 分路缩放省缓存
           </div>
+        ) : (
+          (controls.length >= 3 || isMossWorkflow) && (
+            <div className="multi-ref-tip">
+              8GB 显存友好：4 路参考图建议单路 ≤ 0.25 MP（约 512px），防止 ref_kv 爆显存
+            </div>
+          )
         )}
       </div>
 
@@ -50,6 +62,12 @@ export function MultiRefSlotsPanel({
         {controls.map((ctrl, index) => {
           const staged = uploadedImages[ctrl.nodeId];
           const isMasked = Boolean(maskedImageNodes?.[ctrl.nodeId]);
+          const isEnabled = enabledImageNodes?.[ctrl.nodeId] ?? !ctrl.defaultDisabled;
+          const slotNum = ctrl.refSlotIndex ?? index + 1;
+          const slotLabel =
+            isQwen21Workflow && slotNum === 1
+              ? `图 1 · 主图(定画幅)`
+              : `图 ${slotNum} · ${ctrl.title}`;
           const defaultPath = ctrl.filename
             ? `${inputDir.replace(/[\\/]$/, '')}\\${ctrl.filename}`
             : '';
@@ -63,6 +81,7 @@ export function MultiRefSlotsPanel({
             <div
               className="multi-ref-slot"
               key={ctrl.nodeId}
+              style={!isEnabled ? { opacity: 0.68 } : undefined}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -71,12 +90,16 @@ export function MultiRefSlotsPanel({
               }}
             >
               <div className="card-title">
-                <span>
-                  图 {index + 1} · {ctrl.title}
-                </span>
+                <span>{slotLabel}</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   {isMasked && <span className="pill pill-emerald">已绘遮罩</span>}
-                  <span className="pill pill-slate">{staged ? '已选' : '默认'}</span>
+                  {ctrl.optional ? (
+                    <span className={`pill ${isEnabled ? 'pill-emerald' : 'pill-slate'}`}>
+                      {isEnabled ? (staged ? '已启用·已选' : '已启用') : '已停用'}
+                    </span>
+                  ) : (
+                    <span className="pill pill-slate">{staged ? '已选' : '默认'}</span>
+                  )}
                 </span>
               </div>
 
@@ -85,12 +108,12 @@ export function MultiRefSlotsPanel({
                 className="multi-ref-preview"
                 onClick={() => onPick(ctrl.nodeId)}
               >
-                {src ? (
+                {src && isEnabled ? (
                   <img src={src} alt={ctrl.filename} />
                 ) : (
                   <>
                     <ImagePlus size={20} />
-                    <span>点击或拖入图片</span>
+                    <span>{isEnabled ? '点击或拖入图片' : '未启用（上传或点启用）'}</span>
                   </>
                 )}
               </button>
@@ -103,7 +126,16 @@ export function MultiRefSlotsPanel({
                 >
                   上传
                 </button>
-                {(staged || src) && (
+                {ctrl.optional && onToggleSlot && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${isEnabled ? '' : 'btn-primary'}`}
+                    onClick={() => onToggleSlot(ctrl.nodeId, !isEnabled)}
+                  >
+                    {isEnabled ? '停用' : '启用'}
+                  </button>
+                )}
+                {isEnabled && (staged || src) && (
                   <button
                     type="button"
                     className="btn btn-sm"
