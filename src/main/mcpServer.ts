@@ -105,6 +105,10 @@ const MCP_TOOLS: McpToolDef[] = [
   {name:'tela_generate_video',description:'Generate a 5s H3 video. Supply a local image path or @{step:N} inside run_workflow_batch.',
     inputSchema:{type:'object',required:['mode','prompt'],properties:{
       mode:{enum:['t2va','fl2va','ref2va']},prompt:{type:'string'},firstFrame:{type:'string'},refImage:{type:'string'},
+      loras:{type:'array',items:{type:'object',required:['path'],properties:{
+        path:{type:'string',description:'Local .safetensors LoRA file path'},
+        weight:{type:'number',default:0.8},mode:{type:'string',enum:['branch','fold','ref'],default:'branch'}
+      }}},
       enableRelayVsr:{type:'boolean'},preset:{enum:['preview','default','stream','hd','turbo']},
       width:{type:'integer'},height:{type:'integer'}
     }}},
@@ -1120,7 +1124,7 @@ export class WorkbenchMcpServer {
     switch (name) {
       case 'tela_status': return this.hooks.telaManager.status();
       case 'tela_generate_video': return this.hooks.telaManager.generate({
-        mode:args.mode, prompt:args.prompt, firstFrame:args.firstFrame, refImage:args.refImage,
+        mode:args.mode, prompt:args.prompt, firstFrame:args.firstFrame, refImage:args.refImage, loras:args.loras,
         preset:args.preset, enableRelayVsr:args.enableRelayVsr, width:args.width,height:args.height
       });
       case 'compile_manga_page': {

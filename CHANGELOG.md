@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.6.1（2026-12-23）
+- 在「视频 → Tela 裸金属引擎」新增 LoRA 风格叠加面板。搜索本地模型，按回车加入，逐支切换、调权、排序或收藏。面板使用完整的工作区高度。
+- `tela_generate_video` 支持可选 `loras` 数组。默认权重 0.8、模式 `branch`，也可用 `fold` 或 `ref`。不选 LoRA 时保留原有生成参数。
+
 ## v1.6.0
 - **外部可选挂载 · Tela v0.5.26 裸金属视频引擎与 `pi-H3 1.5` 极速视频工作室 (`telaManager.ts`, `telaInstaller.ts`, `TelaStudioPanel.tsx`, `styles.css`, `App.tsx`)**:
   - 在「视频」页新增 **「ComfyUI 视频工作流 / Tela 裸金属引擎」** 顶部双切入口，支持外部可选挂载 Tela v0.5.26（零 Python、单二进制 CUDA 引擎，按需拉起 `tela serve --start-free --idle-unload-seconds` 并在启动前静默向 ComfyUI 发送 `POST /free` 实现显存互斥保护，支持取消任务与 Windows 进程树强杀清理）。

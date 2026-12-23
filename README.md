@@ -71,8 +71,9 @@
 
 ## 快速使用
 
-- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.6.0.exe` 安装运行（支持覆盖升级自动保留 `preset-pack` 与用户配置，后续新版可在工作台「设置」内一键检测更新）。
-- **绿色便携版**：解压 `猫猫工作台-1.6.0-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.6.1.exe` 安装运行（支持覆盖升级自动保留 `preset-pack` 与用户配置，后续新版可在工作台「设置」内一键检测更新）。
+- **绿色便携版**：解压 `猫猫工作台-1.6.1-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **v1.6.1** 在「视频 → Tela 裸金属引擎 → LoRA 风格叠加面板」中搜索并加入兼容 H3 的本地 LoRA，按卡片调整权重、顺序和模式。引擎与权重均需自行准备。
 - **历期公开工作流**：仓库内置 [`workflows/`](workflows/README.md) 目录，收录第 1–13 期共 30 套已脱敏低显存工作流（MOSS / Krea2 / MiniMax-H3 / 原生 SeedVR2 4K / Depth 控姿），拖入工作台即可直接解析参数运行。
 - **社区索引**：仓库内置 [`recipes/`](recipes/README.md) 目录与 `recipes/index.json`，工作台左侧独立 **「社区」** 页面可直接拉取与分享工作流、配方方案及提示词/光影构图预设。
 - **多盘模型识别**：支持自动解析 ComfyUI `extra_model_paths.yaml`（含 `ComfyUI_Share/models/...` 外置共享目录）与设置页自定义追加多盘模型路径。

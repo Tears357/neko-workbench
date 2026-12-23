@@ -153,6 +153,17 @@ export function renderPlan(t: TelaConfig, req: TelaRequest, files: string[]) {
     '--vram-budget', stream || preset === 'hd' ? '3gb' : req.preset ? '4gb' : t.defaultVramBudget,
     '--ram-budget', (stream ? 8 : req.preset ? 18 : t.defaultRamBudgetGb) + 'gb', '--spill-dir', t.spillDir,
     '--preload-codecs','off','--cfg','1.0'];
+  const loraArgs: string[] = [];
+  for (const item of Array.isArray(req.loras) ? req.loras : []) {
+    if (typeof item?.path !== 'string' || !/\.safetensors$/i.test(item.path)) continue;
+    const file = path.resolve(item.path);
+    try {
+      if (!fs.statSync(file).isFile()) continue;
+    } catch { continue; } // A scanned file may have moved or become inaccessible.
+    const weight = Number.isFinite(item.weight) ? item.weight : 0.8;
+    const mode = item.mode === 'fold' || item.mode === 'ref' ? item.mode : 'branch';
+    loraArgs.push('--lora', `${file}:${weight}:${mode}`);
+  }
   if (turbo) {
     const turboLora = t.turboLoraPath ||
       find(ref ? /pika_h3.*turbo.*8step|ref2va.*turbo/i : /fl2v.*turbo.*8step|pika_h3.*turbo.*8step/i) ||
@@ -161,10 +172,13 @@ export function renderPlan(t: TelaConfig, req: TelaRequest, files: string[]) {
     if (!find(/^minimax_h3_video_vae_int8_convrot\.safetensors$/i) && find(/video_vae_fp16/i))
       defaults.push('--quant','vae-video-dec=fp16');
   } else {
-    defaults.push('--steps',String(steps),'--sampler','piflow','--lora','none','--dwd-adapter',
+    defaults.push('--steps',String(steps),'--sampler','piflow');
+    if (!loraArgs.length) defaults.push('--lora','none');
+    defaults.push('--dwd-adapter',
       t.dwdAdapterPath || find(new RegExp(steps + 'step.*dwd','i')) ||
       'pi_h3_1_5_' + steps + 'step_dwd_adapter_int8_convrot.safetensors');
   }
+  defaults.push(...loraArgs);
   if (upscale) defaults.push('--upscaler','relayvsr');
   const { seconds, frames } = durationToFrames(req.mode === 'relay' ? 5 : req.durationSec);
   const size = width + 'x' + height;

@@ -1177,7 +1177,8 @@ export default function App() {
               <button className="btn btn-sm" aria-pressed={useTela} onClick={() => setUseTela(true)}>⚡ Tela 裸金属引擎</button>
             </div>}
             {config && <div style={{ display: telaActive ? 'flex' : 'none', flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
-              <TelaStudioPanel config={config} saved={setConfig} locked={bossKeyActive} active={telaActive} source={telaSource}/>
+              <TelaStudioPanel config={config} modelScan={modelScan} saved={setConfig} locked={bossKeyActive}
+                active={telaActive} source={telaSource} onFavorite={handleToggleFavoriteLora}/>
             </div>}
             <div
               ref={studioStage}
@@ -1320,7 +1321,7 @@ export default function App() {
                 onApplyMangaToStudio={handleApplyMangaToStudio} onNotify={notify} />}
             </div>
 
-            {!isStudioTab && tab !== 'interrogate' && tab !== 'hub' && (
+            {!isStudioTab && !telaActive && tab !== 'interrogate' && tab !== 'hub' && (
               <div key={tab} className="view-fade-enter view-stage-fill">
             {tab === 'vault' && (
               <VaultView

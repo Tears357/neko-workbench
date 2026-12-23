@@ -4453,6 +4453,19 @@ body,
   gap: 6px;
   margin-top: 8px;
 }
+.tela-loras { flex: none; min-width: 0; }
+.tela-loras summary .pill { margin-left: 6px; }
+.tela-loras .lora-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 296px), 1fr)); }
+.tela-loras .lora-card, .tela-loras .atelier-range, .tela-loras .lora-switch-select { min-width: 0; }
+.tela-loras .lora-quick-hits .tela-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tela-lora-head { display: flex; align-items: center; gap: 4px; }
+.tela-lora-head strong { flex: 1; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tela-lora-head .btn { padding: 2px 5px; }
+.tela-lora-weight { display: grid; grid-template-columns: minmax(0, 1fr) 85px; gap: 8px; }
+.tela-lora-weight .select { padding: 4px 6px; font-size: 12px; }
+@media (min-width: 1250px) {
+  .tela-workspace:has(.tela-loras[open] .lora-card) { grid-template-columns: minmax(670px, 56%) minmax(0, 1fr); }
+}
 .tela-stage {
   flex: 1;
   min-height: 0;

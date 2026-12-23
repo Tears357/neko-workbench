@@ -157,6 +157,7 @@ export interface TelaConfig {
 export interface TelaRequest {
   mode: 't2va' | 'fl2va' | 'ref2va' | 'relay';
   prompt: string;
+  loras?: Array<{ path: string; weight?: number; mode?: 'branch' | 'fold' | 'ref' }>;
   firstFrame?: string;
   refImage?: string;
   preset?: 'preview' | 'default' | 'stream' | 'hd' | 'turbo';

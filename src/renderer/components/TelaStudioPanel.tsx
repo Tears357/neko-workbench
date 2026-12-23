@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -13,9 +13,9 @@ import {
   Trash2,
   Zap
 } from 'lucide-react';
-import type { ComfyConfig, TelaConfig, TelaRequest } from '../../shared/types';
+import type { ComfyConfig, ModelScanResult, TelaConfig, TelaRequest } from '../../shared/types';
 import { PrivacyMedia } from './PrivacyMedia';
-import { playCompletionSound, toMediaUrl } from './ui';
+import { playCompletionSound, PrecisionSlider, ToggleSwitch, toMediaUrl } from './ui';
 
 type Source = { mode: 'fl2va' | 'ref2va'; path: string };
 type MountProps = { config: ComfyConfig; saved: (c: ComfyConfig) => void };
@@ -123,7 +123,146 @@ const PRESET_CARDS: Array<{
 
 const align = (n: number) => Math.max(256, Math.ceil(n / 32) * 32);
 
-export function TelaStudioPanel({ config, saved, source, active, locked }: MountProps & {
+type TelaLora = Required<NonNullable<TelaRequest['loras']>[number]> & { on: boolean };
+type LoraLibrary = {
+  modelScan: ModelScanResult | null;
+  onFavorite: (name: string) => void;
+};
+
+function TelaLoraPanel({ modelScan, onFavorite, favorites, rows, change }: LoraLibrary & {
+  favorites?: string[];
+  rows: TelaLora[];
+  change: (next: TelaLora[]) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
+  const [choice, setChoice] = useState('');
+  const [weight, setWeight] = useState('0.8');
+  const [onlyH3, setOnlyH3] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [onlyOn, setOnlyOn] = useState(false);
+  const [onlyStars, setOnlyStars] = useState(false);
+  const [starsFirst, setStarsFirst] = useState(false);
+  const library = useMemo(() => {
+    const stars = new Set(favorites);
+    const files = (modelScan?.items ?? []).filter(file =>
+      file.category === 'loras' && /\.safetensors$/i.test(file.fullPath)).map(file => ({
+        ...file, star: stars.has(file.relativePath.replace(/\\/g, '/').trim().toLowerCase()),
+        label: file.relativePath + ' · ' + file.rootLabel,
+        search: [file.relativePath, file.baseModel, file.author, file.rootLabel].join(' ').toLowerCase()
+      }));
+    if (starsFirst) files.sort((a, b) => Number(b.star) - Number(a.star));
+    return new Map(files.map(file => [file.fullPath, file]));
+  }, [modelScan, favorites, starsFirst]);
+  const selected = new Set(rows.map(row => row.path));
+  const files = [...library.values()];
+  const matches = (text: string, query: string) => query.toLowerCase().trim().split(/\s+/).every(t => text.includes(t));
+  const candidates = adding ? files.filter(file => !selected.has(file.fullPath) &&
+    (!onlyH3 || /h[-_ ]?3|(?:fl|ref|t)2va/.test(file.search)) && matches(file.search, search)) : [];
+  const picked = candidates.find(file => file.fullPath === choice) ?? candidates[0];
+  const enabled = rows.filter(row => row.on && library.has(row.path));
+  const visible = rows.map((row, index) => ({ row, index, file: library.get(row.path) }))
+    .filter(({ row, index, file }) => (!onlyOn || row.on) && (!onlyStars || file?.star) &&
+      matches((file?.search ?? row.path.toLowerCase()) + ' #' + (index + 1), filter));
+  if (starsFirst) visible.sort((a, b) => Number(!!b.file?.star) - Number(!!a.file?.star));
+
+  function add() {
+    if (!picked) return;
+    change([...rows, { path: picked.fullPath, weight: weight === '' ? 0.8 : Math.min(2, Math.max(0, Number(weight))), mode: 'branch', on: true }]);
+    setSearch('');
+    setChoice('');
+    setFilter('');
+    setOnlyStars(false);
+    setAdding(false);
+  }
+  function update(index: number, patch: Partial<TelaLora>) {
+    change(rows.map((row, i) => i === index ? { ...row, ...patch } : row));
+  }
+  function move(from: number, to: number) {
+    const next = [...rows];
+    next.splice(to, 0, ...next.splice(from, 1));
+    change(next);
+    setStarsFirst(false);
+  }
+
+  return <details className="tela-builder tela-loras" open>
+    <summary>LoRA 风格叠加面板
+      <span className="pill pill-slate">已开 {enabled.length} / {rows.length}</span>
+      <span className="pill pill-orange">总权 {enabled.reduce((sum, row) => sum + row.weight, 0).toFixed(2)}</span>
+    </summary>
+    <div className="tela-builder-fields">
+      <div className="tela-row">
+        <button type="button" className="btn btn-sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+          {adding ? '收起添加' : '＋ 添加 LoRA'}
+        </button>
+        <button type="button" className="btn btn-sm" disabled={!rows.length} onClick={() => change([])}>一键清空</button>
+      </div>
+      {adding && <div className="card-soft lora-add-panel">
+        <label><input type="checkbox" checked={onlyH3} onChange={e => setOnlyH3(e.target.checked)} /> 只看 H3 相关文件（按名称和模型信息筛选）</label>
+        <div className="lora-add-search-row">
+          <input autoFocus type="search" className="input" style={{ flex: 1, minWidth: 160 }}
+            placeholder="搜索要添加的 LoRA（空格多关键词，回车加入）" value={search}
+            onChange={e => { setSearch(e.target.value); setChoice(''); }}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(); }
+            }} />
+          <span className="pill pill-slate">匹配 {candidates.length} / {files.length} 支</span>
+        </div>
+        {search.trim() && <div className="lora-quick-hits">{candidates.slice(0, 8).map(file =>
+          <button key={file.fullPath} type="button" className="tela-chip" title={file.label}
+            aria-pressed={picked === file} onClick={() => setChoice(file.fullPath)}>{file.name}</button>)}</div>}
+        <div className="tela-row">
+          <select className="select" aria-label="候选 LoRA" style={{ flex: 1, minWidth: 140 }}
+            value={picked?.fullPath ?? ''} onChange={e => setChoice(e.target.value)}>
+            {!picked && <option value="">{!files.length ? '请先在模型页刷新本地扫描' : '没有可添加的匹配项'}</option>}
+            {candidates.map(file => <option key={file.fullPath} value={file.fullPath}>{file.star ? '★ ' : ''}{file.label}</option>)}
+          </select>
+          <input type="number" className="input" aria-label="初始权重" min={0} max={2} step={0.05}
+            value={weight} placeholder="0.8" onChange={e => setWeight(e.target.value)} />
+          <button type="button" className="btn btn-primary btn-sm" disabled={!picked} onClick={add}>加入面板</button>
+        </div>
+        <small>请选用兼容 H3 的 LoRA。文件名匹配不能保证兼容。</small>
+      </div>}
+      {!!rows.length && <div className="tela-row">
+        <input type="search" className="input" style={{ flex: 1, minWidth: 135 }} placeholder="搜索画风、作者或编号"
+          value={filter} onChange={e => setFilter(e.target.value)} />
+        <button type="button" className="tela-chip" aria-pressed={onlyOn} onClick={() => setOnlyOn(!onlyOn)}>仅看已开</button>
+        <button type="button" className="tela-chip" aria-pressed={onlyStars} onClick={() => setOnlyStars(!onlyStars)}>仅看收藏</button>
+        <button type="button" className="tela-chip" aria-pressed={starsFirst} onClick={() => setStarsFirst(!starsFirst)}>收藏优先展示</button>
+      </div>}
+      <div className="lora-grid">
+        {visible.map(({ row, index, file }) => <div key={row.path} className={'lora-card' + (row.on && file ? ' on' : '')}>
+          <div className="tela-lora-head">
+            <span className="lora-order-pill">链 #{index + 1}</span>
+            <strong title={row.path}>{file?.name ?? '文件已移除'}</strong>
+            <button type="button" className="btn btn-sm" disabled={!index} title="前移" onClick={() => move(index, index - 1)}>‹</button>
+            <button type="button" className="btn btn-sm" disabled={index === rows.length - 1} title="后移" onClick={() => move(index, index + 1)}>›</button>
+            <button type="button" className={'lora-fav-btn' + (file?.star ? ' active' : '')} disabled={!file}
+              title={file?.star ? '取消收藏' : '收藏'} onClick={() => file && onFavorite(file.relativePath)}>{file?.star ? '★' : '☆'}</button>
+            <ToggleSwitch checked={row.on && !!file} disabled={!file} label={file?.name} onChange={on => update(index, { on })}/>
+            <button type="button" className="btn btn-sm" title="删除" onClick={() => change(rows.filter(r => r !== row))}><Trash2 size={12}/></button>
+          </div>
+          <select className="select lora-switch-select" aria-label="切换 LoRA" value={row.path}
+            onChange={e => update(index, { path: e.target.value, on: true })}>
+            {!file && <option value={row.path}>未扫描到，请重新选择</option>}
+            {files.map(f => (f === file || !selected.has(f.fullPath)) &&
+              <option key={f.fullPath} value={f.fullPath}>{f.star ? '★ ' : ''}{f.label}</option>)}
+          </select>
+          <div className="tela-lora-weight">
+            <PrecisionSlider value={row.weight} min={0} max={2} step={0.01} disabled={!row.on || !file}
+              onChange={v => update(index, { weight: Math.min(2, Math.max(0, v)) })}/>
+            <select className="select" aria-label="LoRA 模式" value={row.mode}
+              onChange={e => update(index, { mode: e.target.value as TelaLora['mode'] })}>
+              <option>branch</option><option>fold</option><option>ref</option>
+            </select>
+          </div>
+        </div>)}
+      </div>
+    </div>
+  </details>;
+}
+
+export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, active, locked }: MountProps & LoraLibrary & {
   source?: Source; active: boolean; locked: boolean;
 }) {
   const [mode, setMode] = useState<TelaRequest['mode']>('t2va');
@@ -134,6 +273,8 @@ export function TelaStudioPanel({ config, saved, source, active, locked }: Mount
   const [size, setSize] = useState<[number, number]>([864, 480]);
   const [durationSec, setDurationSec] = useState(5);
   const [upscale, setUpscale] = useState(false);
+  const [loras, setLoras] = useState<TelaLora[]>([]);
+  const activeLoras = loras.filter(row => row.on && modelScan?.items.some(file => file.fullPath === row.path));
   const [prompt, setPrompt] = useState('');
   const [parts, setParts] = useState(['', '', '', '', '']);
   const [status, setStatus] = useState('');
@@ -207,6 +348,7 @@ export function TelaStudioPanel({ config, saved, source, active, locked }: Mount
         refImage: image || undefined,
         prompt,
         preset,
+        loras: activeLoras.map(({ path, weight, mode }) => ({ path, weight, mode })),
         width: aligned[0],
         height: aligned[1],
         durationSec: mode === 'relay' && !continueFrom ? 5 : durationSec,
@@ -382,6 +524,9 @@ export function TelaStudioPanel({ config, saved, source, active, locked }: Mount
           )}
         </div>
 
+        <TelaLoraPanel modelScan={modelScan} favorites={config.favoriteLoras} onFavorite={onFavorite}
+          rows={loras} change={setLoras} />
+
         {/* 分辨率与时长 */}
         <div className="tela-section">
           <div className="tela-section-title">
@@ -423,6 +568,7 @@ export function TelaStudioPanel({ config, saved, source, active, locked }: Mount
           </div>
         </div>
 
+
         {/* 提示词与结构化生成器 */}
         <div className="tela-section">
           <div className="tela-section-title">
@@ -451,6 +597,7 @@ export function TelaStudioPanel({ config, saved, source, active, locked }: Mount
         <span className="tela-action-meta">
           {mode === 'ref2va' ? 'Ref2VA 8步' : preset === 'preview' ? 'DWD 2步' : preset === 'turbo' ? 'Turbo 8步' : 'DWD 4步'}
           {' · '}{outWidth}×{outHeight}{' · '}{effectiveSec}s
+          {activeLoras.length > 0 && ' · LoRA ' + activeLoras.length + ' 支'}
         </span>
         {busy ? (
           <button type="button" className="btn" onClick={() => void api.telaCancel()}>
