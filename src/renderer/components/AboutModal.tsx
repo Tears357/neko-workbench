@@ -205,6 +205,9 @@ export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
                 ))}
               </div>
               <div>
+                Tela 为外部可选挂载引擎，独立遵循 BSL-1.1（BUSL-1.1）。pi-H3 / MiniMax-H3 权重遵循 MiniMax H3 Community License Agreement。工作台不内置引擎或权重，原非商业条款继续适用。
+              </div>
+              <div>
                 <strong>K2-Editorial</strong>（PolyForm Strict License 1.0.0 授权内置）：插件作者{' '}
                 <strong>灵冻不冻 (lingdongbudong)</strong> · 母题创作者 <strong>辞雪沐春</strong>
               </div>

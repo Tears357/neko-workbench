@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.6.0
+- **外部可选挂载 · Tela v0.5.26 裸金属视频引擎与 `pi-H3 1.5` 极速视频工作室 (`telaManager.ts`, `telaInstaller.ts`, `TelaStudioPanel.tsx`, `styles.css`, `App.tsx`)**:
+  - 在「视频」页新增 **「ComfyUI 视频工作流 / Tela 裸金属引擎」** 顶部双切入口，支持外部可选挂载 Tela v0.5.26（零 Python、单二进制 CUDA 引擎，按需拉起 `tela serve --start-free --idle-unload-seconds` 并在启动前静默向 ComfyUI 发送 `POST /free` 实现显存互斥保护，支持取消任务与 Windows 进程树强杀清理）。
+  - **四大生成模式与双图生视频路线**：内置 **文生有声视频 (T2VA)**、**首帧极速 (FL2VA 路线 B，INT8 混合底模 + `pi-H3 1.5` 2 步 / 4 步 DWD)**、**跨比例参考 (Ref2VA 路线 A，竖图/方图直出横屏 16:9，8 步 Ref2VA Turbo)** 与 **尾帧接力 (`3×5s` 15 秒长视频流水线)**；内置 2×2 显存/内存预设卡（含 `3GB 显存 / 8GB 内存 + NVMe Spill` 极限流式档）、`3 / 5 / 8 / 15 秒` 时长切换、内联 **RelayVSR x2** 一体化高清超分开关与 MiniMax-H3 结构化提示词生成器。
+  - **零重复多目录模型复用与可视化绑定**：自动对本机多套 `models/` 根目录按 H3 音视频 VAE 完整度择优传递 `COMFYUI_MODELS`（`selectComfyModelsRoot`），零拷贝复用 ComfyUI 现有底模/VAE 并优先调用 4-bit 文本编码器 (`w4a8`)；支持拖拽/选图绑定参考图或首帧图，实时显示缩略图、原图分辨率、绿色「已生效」状态徽章及右侧空闲大图回显；优化左右双栏独立滚动与吸底生成栏。
+  - **三合一安装挂载、环境诊断与生态闭环 (`SettingsView.tsx`, `envDiagnostics.ts`, `modelHubService.ts`, `GalleryView.tsx`, `StudioView.tsx`, `mcpServer.ts`, `AboutModal.tsx`, `LICENSE-CHECKLIST.md`)**:
+    - 支持 6 源/代理下载官方 Release、防 Zip-Slip 本地 ZIP 导入、指认本地已有 `tela.exe` 与 `tela doctor --json` 只读环境体检；支持从创作页/画廊一键送入 Tela 首帧或跨比例参考、接入完成提示音与 `Ctrl+Shift+H` 零显存隐私遮罩。
+    - MCP 服务扩展至 **20 个闭环工具**（新增 `tela_status` 与 `tela_generate_video`）；工作台与 `LICENSE-CHECKLIST.md` 明确标注 Tela（BSL-1.1 / BUSL-1.1）与 `pi-H3 1.5`（MiniMax H3 Community License Agreement）均为外部可选挂载组件，发行包不包含引擎与权重文件。
+
 ## v1.5.2
 - **脑洞抽卡角色抽取与主体自动多样化修复 (`smartGachaEngine.ts`, `CreativeHubView.tsx`)**:
   - 修复 `ecchi` / `r18` / `1boy` / `couple` 档位下跳过真实角色抽取仅填充 `adult woman` 的问题，内置角色库同步带入外观特征词。

@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import fs from 'node:fs';
+import { build } from 'esbuild';
+
+const bundle = await build({ entryPoints:['src/main/telaManager.ts'],bundle:true,platform:'node',format:'esm',write:false });
+const { alignTo32,computeDwdSinglePassWindowFrames,validateTelaModelCombo,renderPlan,
+  discoverTelaMountLayout,parseTelaDoctorJson,verifyMedia,telaEnv,TelaManager } =
+  await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+const config = { modelsDir:'models',spillDir:'spill',exePath:path.join('bin','tela.exe'),ffmpegDir:'tools',
+  defaultVramBudget:'4gb',defaultRamBudgetGb:18 };
+const request = {mode:'t2va',prompt:'test'};
+const value = (args,key) => args[args.indexOf(key)+1];
+
+test('32px geometry and DWD single-pass window', () => {
+  assert.deepEqual([1,256,257,720,1280].map(alignTo32),[256,256,288,736,1280]);
+  assert.deepEqual([0,5,6,22,23,120,124].map(computeDwdSinglePassWindowFrames),[5,5,22,22,39,124,124]);
+});
+
+test('INT4 fold rejected before render', () => {
+  for (const name of ['INT4','w4a4','W4A8']) {
+    const checkpointPath = name + '.safetensors';
+    assert.match(validateTelaModelCombo({checkpointPath,useDwd:true}),/预量化 INT4.*INT8/);
+    assert.throws(() => renderPlan({...config,checkpointPath},request,[]),/INT4/);
+    assert.equal(validateTelaModelCombo({checkpointPath,useDwd:false}),'');
+  }
+  assert.equal(validateTelaModelCombo({checkpointPath:'int4/int8.safetensors',useDwd:true}),'');
+});
+
+test('explicit models, budgets and inline-only RelayVSR', () => {
+  for (const [preset,steps,vram,ram] of [['preview',2,4,18],['default',4,4,18],['stream',4,3,8],['hd',4,3,18]]) {
+    const {args,body,width} = renderPlan(config,{...request,preset},[]);
+    assert.equal(args.includes('--preset'),false);
+    for (const flag of ['--checkpoint','--text-encoder','--dwd-adapter','--lora','--quant']) assert.ok(args.includes(flag));
+    assert.equal(value(args,'--steps'),String(steps));
+    assert.equal(value(args,'--vram-budget'),vram+'gb');
+    assert.equal(value(args,'--ram-budget'),ram+'gb');
+    assert.equal(value(args,'--preload-codecs'),'off');
+    assert.equal(body.window_frames,124);
+    assert.equal(args.includes('--ref'),false);
+    assert.equal(args.includes('relayvsr'),preset === 'hd');
+    assert.equal(width,preset === 'hd' ? 1728 : 864);
+  }
+});
+
+test('INT4 text encoder w4a8 priority and durationSec frame mapping', () => {
+  const int4 = renderPlan(config,{...request,durationSec:3},['qwen3vl_32b_minimax_h3_int4.safetensors','qwen3vl_32b_minimax_h3_int8_convrot.safetensors']);
+  assert.match(value(int4.args,'--text-encoder'),/int4/);
+  assert.ok(int4.args.includes('text=w4a8'));
+  assert.equal(int4.body.frames,73);
+  assert.equal(int4.body.window_frames,73);
+  const d15 = renderPlan(config,{...request,durationSec:15},[]);
+  assert.equal(d15.body.frames,361);
+  assert.equal(d15.body.window_frames,362);
+});
+
+test('reference and first-frame paths are distinct in HTTP and CLI', () => {
+  const a = renderPlan(config,{...request,mode:'ref2va',refImage:'a.png',height:720},['pika_h3_flex_turbo_8step_hd_ref2va.safetensors','minimax_h3_video_vae_fp16.safetensors']);
+  const b = renderPlan(config,{...request,mode:'fl2va',firstFrame:'b.png'},[]);
+  assert.deepEqual(a.body.refs,['a.png']);
+  assert.equal(value(a.args,'--ref'),'a.png');
+  assert.equal(a.body.size,'864x736');
+  assert.equal(a.args.includes('--dwd-adapter'),false);
+  assert.equal(value(a.args,'--steps'),'8');
+  assert.ok(a.args.includes('vae-video-dec=fp16'));
+  assert.equal(b.body.first_frame,'b.png');
+  assert.equal(value(b.args,'--first-frame'),'b.png');
+  assert.ok(!b.args.includes('--ref'));
+});
+
+test('Turbo decoder falls back only if FP16 is available and INT8 absent', () => {
+  const fp = 'minimax_h3_video_vae_fp16.safetensors';
+  const fallback = files => renderPlan(config,{...request,preset:'turbo'},files).args.includes('vae-video-dec=fp16');
+  assert.ok(fallback([fp]));
+  assert.ok(!fallback([]));
+  assert.ok(!fallback([fp,'minimax_h3_video_vae_int8_convrot.safetensors']));
+});
+
+test('doctor tolerates noise, real v0.5.26 schema, and missing fields', () => {
+  const d = parseTelaDoctorJson('log\n{"version":"0.5.26","gpu":{"name":"GPU","vram_total_mb":8192},"tools":{"ffmpeg":{"found":true},"ffprobe":{"found":false}},"models":{"checkpoints":[{"name":"m"}]}}\nend');
+  assert.equal(d.vramTotalMb,8192);
+  assert.deepEqual(d.checkpoints,['m']);
+  assert.ok(d.hasFfmpeg && !d.hasFfprobe);
+  const real = parseTelaDoctorJson('{"ok":true,"version":"0.5.26","abi_version":5,"gpu":{"name":"RTX 4060","cc":89,"vram_total_mb":8187},"media":{"ffmpeg":true,"ffprobe":true},"models":{"dir":"G:\\\\m","checkpoints":[{"name":"h3"}]},"spill":{"dir":"G:\\\\s"}}');
+  assert.ok(real.ok && real.hasFfmpeg && real.hasFfprobe);
+  assert.equal(real.modelsDir,'G:\\m');
+  assert.equal(real.spillDir,'G:\\s');
+  assert.equal(parseTelaDoctorJson('bad').ok,false);
+});
+
+test('three supported layouts and direct executable selection', t => {
+  const root = path.resolve('mock-mount');
+  let exe;
+  t.mock.method(fs,'statSync', file => file === exe ? {isFile:()=>true} : undefined);
+  t.mock.method(fs,'existsSync', file => file.startsWith(path.join(root,'tools','ffmpeg')));
+  for (const dir of ['','bin','bin/bin']) {
+    exe = path.join(root,dir,'tela.exe');
+    assert.equal(discoverTelaMountLayout(root).exePath,exe);
+    assert.equal(discoverTelaMountLayout(exe).mountRoot,root);
+    assert.equal(discoverTelaMountLayout(root).ffmpegDir,path.join(root,'tools','ffmpeg'));
+  }
+});
+
+test('process environment prepends tools and pins spill', () => {
+  const env = telaEnv({tela:config});
+  assert.deepEqual(env.PATH.split(path.delimiter).slice(0,2),['tools','bin']);
+  assert.ok(env.PATH.endsWith(process.env.PATH));
+  assert.equal(env.TELA_SPILL_DIR,'spill');
+  assert.equal(env.TELA_MODELS,'models');
+});
+
+test('COMFYUI_MODELS prefers root containing H3 audio/video VAEs over empty shared root', t => {
+  const shared = path.resolve('mock-shared-models');
+  const install = path.resolve('mock-install');
+  const installModels = path.join(install, 'models');
+  const audioVae = path.join(installModels, 'vae', 'minimax_h3_audio_vae_fp32.safetensors');
+  const videoVae = path.join(installModels, 'vae', 'minimax_h3_video_vae_fp16.safetensors');
+  t.mock.method(fs, 'existsSync', p => [shared, installModels, audioVae, videoVae].includes(path.resolve(String(p))));
+  const env = telaEnv({ tela: config, sharedModelsDir: shared, comfyUiDir: install });
+  assert.equal(env.COMFYUI_MODELS, installModels);
+});
+
+test('probe rejects truncation, wrong dimensions, frame rate and missing audio', () => {
+  const video = {codec_type:'video',avg_frame_rate:'24/1',duration:'5',width:864,height:480};
+  const audio = {codec_type:'audio',duration:'5'};
+  const check = streams => verifyMedia(JSON.stringify({streams}),864,480,5);
+  assert.equal(check([video,audio]).fps,24);
+  for (const streams of [[video],[audio],[{...video,width:32},audio],[{...video,avg_frame_rate:'30/1'},audio],[{...video,duration:'2.2'},audio]])
+    assert.throws(() => check(streams),/ffprobe/);
+});
+
+test('Comfy submission holds exclusion and releases on failure', async () => {
+  const manager = new TelaManager(() => ({}), async () => {}, () => {});
+  await assert.rejects(manager.withComfy(async () => {
+    await assert.rejects(manager.generate(request),/引擎忙/);
+    throw Error('queue failed');
+  }),/queue failed/);
+  await assert.rejects(manager.generate(request),/配置/);
+});

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { telaDoctor } from './telaManager';
+import { statfs, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -136,6 +137,18 @@ export async function diagnoseEnv(config: ComfyConfig, status: ComfyStatus): Pro
       gpu(), engine(dir, config.preferredPort || 8188, status),
       dependencies(config.pythonPath, checks[1].status === 'ok'), nodes(dir)
     ]);
+    if (config.tela?.exePath) {
+      const report = await telaDoctor(config).catch(() => null);
+      checks.push({id:'tela', title:'Tela doctor', status:report?.ok ? 'ok' : 'warn',
+        summary:report ? [report.version, report.gpuName, report.vramTotalMb + ' MB'].join(' · ') : '无法读取引擎报告'});
+      checks.push({id:'tela-tools',title:'Tela FFmpeg / FFprobe',
+        status:report?.hasFfmpeg && report.hasFfprobe ? 'ok' : 'warn',
+        summary:'ffmpeg ' + (report?.hasFfmpeg ? '✓' : '缺失') + ' / ffprobe ' + (report?.hasFfprobe ? '✓' : '缺失')});
+      const disk = await statfs(config.tela.spillDir).catch(() => null);
+      const gb = disk && Math.floor(disk.bavail * disk.bsize / 2**30);
+      checks.push({id:'tela-space',title:'Tela spill 空间',status:gb && gb >= 30 ? 'ok' : 'warn',
+        summary:gb == null ? '目录不存在或不可访问' : '剩余 ' + gb + ' GiB，建议预留 30 GiB'});
+    }
     return [card, ...runtime, ...checks, ...packages, ...pluginsFound];
   } catch {
     return [{ id: 'diagnosis', title: '环境体检', status: 'error', summary: '读取环境失败，请检查配置后重试。' }];

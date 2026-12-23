@@ -17,3 +17,9 @@
 - [ ] Release 的版本标签、自动生成的源码 ZIP 与手动上传的安装包、便携包应来自同一版本；用 SHA-256 核对附件。优先用新版本号发布许可更新版，不再强制移动旧标签或覆盖旧附件。
 - [ ] 保留历史许可。原 [v1.2.5 的 MIT](https://github.com/Tears357/neko-workbench/blob/v1.2.5/LICENSE) 和[最初发布的 v1.2.6 的 MIT](https://github.com/Tears357/neko-workbench/blob/fe81101ebb6ef911f22cac904e66166e3a2066e0/LICENSE) 不受本次变更影响。
 - [ ] 当前 v1.2.6 的标签已经指向许可更新后的源码，但 GitHub Release 原有安装包/便携包仍是早先按 MIT 发布的文件。若保留此 Release，建议在说明中明确区分，不把两类文件写成同一种许可。
+
+## Tela 外部可选挂载
+
+- [ ] 发行包不包含 Tela 可执行文件、视频模型、RelayVSR 权重或 FFmpeg。用户自行选择挂载或单独下载。
+- [ ] 核对 [Tela 上游许可](https://github.com/sfumato-ai/tela/blob/v0.5.26/LICENSE)（BSL-1.1，SPDX BUSL-1.1）及使用范围。
+- [ ] pi-H3 / MiniMax-H3 使用须遵循 MiniMax H3 Community License Agreement，其他外部组件按各自许可使用。挂载不改变工作台非商业许可及原有署名要求。

@@ -175,6 +175,7 @@ export function mergeGlobalStyleTrigger(basePrompt: string, trigger: string, pos
 }
 
 interface Props {
+  onSendToTela: (file:string,mode:'fl2va'|'ref2va') => void;
   active: boolean;
   workspaceMode: StudioWorkspaceMode;
   addon: PrivateAddonState | null;
@@ -361,6 +362,7 @@ function PresetNotices({ preset }: { preset: WorkflowPreset | null }) {
 }
 
 export const StudioView: React.FC<Props> = ({
+  onSendToTela,
   active,
   workspaceMode,
   addon,
@@ -6139,6 +6141,10 @@ export const StudioView: React.FC<Props> = ({
                       <Maximize2 size={12} /> {zoomScale === 1 ? '1.35x' : '1.0x'}
                     </button>
                   )}
+                  {!livePreviewIsVideo && selectedLocalPreviewPath && <>
+                    <button className="btn btn-sm" onClick={() => onSendToTela(selectedLocalPreviewPath,'fl2va')}>送入 Tela 首帧 (路线 B)</button>
+                    <button className="btn btn-sm" onClick={() => onSendToTela(selectedLocalPreviewPath,'ref2va')}>送入 Tela 参考图 (路线 A)</button>
+                  </>}
                   {!livePreviewIsVideo && selectedPreset && selectedLocalPreviewPath && (
                     <button
                       type="button"

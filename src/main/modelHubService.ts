@@ -162,9 +162,11 @@ export function resolveModelDestDir(
   config: ComfyConfig,
   category: ModelCategory,
   baseModel?: string,
-  customSubfolder?: string
+  customSubfolder?: string,
+  destRootOverride?: string
 ): string {
-  const modelsRoot = config.sharedModelsDir
+  const modelsRoot = destRootOverride && destRootOverride === config.tela?.modelsDir
+    ? destRootOverride : config.sharedModelsDir
     ? resolveEffectiveModelsRoot(config.sharedModelsDir)
     : config.comfyUiDir
       ? path.resolve(path.join(config.comfyUiDir, 'models'))
@@ -865,6 +867,7 @@ export class ModelHubService {
     file: HubModelFileOption;
     category: ModelCategory;
     customSubfolder?: string;
+    destRootOverride?: string;
   }): Promise<ModelDownloadTask> {
     const config = this.getConfigFn();
     const cfg = config.modelHub || DEFAULT_MODEL_HUB;
@@ -872,7 +875,7 @@ export class ModelHubService {
       config,
       payload.category,
       payload.card.baseModel,
-      payload.customSubfolder
+      payload.customSubfolder, payload.destRootOverride
     );
     fs.mkdirSync(destDir, { recursive: true });
 

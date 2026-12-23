@@ -34,7 +34,7 @@ import {
   getObjectInfo,
   getQueue,
   getSystemStats,
-  queuePrompt,
+  queuePrompt as submitComfyPrompt,
   uploadImage
 } from '../core/comfyClient';
 import {
@@ -109,6 +109,8 @@ import {
   updateVaultArtwork
 } from './collectionVaultStore';
 import { bindCharacterLora } from '../shared/types';
+import { TelaManager } from './telaManager';
+import { installTela, recommendedBuild } from './telaInstaller';
 import { ComfyManager } from './comfyManager';
 import { detectComfyDesktop, loadConfig, saveConfig } from './configStore';
 import { ModelHubService, resolveModelDestDir } from './modelHubService';
@@ -647,7 +649,19 @@ function getEffectiveMcpPort(cfg: ComfyConfig): number {
   return cfgPort >= 1024 && cfgPort <= 65535 ? Math.floor(cfgPort) : 18188;
 }
 
+const telaManager = new TelaManager(() => currentConfig, async () => {
+  const st = comfyManager.getStatus();
+  if (st.state === 'running' || st.state === 'attached') {
+    const q = await getQueue(st.port);
+    if (q.queue_running.length || q.queue_pending.length) throw Error('ComfyUI 队列尚未清空');
+    if (!(await comfyManager.freeVram()).ok) throw Error('ComfyUI 显存释放失败');
+  } else await comfyManager.freeVram().catch(() => {});
+}, message => sendToRenderer('tela:progress',message));
+
+const queuePrompt: typeof submitComfyPrompt = (...args) => telaManager.withComfy(() => submitComfyPrompt(...args));
+
 const mcpServer = new WorkbenchMcpServer({
+  telaManager,
   getConfig: () => currentConfig,
   getAddon: () => loadPrivateAddon(currentConfig.privateAddonDir),
   getComfyManager: () => comfyManager,
@@ -1053,6 +1067,7 @@ function createMainWindow(): void {
   });
 
   mainWindow.on('closed', () => {
+    telaManager.cancel();
     mainWindow = null;
   });
 
@@ -1156,6 +1171,12 @@ function registerIpc(): void {
     };
   });
 
+  ipcMain.handle('tela:install', (_e, kind) => installTela(kind,modelHubService,currentConfig.modelHub?.githubMirrorPrefix));
+  ipcMain.handle('tela:build', () => recommendedBuild());
+  ipcMain.handle('tela:status', () => telaManager.status());
+  ipcMain.handle('tela:generate', (_e, req, video) => telaManager.generate(req,video));
+  ipcMain.handle('tela:cancel', () => telaManager.cancel());
+  ipcMain.handle('tela:free', () => telaManager.freeVram());
   ipcMain.handle('system:diagnoseEnv', () => diagnoseEnv(currentConfig, comfyManager.getStatus()));
   ipcMain.handle('comfy:status', () => comfyManager.getStatus());
   ipcMain.handle('comfy:logs', () => comfyManager.getLogs());
@@ -1777,6 +1798,7 @@ function registerIpc(): void {
         category: ModelCategory;
         baseModel?: string;
         customSubfolder?: string;
+        destRootOverride?: string;
         filename?: string;
       }
     ) => {
@@ -1784,7 +1806,7 @@ function registerIpc(): void {
         currentConfig,
         payload.category,
         payload.baseModel,
-        payload.customSubfolder
+        payload.customSubfolder, payload.destRootOverride
       );
       return {
         destDir,
@@ -1802,6 +1824,7 @@ function registerIpc(): void {
         file: HubModelFileOption;
         category: ModelCategory;
         customSubfolder?: string;
+        destRootOverride?: string;
       }
     ) => {
       return modelHubService.startDownload(payload);
@@ -3387,6 +3410,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', async () => {
+  telaManager.shutdown();
   disposeUnifiedLibraryWorker();
   isQuitting = true;
   if (mascotWindow && !mascotWindow.isDestroyed()) {

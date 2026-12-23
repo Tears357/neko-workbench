@@ -82,7 +82,22 @@ export interface LoadedWorkflowResponse {
   controls: EditableControl[];
 }
 
+import type { TelaRequest } from '../shared/types';
+import type { TelaManager, discoverTelaMountLayout } from '../main/telaManager';
+
 const workbenchApi = {
+  telaInstall: (kind: 'exe'|'directory'|'zip'|'online'): Promise<ReturnType<typeof discoverTelaMountLayout> | null> =>
+    ipcRenderer.invoke('tela:install',kind),
+  telaBuild: (): Promise<string> => ipcRenderer.invoke('tela:build'),
+  telaStatus: (): ReturnType<TelaManager['status']> => ipcRenderer.invoke('tela:status'),
+  telaGenerate: (req: TelaRequest, video?: string): ReturnType<TelaManager['generate']> => ipcRenderer.invoke('tela:generate',req,video),
+  telaFree: (): Promise<void> => ipcRenderer.invoke('tela:free'),
+  telaCancel: (): Promise<void> => ipcRenderer.invoke('tela:cancel'),
+  onTelaProgress: (fn: (message: string) => void) => {
+    const listener = (_: unknown,message: string) => fn(message);
+    ipcRenderer.on('tela:progress',listener);
+    return () => { ipcRenderer.removeListener('tela:progress',listener); };
+  },
   getPathForFile: (file: File): string => {
     try {
       const resolved = webUtils.getPathForFile(file);
@@ -215,6 +230,7 @@ const workbenchApi = {
     category: ModelCategory;
     baseModel?: string;
     customSubfolder?: string;
+    destRootOverride?: string;
     filename?: string;
   }): Promise<{ destDir: string; destPath: string }> =>
     ipcRenderer.invoke('models:hubResolveDest', payload),
@@ -223,6 +239,7 @@ const workbenchApi = {
     file: HubModelFileOption;
     category: ModelCategory;
     customSubfolder?: string;
+    destRootOverride?: string;
   }): Promise<ModelDownloadTask> => ipcRenderer.invoke('models:hubDownload', payload),
   hubCancelDownload: (taskId: string): Promise<boolean> =>
     ipcRenderer.invoke('models:hubCancelDownload', taskId),

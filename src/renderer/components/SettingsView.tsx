@@ -27,6 +27,8 @@ import {
 
 import { DanbooruMount } from './PromptCraftModal';
 
+import { TelaMount } from './TelaStudioPanel';
+
 interface Props {
   onMountDb: (path: string) => void;
   onOpenDictionary: () => void;
@@ -259,6 +261,7 @@ export const SettingsView: React.FC<Props> = ({
   return (
     <div className="pane-scroll" style={{ flex: 1 }}>
       <div style={{ maxWidth: 1020, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <TelaMount config={draft} saved={onConfigSaved} settings/>
       <div className="card">
         <div className="card-title">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

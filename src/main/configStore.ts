@@ -5,6 +5,7 @@ import type {
   AppearanceConfig,
   AppUpdateConfig,
   BaseModelRule,
+  TelaConfig,
   ComfyConfig,
   CompletionSoundConfig,
   ModelHubConfig,
@@ -712,6 +713,7 @@ export function loadConfig(): ComfyConfig {
       enabled: true,
       port: 18188
     },
+    tela: normalizeTela(),
     modelHub: { ...DEFAULT_MODEL_HUB },
     appearance: { ...DEFAULT_APPEARANCE },
     completionSound: { ...DEFAULT_COMPLETION_SOUND },
@@ -772,6 +774,7 @@ export function loadConfig(): ComfyConfig {
       enabled: saved.mcpServer?.enabled !== undefined ? Boolean(saved.mcpServer.enabled) : true,
       port: Number(saved.mcpServer?.port) > 0 ? Number(saved.mcpServer?.port) : 18188
     },
+    tela: normalizeTela(saved.tela),
     modelHub: normalizeModelHubConfig(saved.modelHub),
     appearance: normalizeAppearance(saved.appearance),
     completionSound: normalizeCompletionSound(saved.completionSound),
@@ -816,6 +819,7 @@ export function saveConfig(next: ComfyConfig): ComfyConfig {
           ? Math.floor(Number(next.mcpServer?.port))
           : 18188
     },
+    tela: normalizeTela(next.tela),
     modelHub: normalizeModelHubConfig(next.modelHub),
     appearance: normalizeAppearance(next.appearance),
     completionSound: normalizeCompletionSound(next.completionSound),
@@ -825,4 +829,14 @@ export function saveConfig(next: ComfyConfig): ComfyConfig {
   });
   fs.writeFileSync(configPath, JSON.stringify(normalized, null, 2), 'utf8');
   return normalized;
+}
+
+function normalizeTela(value?: Partial<TelaConfig>): TelaConfig {
+  return {
+    mountRoot: '', exePath: '', ffmpegDir: '', modelsDir: '', spillDir: '', outputDir: '',
+    ...value, mode: value?.mode === 'render' ? 'render' : 'serve',
+    idleUnloadSeconds: value?.idleUnloadSeconds ?? 120,
+    defaultVramBudget: value?.defaultVramBudget ?? '4gb',
+    defaultRamBudgetGb: value?.defaultRamBudgetGb ?? 18
+  };
 }

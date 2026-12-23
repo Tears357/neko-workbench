@@ -11,7 +11,7 @@
 >
 > 本项目采用[自定义非商业许可](./LICENSE)，引用 GNU AGPL-3.0 的源码共享条款，未按标准 AGPL 授权。第三方内容和旧版分别适用各自随附的许可。
 >
-> 本次为 v1.2.6 许可更新版及后续版本（含 v1.3.0 / v1.3.1 / v1.4.0 / v1.5.0 / v1.5.1 / v1.5.2），仅限非商业使用。原版 v1.2.6 的 MIT 授权仍然有效。
+> 本次为 v1.2.6 许可更新版及后续版本（含 v1.3.0 / v1.3.1 / v1.4.0 / v1.5.0 / v1.5.1 / v1.5.2 / v1.6.0），仅限非商业使用。原版 v1.2.6 的 MIT 授权仍然有效。
 
 一个面向 ComfyUI 创作者的轻量级、零显存占用（禁用 Chromium GPU 合成）Windows 桌面工作台，内置 **4 套开箱即用工作流**、**GitHub Releases 自动检查与更新**、**K2-Editorial 官方授权扩展一键安装与更新**、**万能工作流反射 / Subgraph 展平与悬停原生 SeedVR2 超分**、**MOSS 坐标构图画板**、**6 源模型库 + 45,023 条离线模型收录（来源：小翼）**、**离线 Prompt Forge 词库 & 自定义模板导入**、**本地反推画风解析** 以及 **内置 Agent / MCP 双模服务（HTTP + 零依赖 Stdio）**。
 
@@ -61,14 +61,18 @@
    - **创作页常驻「全局画风 / 光影触发词」输入框**：出图自动拼接（前置/后置切换、去重、兼容 MOSS Layout JSON `summary.caption`），从工坊/反推/漫画一键填入创作页时不会被清空。
    - **MOSS 坐标构图画板 & 完整反推 & 多图配方**：「反推」页支持 **PNG / JPEG EXIF / WebP EXIF** 多格式（ComfyUI / WebUI / NovelAI）解析与 **`Ctrl+V` 粘贴**，展示底模 / LoRA × 权重与 Civitai 搜索并支持 **一键全套复刻进创作页**；自定义配方支持最多 **8 张**多图预览相册。
 
-7. **内置 Agent / MCP 接管服务**
-   - 默认在 `http://127.0.0.1:18188/mcp` 提供 Streamable HTTP MCP 服务，并内置零依赖 `mcp-stdio.cjs` 桥接脚本，暴露 **18 个闭环工具**（含 `run_workflow_batch`、`compile_prompt_craft`、`compile_manga_page` 与 `@{path}` / `@{file:///...}` / `@{data:...}` / `@{step:N}` 图片引用自动上传串联）。
+7. **外部可选挂载 · Tela 裸金属视频引擎（`pi-H3 1.5` + 内联 RelayVSR x2）**
+   - 在「视频」页支持以**非内置外部可选挂载**方式接入 `sfumato-ai/tela`（v0.5.26+），提供文生有声视频 (T2VA)、首帧极速 (FL2VA `pi-H3 1.5` 2/4 步 DWD)、跨比例参考 (Ref2VA 竖图/方图直出横屏 16:9) 与 `3×5s` 尾帧接力四模式，并支持内联 `RelayVSR x2` 一体化高清超分、3GB 显存/8GB 内存流式档与 ComfyUI 显存互斥保护（自动 `POST /free`）。
+   - 支持拖拽/选图绑定参考图与首帧图（缩略图、分辨率与「已生效」状态回显）、创作页/画廊一键送图、零拷贝多目录模型复用与 `tela doctor --json` 体检；引擎与权重由用户按需自行挂载并独立遵循各自上游许可（Tela BSL-1.1 / MiniMax H3 Community License）。
+
+8. **内置 Agent / MCP 接管服务**
+   - 默认在 `http://127.0.0.1:18188/mcp` 提供 Streamable HTTP MCP 服务，并内置零依赖 `mcp-stdio.cjs` 桥接脚本，暴露 **20 个闭环工具**（含 `run_workflow_batch`、`compile_prompt_craft`、`compile_manga_page`、`tela_status`、`tela_generate_video` 与 `@{path}` / `@{file:///...}` / `@{data:...}` / `@{step:N}` 图片引用自动上传串联）。
    - 在「设置」页支持一键快捷接入 DeepSeek Harness (DSH)、Claude Code、Cursor 与 Claude Desktop（自动备份原配置）。
 
 ## 快速使用
 
-- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.5.2.exe` 安装运行（支持覆盖升级自动保留 `preset-pack` 与用户配置，后续新版可在工作台「设置」内一键检测更新）。
-- **绿色便携版**：解压 `猫猫工作台-1.5.2-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
+- **直接安装（推荐）**：下载 [Releases 页面](https://github.com/Tears357/neko-workbench/releases) 中的 `猫猫工作台-Setup-1.6.0.exe` 安装运行（支持覆盖升级自动保留 `preset-pack` 与用户配置，后续新版可在工作台「设置」内一键检测更新）。
+- **绿色便携版**：解压 `猫猫工作台-1.6.0-win-x64.zip` 后直接双击 `猫猫工作台.exe`。
 - **历期公开工作流**：仓库内置 [`workflows/`](workflows/README.md) 目录，收录第 1–13 期共 30 套已脱敏低显存工作流（MOSS / Krea2 / MiniMax-H3 / 原生 SeedVR2 4K / Depth 控姿），拖入工作台即可直接解析参数运行。
 - **社区索引**：仓库内置 [`recipes/`](recipes/README.md) 目录与 `recipes/index.json`，工作台左侧独立 **「社区」** 页面可直接拉取与分享工作流、配方方案及提示词/光影构图预设。
 - **多盘模型识别**：支持自动解析 ComfyUI `extra_model_paths.yaml`（含 `ComfyUI_Share/models/...` 外置共享目录）与设置页自定义追加多盘模型路径。

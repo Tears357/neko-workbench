@@ -136,7 +136,38 @@ export interface DanbooruEntry {
   count: number;
 }
 
+export interface TelaConfig {
+  mountRoot: string;
+  exePath: string;
+  ffmpegDir: string;
+  modelsDir: string;
+  spillDir: string;
+  outputDir: string;
+  mode: 'serve' | 'render';
+  idleUnloadSeconds: number;
+  defaultVramBudget: '3gb' | '4gb' | '6gb';
+  defaultRamBudgetGb: number;
+  checkpointPath?: string;
+  refCheckpointPath?: string;
+  textEncoderPath?: string;
+  dwdAdapterPath?: string;
+  turboLoraPath?: string;
+}
+
+export interface TelaRequest {
+  mode: 't2va' | 'fl2va' | 'ref2va' | 'relay';
+  prompt: string;
+  firstFrame?: string;
+  refImage?: string;
+  preset?: 'preview' | 'default' | 'stream' | 'hd' | 'turbo';
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  enableRelayVsr?: boolean;
+}
+
 export interface ComfyConfig {
+  tela?: TelaConfig;
   danbooruDbPath?: string;
   completionSound?: CompletionSoundConfig;
   installDir: string;

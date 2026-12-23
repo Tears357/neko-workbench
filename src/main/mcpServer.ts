@@ -68,7 +68,9 @@ export interface ActiveWorkflowSnapshot {
   overrides: WorkflowOverrides;
 }
 
+import type { TelaManager } from './telaManager';
 export interface McpServerHooks {
+  telaManager: TelaManager;
   getConfig: () => ComfyConfig;
   getAddon: () => PrivateAddonState;
   getComfyManager: () => ComfyManager;
@@ -99,6 +101,13 @@ interface McpToolDef {
 }
 
 const MCP_TOOLS: McpToolDef[] = [
+  {name:'tela_status',description:'Inspect the optional Tela engine and its local models.',inputSchema:{type:'object',properties:{}}},
+  {name:'tela_generate_video',description:'Generate a 5s H3 video. Supply a local image path or @{step:N} inside run_workflow_batch.',
+    inputSchema:{type:'object',required:['mode','prompt'],properties:{
+      mode:{enum:['t2va','fl2va','ref2va']},prompt:{type:'string'},firstFrame:{type:'string'},refImage:{type:'string'},
+      enableRelayVsr:{type:'boolean'},preset:{enum:['preview','default','stream','hd','turbo']},
+      width:{type:'integer'},height:{type:'integer'}
+    }}},
   {
     name: 'run_workflow_batch',
     description: 'Run generate_image tasks sequentially. In params (including overrides), use @{step:0} for a prior completed image, @{absolute path}, @{file:///...} or @{data:image/png;base64,...}. Use wait=true for dependencies.',
@@ -106,6 +115,7 @@ const MCP_TOOLS: McpToolDef[] = [
       type: 'object', required: ['tasks'], properties: {
         tasks: { type: 'array', minItems: 1, items: {
           type: 'object', properties: {
+            tool: { enum: ['generate_image','tela_generate_video'] },
             presetId: { type: 'string' }, prompt: { type: 'string' }, negativePrompt: { type: 'string' },
             params: { type: 'object', description: 'generate_image arguments, including imagePath or node overrides' },
             wait: { type: 'boolean', default: true }
@@ -1108,6 +1118,11 @@ export class WorkbenchMcpServer {
     const mgr = this.hooks.getComfyManager();
 
     switch (name) {
+      case 'tela_status': return this.hooks.telaManager.status();
+      case 'tela_generate_video': return this.hooks.telaManager.generate({
+        mode:args.mode, prompt:args.prompt, firstFrame:args.firstFrame, refImage:args.refImage,
+        preset:args.preset, enableRelayVsr:args.enableRelayVsr, width:args.width,height:args.height
+      });
       case 'compile_manga_page': {
         const result = compileMangaPage(args.page, args.project);
         if (args.applyToUi) await this.callTool('ui_push_state', {
@@ -1162,6 +1177,16 @@ export class WorkbenchMcpServer {
           const index = results.length;
           outputs[index] = [];
           try {
+            if (task.tool === 'tela_generate_video') {
+              const video = {...task.params, prompt:task.prompt ?? task.params?.prompt};
+              for (const field of ['firstFrame','refImage']) {
+                const value = video[field];
+                if (typeof value === 'string' && value.startsWith('@{step:'))
+                  video[field] = await this.resolveImageRefInput(value,outputPaths.map(p => p ? [p] : []));
+              }
+              results.push(await this.callTool(task.tool,video));
+              continue;
+            }
             const params = await resolve(task.params ?? {}) as Record<string,unknown>;
             if (params.imagePath !== task.params?.imagePath) {
               params.uploadedImage = params.imagePath;
@@ -1697,7 +1722,7 @@ export class WorkbenchMcpServer {
 
         try {
           const startedAt = Date.now();
-          const queued = await queuePrompt(st.port, apiPrompt, this.hooks.getClientId());
+          const queued = await this.hooks.telaManager.withComfy(() => queuePrompt(st.port, apiPrompt, this.hooks.getClientId()));
           const promptId = queued.prompt_id;
           expectedPromptId = promptId;
           this.hooks.onPromptQueued?.(promptId, nodeTitles);

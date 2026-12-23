@@ -7,6 +7,7 @@ import { PrivacyMedia } from './PrivacyMedia';
 import { SectionLabel, toMediaUrl } from './ui';
 
 interface Props {
+  onSendToTela: (file:string,mode:'fl2va'|'ref2va') => void;
   customExportDir?: string;
   upscaleConfig?: UpscaleConfig;
   comfyStatus?: ComfyStatus;
@@ -24,6 +25,7 @@ interface Props {
 }
 
 export const GalleryView: React.FC<Props> = ({
+  onSendToTela,
   customExportDir,
   upscaleConfig,
   comfyStatus,
@@ -807,6 +809,10 @@ export const GalleryView: React.FC<Props> = ({
                       : '收入水晶收藏室'}
                   </button>
                 )}
+                  {!selectedItem.isVideo && <>
+                    <button className="btn btn-sm" onClick={() => onSendToTela(selectedItem.fullPath,'fl2va')}>送入 Tela 首帧 (路线 B)</button>
+                    <button className="btn btn-sm" onClick={() => onSendToTela(selectedItem.fullPath,'ref2va')}>送入 Tela 参考图 (路线 A)</button>
+                  </>}
                 {!selectedItem.isVideo && (
                   <button
                     className="btn btn-sm"

@@ -64,6 +64,7 @@ import { NekoMascot } from './components/NekoMascot';
 import { ProcessLogView } from './components/ProcessLogView';
 import { QueuePopover } from './components/QueuePopover';
 import { RecipesView } from './components/RecipesView';
+import { TelaStudioPanel } from './components/TelaStudioPanel';
 import { SettingsView } from './components/SettingsView';
 import { SplashOverlay } from './components/SplashOverlay';
 import { StudioView } from './components/StudioView';
@@ -771,7 +772,15 @@ export default function App() {
     []
   );
 
-  const isStudioTab = tab === 'create' || tab === 'video';
+  const [useTela,setUseTela] = useState(false);
+  const [telaSource,setTelaSource] = useState<{mode:'fl2va'|'ref2va';path:string}>();
+  const sendToTela = (path:string,mode:'fl2va'|'ref2va') => {
+    setTelaSource({path,mode});
+    setUseTela(true);
+    setTab('video');
+  };
+  const telaActive = tab === 'video' && useTela;
+  const isStudioTab = tab === 'create' || (tab === 'video' && !useTela);
 
   return (
     <div
@@ -1162,7 +1171,14 @@ export default function App() {
             </button>
           </nav>
 
-          <main className="workspace-content">
+          <main className="workspace-content" style={tab === 'video' ? {flexDirection:'column'} : undefined}>
+            {tab === 'video' && <div className="video-engine-switch">
+              <button className="btn btn-sm" aria-pressed={!useTela} onClick={() => setUseTela(false)}>ComfyUI 视频工作流</button>
+              <button className="btn btn-sm" aria-pressed={useTela} onClick={() => setUseTela(true)}>⚡ Tela 裸金属引擎</button>
+            </div>}
+            {config && <div style={{ display: telaActive ? 'flex' : 'none', flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+              <TelaStudioPanel config={config} saved={setConfig} locked={bossKeyActive} active={telaActive} source={telaSource}/>
+            </div>}
             <div
               ref={studioStage}
               style={{
@@ -1172,7 +1188,7 @@ export default function App() {
                 minHeight: 0
               }}
             >
-              <StudioView
+              <StudioView onSendToTela={sendToTela}
                 onOpenDanbooru={nodeId => openHub('gacha', nodeId)}
                 onOpenCraft={nodeId => openHub('cover', nodeId)}
                 libraryPath={config?.danbooruDbPath}
@@ -1440,7 +1456,7 @@ export default function App() {
             )}
 
             {tab === 'gallery' && (
-              <GalleryView
+              <GalleryView onSendToTela={sendToTela}
                 customExportDir={config?.customExportDir}
                 upscaleConfig={config?.upscale}
                 comfyStatus={comfyStatus}
