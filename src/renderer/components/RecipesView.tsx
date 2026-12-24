@@ -614,12 +614,6 @@ export const RecipesView: React.FC<Props> = ({
                 return (
                   <div
                     key={rec.id}
-                    draggable
-                    onDragStart={(e) => {
-                      setDraggingId(rec.id);
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', rec.id);
-                    }}
                     onDragOver={(e) => {
                       e.preventDefault();
                       if (draggingId && draggingId !== rec.id) {
@@ -633,17 +627,28 @@ export const RecipesView: React.FC<Props> = ({
                       e.preventDefault();
                       void handleDropReorder(rec.id);
                     }}
-                    onDragEnd={() => {
-                      setDraggingId(null);
-                      setDragOverId(null);
-                    }}
                     className={`recipe-card ${isDragOver ? 'recipe-drag-over' : ''}`}
                   >
                     {renderPreview(rec)}
                     <div className="recipe-card-body">
                       <div className="card-title" style={{ alignItems: 'flex-start', gap: 6 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
-                          <span className="recipe-drag-handle" title="按住拖拽排序">
+                          <span
+                            className="recipe-drag-handle"
+                            title="按住拖拽排序"
+                            draggable
+                            onDragStart={(e) => {
+                              setDraggingId(rec.id);
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', rec.id);
+                              const card = (e.currentTarget as HTMLElement).closest('.recipe-card');
+                              if (card) e.dataTransfer.setDragImage(card, 16, 16);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingId(null);
+                              setDragOverId(null);
+                            }}
+                          >
                             <GripVertical size={13} />
                           </span>
                           <span

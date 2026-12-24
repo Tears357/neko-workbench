@@ -24,7 +24,7 @@ interface Props {
 export const AboutModal: React.FC<Props> = ({ open, appVersion, onClose }) => {
   if (!open) return null;
 
-  const ver = appVersion || '1.4.0';
+  const ver = appVersion || '1.6.2';
 
   return (
     <div className="modal-backdrop" onClick={onClose}>

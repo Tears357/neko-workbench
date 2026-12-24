@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.6.2（2026-12-24）
+- **内置 GitHub 更新器稳定性重构 (`appUpdater.ts`, `index.ts`, `preload/index.ts`, `types.ts`, `App.tsx`, `SettingsView.tsx`)**：
+  - 新增单任务并发锁、切页活态进度恢复与「取消下载」按钮，彻底解决切页后重复触发导致双流竞争与进度条来回跳动的问题。
+  - 为更新进度附加 `taskId` 与严格递增 `seq`，采用节流单调递增推送并展示已下/总大小与实时网速；设置页进度条改为平滑线性更新。
+  - 新增 25 秒流卡顿超时看门狗、最多 4 次重试、HTTP `Range` (`206 Partial Content`) 断点续传与镜像失败自动回退直连；拦截镜像返回的 `text/html` 等异常页，校验截断长度与 `.exe`（`MZ`）/ `.zip`（`PK`）文件头。
+  - 加固 `WriteStream` 错误监听、背压清理与 Windows `EBUSY` 安全关闭/重命名；升级备份新增 `collection-vault.json`，旧安装包自动清理同时兼容 `猫猫工作台-Setup-*` 与 `neko-workbench-Setup-*`。
+- **K2-Editorial、模型库与 Tela 下载流加固 (`pluginInstaller.ts`, `modelHubService.ts`, `telaInstaller.ts`)**：
+  - K2-Editorial GitHub 更新补齐单任务并发锁、节流单调进度、25 秒卡顿重试、镜像回退与 ZIP 魔数校验。
+  - 模型库大文件下载补齐 `WriteStream` `drain` 背压等待、常驻错误监听与 45 秒卡顿超时；Tela 在线挂载补齐 30 秒卡顿超时与失败后临时 `Tela-xxxxxx` 目录清理。
+- **创作页 LoRA 串联卡片与方案卡片拖拽体验修复 (`StudioView.tsx`, `RecipesView.tsx`, `styles.css`)**：
+  - 将 `draggable` 与拖拽事件从整张卡片容器收束至左侧 `⋮⋮` 手柄（`.recipe-drag-handle`）并保留整卡拖拽缩略预览，同时对卡片内交互控件禁用 `-webkit-user-drag`，彻底修复权重滑块无法拖动与下拉框焦点被抢占的问题（对应 PR #5）。
+- **Windows 子目录模型路径混合分隔符 COMBO 匹配加固 (`workflowCompiler.ts`)**：
+  - `resolveMatchingComboOption()` 同时尝试 `\` 与 `/` 两种分隔符变体（含大小写不敏感匹配），确保混合分隔符 COMBO 列表精确回填 ComfyUI 原字符串（对应 Issue #6），并新增自动化回归测试 `scripts/test-app-updater.mjs`。
+- **Tela 视频 LoRA 面板增强与兜底修复 (`telaManager.ts`, `TelaStudioPanel.tsx`)**：
+  - 新增 `tela:listLoras` IPC，自动扫描 Tela 自身 `modelsDir`（含 `loras/` 子目录）并与 ComfyUI 模型库按路径去重合并；修复非法权重输入产生 `NaN` 与 `TelaMount` 空 `draft` 防御，并统一界面兜底版本号至 `1.6.2`。
+
 ## v1.6.1（2026-12-23）
 - 在「视频 → Tela 裸金属引擎」新增 LoRA 风格叠加面板。搜索本地模型，按回车加入，逐支切换、调权、排序或收藏。面板使用完整的工作区高度。
 - `tela_generate_video` 支持可选 `loras` 数组。默认权重 0.8、模式 `branch`，也可用 `fold` 或 `ref`。不选 LoRA 时保留原有生成参数。

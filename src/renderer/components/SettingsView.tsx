@@ -37,6 +37,8 @@ interface Props {
   config: ComfyConfig | null;
   addon: PrivateAddonState | null;
   splashVideoCount: number;
+  initialAppUpdateInfo?: AppUpdateInfo | null;
+  onAppUpdateInfoChange?: (info: AppUpdateInfo) => void;
   onPreviewSplash: () => void;
   onConfigSaved: (next: ComfyConfig) => void;
   onAddonReloaded: (next: PrivateAddonState) => void;
@@ -54,6 +56,8 @@ export const SettingsView: React.FC<Props> = ({
   config,
   addon,
   splashVideoCount,
+  initialAppUpdateInfo,
+  onAppUpdateInfoChange,
   onPreviewSplash,
   onConfigSaved,
   onAddonReloaded,
@@ -75,10 +79,13 @@ export const SettingsView: React.FC<Props> = ({
   const [k2Progress, setK2Progress] = useState<K2PluginInstallProgress | null>(null);
   const [k2Busy, setK2Busy] = useState(false);
   const [appVersion, setAppVersion] = useState('');
-  const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateInfo | null>(
+    initialAppUpdateInfo ?? null
+  );
   const [appCheckingUpdate, setAppCheckingUpdate] = useState(false);
   const [appDownloadingUpdate, setAppDownloadingUpdate] = useState(false);
   const [appUpdateProgress, setAppUpdateProgress] = useState<AppUpdateProgress | null>(null);
+  const lastUpdateSeqRef = useRef<{ taskId: string; seq: number }>({ taskId: '', seq: 0 });
   const [liveInfo, setLiveInfo] = useState<ComfyLiveObjectInfo | null>(null);
   const [modelScanPreview, setModelScanPreview] = useState<ModelScanResult | null>(null);
   const [refreshingNodes, setRefreshingNodes] = useState(false);
@@ -107,12 +114,31 @@ export const SettingsView: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    void window.workbench.getMcpInfo().then(setMcpInfo).catch(() => {});
-    void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
+    if (initialAppUpdateInfo) {
+      setAppUpdateInfo((prev) => prev ?? initialAppUpdateInfo);
+    }
+  }, [initialAppUpdateInfo]);
+
+  useEffect(() => {
     void window.workbench.getAppVersion().then(setAppVersion).catch(() => {});
     void window.workbench.getComfyObjectInfo().then(setLiveInfo).catch(() => {});
-    void window.workbench.scanModels().then(setModelScanPreview).catch(() => {});
-    void refreshAgentClients();
+    if (!globalModels) {
+      void window.workbench.scanModels().then(setModelScanPreview).catch(() => {});
+    }
+    void window.workbench
+      .getAppUpdateProgress()
+      .then((live) => {
+        if (live.downloading) {
+          setAppDownloadingUpdate(true);
+        }
+        if (live.progress) {
+          if (live.progress.taskId && typeof live.progress.seq === 'number') {
+            lastUpdateSeqRef.current = { taskId: live.progress.taskId, seq: live.progress.seq };
+          }
+          setAppUpdateProgress(live.progress);
+        }
+      })
+      .catch(() => {});
     const offK2 = window.workbench.onK2InstallProgress((p) => {
       setK2Progress(p);
       if (p.stage === 'done' || p.stage === 'error') {
@@ -120,13 +146,31 @@ export const SettingsView: React.FC<Props> = ({
       }
     });
     const offAppUpdate = window.workbench.onAppUpdateProgress((p) => {
+      if (p.taskId && typeof p.seq === 'number') {
+        const prev = lastUpdateSeqRef.current;
+        if (prev.taskId === p.taskId && p.seq <= prev.seq) {
+          return;
+        }
+        lastUpdateSeqRef.current = { taskId: p.taskId, seq: p.seq };
+      }
       setAppUpdateProgress(p);
+      if (p.stage === 'downloading' || p.stage === 'launching') {
+        setAppDownloadingUpdate(true);
+      } else if (p.stage === 'done' || p.stage === 'error' || p.stage === 'canceled') {
+        setAppDownloadingUpdate(false);
+      }
     });
     return () => {
       offK2();
       offAppUpdate();
     };
-  }, [config]);
+  }, []);
+
+  useEffect(() => {
+    void window.workbench.getMcpInfo().then(setMcpInfo).catch(() => {});
+    void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
+    void refreshAgentClients();
+  }, [config?.comfyUiDir, config?.mcpServer?.port]);
 
   useEffect(() => {
     return () => {
@@ -892,7 +936,7 @@ export const SettingsView: React.FC<Props> = ({
             工作台版本与 GitHub 自动更新
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.4.0'}</span>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.6.2'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
             <button type="button" className="btn btn-sm" onClick={onOpenAboutModal}>
               <Info size={12} /> 关于 · 许可与鸣谢
@@ -949,6 +993,7 @@ export const SettingsView: React.FC<Props> = ({
                 onConfigSaved(saved);
                 const info = await window.workbench.checkAppUpdate();
                 setAppUpdateInfo(info);
+                onAppUpdateInfoChange?.(info);
                 if (!info.ok) {
                   onNotify(info.error || '检查工作台更新失败');
                 } else if (info.hasUpdate) {
@@ -1040,7 +1085,8 @@ export const SettingsView: React.FC<Props> = ({
                         try {
                           const res = await window.workbench.downloadAppUpdate(
                             appUpdateInfo.setupAsset.downloadUrl,
-                            appUpdateInfo.setupAsset.name
+                            appUpdateInfo.setupAsset.name,
+                            appUpdateInfo.setupAsset.sizeBytes
                           );
                           onNotify(res.message);
                         } finally {
@@ -1063,7 +1109,8 @@ export const SettingsView: React.FC<Props> = ({
                         try {
                           const res = await window.workbench.downloadAppUpdate(
                             appUpdateInfo.zipAsset.downloadUrl,
-                            appUpdateInfo.zipAsset.name
+                            appUpdateInfo.zipAsset.name,
+                            appUpdateInfo.zipAsset.sizeBytes
                           );
                           onNotify(res.message);
                         } finally {
@@ -1093,13 +1140,39 @@ export const SettingsView: React.FC<Props> = ({
 
         {appUpdateProgress && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-              {appUpdateProgress.message} ({appUpdateProgress.percent}%)
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                fontSize: 11.5,
+                color: 'var(--text-secondary)'
+              }}
+            >
+              <span>
+                {appUpdateProgress.message} ({appUpdateProgress.percent}%)
+              </span>
+              {appDownloadingUpdate && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void window.workbench.cancelAppUpdate();
+                  }}
+                >
+                  取消下载
+                </button>
+              )}
             </div>
             <div className="meter-track">
               <div
                 className="meter-fill"
-                style={{ width: `${appUpdateProgress.percent}%`, background: 'var(--signature-grad)' }}
+                style={{
+                  width: `${appUpdateProgress.percent}%`,
+                  background: 'var(--signature-grad)',
+                  transition: 'width 0.12s linear'
+                }}
               />
             </div>
           </div>

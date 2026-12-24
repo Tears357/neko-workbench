@@ -7,6 +7,7 @@ import type {
   AgentClientStatus,
   AppUpdateDownloadResult,
   AppUpdateInfo,
+  AppUpdateLiveState,
   AppUpdateProgress,
   BatchCharacterJobInput,
   CivitaiCatalogMeta,
@@ -83,13 +84,14 @@ export interface LoadedWorkflowResponse {
 }
 
 import type { TelaRequest } from '../shared/types';
-import type { TelaManager, discoverTelaMountLayout } from '../main/telaManager';
+import type { TelaManager, discoverTelaMountLayout, listTelaLoras } from '../main/telaManager';
 
 const workbenchApi = {
   telaInstall: (kind: 'exe'|'directory'|'zip'|'online'): Promise<ReturnType<typeof discoverTelaMountLayout> | null> =>
     ipcRenderer.invoke('tela:install',kind),
   telaBuild: (): Promise<string> => ipcRenderer.invoke('tela:build'),
   telaStatus: (): ReturnType<TelaManager['status']> => ipcRenderer.invoke('tela:status'),
+  telaListLoras: (): Promise<ReturnType<typeof listTelaLoras>> => ipcRenderer.invoke('tela:listLoras'),
   telaGenerate: (req: TelaRequest, video?: string): ReturnType<TelaManager['generate']> => ipcRenderer.invoke('tela:generate',req,video),
   telaFree: (): Promise<void> => ipcRenderer.invoke('tela:free'),
   telaCancel: (): Promise<void> => ipcRenderer.invoke('tela:cancel'),
@@ -440,8 +442,15 @@ const workbenchApi = {
   checkK2Update: (): Promise<K2GitHubUpdateInfo> => ipcRenderer.invoke('plugins:checkK2Update'),
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('appUpdate:getVersion'),
   checkAppUpdate: (): Promise<AppUpdateInfo> => ipcRenderer.invoke('appUpdate:check'),
-  downloadAppUpdate: (assetUrl: string, assetName: string): Promise<AppUpdateDownloadResult> =>
-    ipcRenderer.invoke('appUpdate:download', assetUrl, assetName),
+  getAppUpdateProgress: (): Promise<AppUpdateLiveState> =>
+    ipcRenderer.invoke('appUpdate:getProgress'),
+  cancelAppUpdate: (): Promise<boolean> => ipcRenderer.invoke('appUpdate:cancel'),
+  downloadAppUpdate: (
+    assetUrl: string,
+    assetName: string,
+    expectedSizeBytes?: number
+  ): Promise<AppUpdateDownloadResult> =>
+    ipcRenderer.invoke('appUpdate:download', assetUrl, assetName, expectedSizeBytes),
   openAppReleases: (url?: string): Promise<void> =>
     ipcRenderer.invoke('appUpdate:openReleases', url),
   onAppUpdateProgress: (cb: (progress: AppUpdateProgress) => void) => {

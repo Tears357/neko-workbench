@@ -1,11 +1,12 @@
-猫猫工作台 v1.6.1 · 使用与 Agent MCP 接入说明
+猫猫工作台 v1.6.2 · 使用与 Agent MCP 接入说明
 
 原作者 Tears357 · 仅限非商业使用。许可全文见程序同级目录 LICENSE.txt 或「关于猫猫工作台」。
 严禁售卖、打包收费、付费整合及收费培训卖课。免费分发须保留署名、附上许可并依相同许可公开对应源码。
-原版 v1.2.6 及更早版本已授予的 MIT 权利不受影响。对应源码见同批发布的「猫猫工作台-v1.6.1-GitHub源码包.zip」。
+原版 v1.2.6 及更早版本已授予的 MIT 权利不受影响。对应源码见同批发布的「猫猫工作台-v1.6.2-GitHub源码包.zip」。
 GitHub 源码仓库：https://github.com/Tears357/neko-workbench
 
 1. 快速上手（全功能二合一标准版）
+- v1.6.2 升级内置 GitHub 更新器支持单任务防重、切页进度保持、取消下载、断流自动 Range 断点续传与镜像回退，同时优化 LoRA/方案卡片手柄拖拽与 Tela 自有模型目录 LoRA 扫描。
 - v1.6.1 在「视频 → Tela 裸金属引擎 → LoRA 风格叠加面板」中点击「添加 LoRA」，输入关键词并回车加入。可逐支开关、调权、排序或更换模型。请使用兼容 H3 的本地 .safetensors 文件。MCP 工具 tela_generate_video 的 loras 数组每项填写 path，weight 默认 0.8，mode 可用 branch（默认）、fold 或 ref。
 - 首次启动会自动扫描本机 Comfy Desktop、官方 ComfyUI 桌面版以及常见盘符中的便携版 / 整合包目录；支持自动解析 extra_model_paths.yaml（含多盘共享目录）；如需手动指定，请在「设置」中填写 ComfyUI 主目录与额外模型目录。
 - 内置 4 套开箱即用初始工作流：K2 白垩光标准档（猫猫工作台优化版）、K2 平面设计档（猫猫工作台优化版）、Krea2 原生SeedVR2真4K、原生SeedVR2 本地真4K超分（全链路纯原生节点 + 分块解码，支持自由切换底模 / CLIP / VAE）。

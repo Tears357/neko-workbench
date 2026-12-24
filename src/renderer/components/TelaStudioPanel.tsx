@@ -54,7 +54,7 @@ export function TelaMount({ config, saved, settings = false }: MountProps & { se
     void action(async () => {
       if (kind === 'online') setMessage('按驱动推荐 ' + await api.telaBuild() + '，正在准备 Release 下载与 SHA256 校验');
       const layout = await api.telaInstall(kind);
-      if (layout && draft) await save({ ...draft, ...layout });
+      if (layout) await save({ ...(draft || {}), ...layout } as TelaConfig);
       else setMessage('');
     });
   }
@@ -124,12 +124,21 @@ const PRESET_CARDS: Array<{
 const align = (n: number) => Math.max(256, Math.ceil(n / 32) * 32);
 
 type TelaLora = Required<NonNullable<TelaRequest['loras']>[number]> & { on: boolean };
+type TelaLoraEntry = {
+  fullPath: string;
+  relativePath: string;
+  name: string;
+  rootLabel: string;
+  baseModel?: string;
+  author?: string;
+};
+
 type LoraLibrary = {
-  modelScan: ModelScanResult | null;
+  loraItems: TelaLoraEntry[];
   onFavorite: (name: string) => void;
 };
 
-function TelaLoraPanel({ modelScan, onFavorite, favorites, rows, change }: LoraLibrary & {
+function TelaLoraPanel({ loraItems, onFavorite, favorites, rows, change }: LoraLibrary & {
   favorites?: string[];
   rows: TelaLora[];
   change: (next: TelaLora[]) => void;
@@ -145,15 +154,15 @@ function TelaLoraPanel({ modelScan, onFavorite, favorites, rows, change }: LoraL
   const [starsFirst, setStarsFirst] = useState(false);
   const library = useMemo(() => {
     const stars = new Set(favorites);
-    const files = (modelScan?.items ?? []).filter(file =>
-      file.category === 'loras' && /\.safetensors$/i.test(file.fullPath)).map(file => ({
-        ...file, star: stars.has(file.relativePath.replace(/\\/g, '/').trim().toLowerCase()),
-        label: file.relativePath + ' · ' + file.rootLabel,
-        search: [file.relativePath, file.baseModel, file.author, file.rootLabel].join(' ').toLowerCase()
-      }));
+    const files = loraItems.map(file => ({
+      ...file,
+      star: stars.has(file.relativePath.replace(/\\/g, '/').trim().toLowerCase()),
+      label: file.relativePath + ' · ' + file.rootLabel,
+      search: [file.relativePath, file.baseModel, file.author, file.rootLabel].join(' ').toLowerCase()
+    }));
     if (starsFirst) files.sort((a, b) => Number(b.star) - Number(a.star));
     return new Map(files.map(file => [file.fullPath, file]));
-  }, [modelScan, favorites, starsFirst]);
+  }, [loraItems, favorites, starsFirst]);
   const selected = new Set(rows.map(row => row.path));
   const files = [...library.values()];
   const matches = (text: string, query: string) => query.toLowerCase().trim().split(/\s+/).every(t => text.includes(t));
@@ -168,7 +177,12 @@ function TelaLoraPanel({ modelScan, onFavorite, favorites, rows, change }: LoraL
 
   function add() {
     if (!picked) return;
-    change([...rows, { path: picked.fullPath, weight: weight === '' ? 0.8 : Math.min(2, Math.max(0, Number(weight))), mode: 'branch', on: true }]);
+    const parsedWeight = Number(weight);
+    const safeWeight =
+      weight.trim() === '' || !Number.isFinite(parsedWeight)
+        ? 0.8
+        : Math.min(2, Math.max(0, parsedWeight));
+    change([...rows, { path: picked.fullPath, weight: safeWeight, mode: 'branch', on: true }]);
     setSearch('');
     setChoice('');
     setFilter('');
@@ -262,7 +276,9 @@ function TelaLoraPanel({ modelScan, onFavorite, favorites, rows, change }: LoraL
   </details>;
 }
 
-export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, active, locked }: MountProps & LoraLibrary & {
+export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, active, locked }: MountProps & {
+  modelScan: ModelScanResult | null;
+  onFavorite: (name: string) => void;
   source?: Source; active: boolean; locked: boolean;
 }) {
   const [mode, setMode] = useState<TelaRequest['mode']>('t2va');
@@ -274,7 +290,33 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
   const [durationSec, setDurationSec] = useState(5);
   const [upscale, setUpscale] = useState(false);
   const [loras, setLoras] = useState<TelaLora[]>([]);
-  const activeLoras = loras.filter(row => row.on && modelScan?.items.some(file => file.fullPath === row.path));
+  const [telaLocalLoras, setTelaLocalLoras] = useState<TelaLoraEntry[]>([]);
+  useEffect(() => {
+    if (!config.tela?.modelsDir) {
+      setTelaLocalLoras([]);
+      return;
+    }
+    void api.telaListLoras().then(setTelaLocalLoras).catch(() => setTelaLocalLoras([]));
+  }, [config.tela?.modelsDir, modelScan]);
+  const mergedLoras = useMemo(() => {
+    const seen = new Set<string>();
+    const list: TelaLoraEntry[] = [];
+    for (const file of modelScan?.items ?? []) {
+      if (file.category !== 'loras' || !/\.safetensors$/i.test(file.fullPath)) continue;
+      const key = file.fullPath.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(file);
+    }
+    for (const file of telaLocalLoras) {
+      const key = file.fullPath.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(file);
+    }
+    return list;
+  }, [modelScan, telaLocalLoras]);
+  const activeLoras = loras.filter(row => row.on && mergedLoras.some(file => file.fullPath === row.path));
   const [prompt, setPrompt] = useState('');
   const [parts, setParts] = useState(['', '', '', '', '']);
   const [status, setStatus] = useState('');
@@ -524,7 +566,7 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
           )}
         </div>
 
-        <TelaLoraPanel modelScan={modelScan} favorites={config.favoriteLoras} onFavorite={onFavorite}
+        <TelaLoraPanel loraItems={mergedLoras} favorites={config.favoriteLoras} onFavorite={onFavorite}
           rows={loras} change={setLoras} />
 
         {/* 分辨率与时长 */}

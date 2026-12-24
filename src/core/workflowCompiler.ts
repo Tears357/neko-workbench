@@ -952,11 +952,15 @@ export function resolveMatchingComboOption(rawValue: unknown, options?: string[]
 
   if (str.includes('/') || str.includes('\\')) {
     const prefersBackslash = options.some((opt) => opt.includes('\\'));
-    const sepNormalized = prefersBackslash ? str.replace(/\//g, '\\') : str.replace(/\\/g, '/');
-    if (options.includes(sepNormalized)) return sepNormalized;
-    const sepLower = sepNormalized.trim().toLowerCase();
-    const sepCiHit = options.find((opt) => opt.trim().toLowerCase() === sepLower);
-    if (sepCiHit !== undefined) return sepCiHit;
+    const variants = prefersBackslash
+      ? [str.replace(/\//g, '\\'), str.replace(/\\/g, '/')]
+      : [str.replace(/\\/g, '/'), str.replace(/\//g, '\\')];
+    for (const candidate of variants) {
+      if (options.includes(candidate)) return candidate;
+      const candLower = candidate.trim().toLowerCase();
+      const candCiHit = options.find((opt) => opt.trim().toLowerCase() === candLower);
+      if (candCiHit !== undefined) return candCiHit;
+    }
   }
 
   return rawValue;

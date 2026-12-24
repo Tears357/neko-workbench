@@ -53,41 +53,61 @@ export async function installTela(kind: 'directory'|'exe'|'zip'|'online', hub: M
   const base = dir.filePaths[0];
   if (kind === 'directory') return discoverTelaMountLayout(base);
   const dest = await fs.mkdtemp(path.join(base,'Tela-'));
-  if (kind === 'online') {
-    const name = 'tela-windows-x86_64-' + await recommendedBuild() + '.zip';
-    const source = 'https://github.com/sfumato-ai/tela/releases/download/v0.5.26/';
-    const fetchFile = async (url: string) => {
-      const res = await hub.hubFetch(url,{timeoutMs:180000});
-      if (!res.ok) throw Error('Tela 下载失败 HTTP ' + res.status);
-      return res;
-    };
-    // Always obtain the trust manifest directly, even when mirroring the binary.
-    const sums = await (await fetchFile(source+'SHA256SUMS.txt')).text();
-    const expected = sums.split(/\r?\n/).map(line => line.trim().split(/\s+\*?/)).find(([,file]) => file === name)?.[0];
-    if (!expected) throw Error('SHA256SUMS.txt 中缺少 ' + name);
-    const prefix = mirror.trim().replace(/\/+$/,'');
-    const response = await fetchFile((prefix ? prefix + '/' : '') + source + name);
-    archive = path.join(dest,name);
-    const hash = createHash('sha256');
-    const reader = response.body!.getReader();
-    const fd = await fs.open(archive,'wx');
-    try {
-      for (;;) {
-        const {done,value} = await reader.read();
-        if (done) break;
-        hash.update(value);
-        await fd.writeFile(value);
-      }
-    } finally { await fd.close(); }
-    if (hash.digest('hex') !== expected.toLowerCase()) throw Error('Tela SHA256 校验不通过，已停止解压');
-  }
-  await execute('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(unpack,'utf16le').toString('base64')],
-    {windowsHide:true,env:{...process.env,NEKO_ZIP:archive,NEKO_DEST:dest}});
-  if (kind === 'online') await fs.unlink(archive);
-  const dirs = (await fs.readdir(dest,{withFileTypes:true})).filter(e => e.isDirectory());
-  try { return discoverTelaMountLayout(dest); }
-  catch (err) {
-    if (dirs.length !== 1) throw err;
-    return discoverTelaMountLayout(path.join(dest,dirs[0].name));
+  try {
+    if (kind === 'online') {
+      const name = 'tela-windows-x86_64-' + await recommendedBuild() + '.zip';
+      const source = 'https://github.com/sfumato-ai/tela/releases/download/v0.5.26/';
+      const fetchFile = async (url: string, signal?: AbortSignal) => {
+        const res = await hub.hubFetch(url,{timeoutMs:60000, signal});
+        if (!res.ok) throw Error('Tela 下载失败 HTTP ' + res.status);
+        return res;
+      };
+      // Always obtain the trust manifest directly, even when mirroring the binary.
+      const sums = await (await fetchFile(source+'SHA256SUMS.txt')).text();
+      const expected = sums.split(/\r?\n/).map(line => line.trim().split(/\s+\*?/)).find(([,file]) => file === name)?.[0];
+      if (!expected) throw Error('SHA256SUMS.txt 中缺少 ' + name);
+      let prefix = mirror.trim().replace(/\/+$/,'');
+      if (prefix && !/^https?:\/\//i.test(prefix)) prefix = 'https://' + prefix;
+      const dlCtrl = new AbortController();
+      const response = await fetchFile((prefix ? prefix + '/' : '') + source + name, dlCtrl.signal);
+      if (!response.body) throw Error('Tela 下载响应体为空');
+      archive = path.join(dest,name);
+      const hash = createHash('sha256');
+      const reader = response.body.getReader();
+      const fd = await fs.open(archive,'wx');
+      try {
+        for (;;) {
+          let stalled = false;
+          const timer = setTimeout(() => { stalled = true; dlCtrl.abort(); }, 30000);
+          let chunk: ReadableStreamReadResult<Uint8Array>;
+          try {
+            chunk = await reader.read();
+          } catch (readErr) {
+            if (stalled) throw Error('Tela 下载流 30 秒无响应，请检查网络或镜像后重试');
+            throw readErr;
+          } finally {
+            clearTimeout(timer);
+          }
+          if (chunk.done) break;
+          if (chunk.value) {
+            hash.update(chunk.value);
+            await fd.writeFile(chunk.value);
+          }
+        }
+      } finally { await fd.close(); }
+      if (hash.digest('hex') !== expected.toLowerCase()) throw Error('Tela SHA256 校验不通过，已停止解压');
+    }
+    await execute('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(unpack,'utf16le').toString('base64')],
+      {windowsHide:true,env:{...process.env,NEKO_ZIP:archive,NEKO_DEST:dest}});
+    if (kind === 'online') await fs.unlink(archive);
+    const dirs = (await fs.readdir(dest,{withFileTypes:true})).filter(e => e.isDirectory());
+    try { return discoverTelaMountLayout(dest); }
+    catch (err) {
+      if (dirs.length !== 1) throw err;
+      return discoverTelaMountLayout(path.join(dest,dirs[0].name));
+    }
+  } catch (err) {
+    await fs.rm(dest, { recursive: true, force: true }).catch(() => {});
+    throw err;
   }
 }

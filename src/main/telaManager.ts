@@ -250,6 +250,62 @@ function portNumber() {
   });
 }
 
+export interface TelaLocalLoraItem {
+  fullPath: string;
+  relativePath: string;
+  name: string;
+  rootLabel: string;
+  baseModel?: string;
+  author?: string;
+}
+
+export function listTelaLoras(c: ComfyConfig): TelaLocalLoraItem[] {
+  const modelsDir = (c.tela?.modelsDir || '').trim();
+  if (!modelsDir || !fs.existsSync(modelsDir)) return [];
+  const results: TelaLocalLoraItem[] = [];
+  const seen = new Set<string>();
+  const scanRoots: Array<{ dir: string; base: string }> = [];
+  const lorasSub = path.join(modelsDir, 'loras');
+  if (fs.existsSync(lorasSub)) {
+    scanRoots.push({ dir: lorasSub, base: lorasSub });
+  }
+  scanRoots.push({ dir: modelsDir, base: modelsDir });
+
+  const walk = (dir: string, base: string, depth: number, skipTopDirs: boolean) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth <= 0) continue;
+        if (skipTopDirs && ['vae', 'text_encoders', 'diffusion_models', 'checkpoints', 'upscale_models', 'loras'].includes(entry.name.toLowerCase())) {
+          continue;
+        }
+        walk(fullPath, base, depth - 1, false);
+      } else if (entry.isFile() && /\.safetensors$/i.test(entry.name)) {
+        const norm = path.resolve(fullPath).toLowerCase();
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        results.push({
+          fullPath: path.resolve(fullPath),
+          relativePath: path.relative(base, fullPath).replace(/\\/g, '/'),
+          name: entry.name,
+          rootLabel: 'Tela 模型目录'
+        });
+      }
+    }
+  };
+
+  for (const r of scanRoots) {
+    walk(r.dir, r.base, 3, r.dir === modelsDir);
+  }
+  return results;
+}
+
 function modelFiles(c: ComfyConfig) {
   const files: string[] = [];
   function scan(dir: string, depth: number) {

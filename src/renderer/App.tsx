@@ -329,7 +329,7 @@ export default function App() {
           window.workbench.getMcpInfo(),
           window.workbench.getSplashStartupInfo(),
           window.workbench.getSystemTheme(),
-          window.workbench.getAppVersion().catch(() => '1.4.0')
+          window.workbench.getAppVersion().catch(() => '1.6.2')
         ]);
       if (currentVer) setAppVersion(currentVer);
       void window.workbench.getVault().then(setVaultData).catch(() => {});
@@ -836,7 +836,7 @@ export default function App() {
           <div className="brand-group">
             <BrandMark size={22} />
             <span className="brand-title">猫猫工作台</span>
-            <span className="pill pill-cyan">v{appVersion || '1.4.0'}</span>
+            <span className="pill pill-cyan">v{appVersion || '1.6.2'}</span>
             {addon?.loaded && (
               <span className="pill pill-violet brand-addon-pill">
                 扩展包 · {addon.presets.length} 预设
@@ -1516,6 +1516,11 @@ export default function App() {
                 config={config}
                 addon={addon}
                 splashVideoCount={splashVideos.length}
+                initialAppUpdateInfo={appUpdateBanner}
+                onAppUpdateInfoChange={(info) => {
+                  if (info.ok && info.hasUpdate) setAppUpdateBanner(info);
+                  else if (info.ok) setAppUpdateBanner(null);
+                }}
                 onPreviewSplash={() => {
                   const next = pickRandomSplashVideo(splashVideos);
                   if (next) setActiveSplash(next);

@@ -94,8 +94,10 @@ import type {
 import { loadPrivateAddon } from './addonLoader';
 import { disposeUnifiedLibraryWorker, getUnifiedLibraryStatus, getUnifiedLibraryCategories, queryUnifiedLibrary, randomUnifiedLibrary } from './unifiedLibraryService';
 import {
+  cancelAppUpdate,
   checkAppUpdate,
   downloadAndLaunchAppUpdate,
+  getAppUpdateLiveState,
   getCurrentAppVersion,
   normalizeRepoSlug
 } from './appUpdater';
@@ -109,7 +111,7 @@ import {
   updateVaultArtwork
 } from './collectionVaultStore';
 import { bindCharacterLora } from '../shared/types';
-import { TelaManager } from './telaManager';
+import { listTelaLoras, TelaManager } from './telaManager';
 import { installTela, recommendedBuild } from './telaInstaller';
 import { ComfyManager } from './comfyManager';
 import { detectComfyDesktop, loadConfig, saveConfig } from './configStore';
@@ -1174,6 +1176,7 @@ function registerIpc(): void {
   ipcMain.handle('tela:install', (_e, kind) => installTela(kind,modelHubService,currentConfig.modelHub?.githubMirrorPrefix));
   ipcMain.handle('tela:build', () => recommendedBuild());
   ipcMain.handle('tela:status', () => telaManager.status());
+  ipcMain.handle('tela:listLoras', () => listTelaLoras(currentConfig));
   ipcMain.handle('tela:generate', (_e, req, video) => telaManager.generate(req,video));
   ipcMain.handle('tela:cancel', () => telaManager.cancel());
   ipcMain.handle('tela:free', () => telaManager.freeVram());
@@ -2688,22 +2691,28 @@ function registerIpc(): void {
 
   ipcMain.handle('appUpdate:getVersion', () => getCurrentAppVersion());
   ipcMain.handle('appUpdate:check', () => checkAppUpdate(currentConfig, modelHubService));
-  ipcMain.handle('appUpdate:download', async (_e, assetUrl: string, assetName: string) => {
-    const res = await downloadAndLaunchAppUpdate(
-      currentConfig,
-      modelHubService,
-      assetUrl,
-      assetName,
-      (p) => sendToRenderer('appUpdate:progress', p)
-    );
-    if (res.ok && res.launched) {
-      setTimeout(() => {
-        isQuitting = true;
-        app.quit();
-      }, 800);
+  ipcMain.handle('appUpdate:getProgress', () => getAppUpdateLiveState());
+  ipcMain.handle('appUpdate:cancel', () => cancelAppUpdate());
+  ipcMain.handle(
+    'appUpdate:download',
+    async (_e, assetUrl: string, assetName: string, expectedSizeBytes?: number) => {
+      const res = await downloadAndLaunchAppUpdate(
+        currentConfig,
+        modelHubService,
+        assetUrl,
+        assetName,
+        (p) => sendToRenderer('appUpdate:progress', p),
+        expectedSizeBytes
+      );
+      if (res.ok && res.launched) {
+        setTimeout(() => {
+          isQuitting = true;
+          app.quit();
+        }, 800);
+      }
+      return res;
     }
-    return res;
-  });
+  );
   ipcMain.handle('appUpdate:openReleases', (_e, url?: string) => {
     const repo = normalizeRepoSlug(currentConfig.appUpdate?.repo);
     const target =

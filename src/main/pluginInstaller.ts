@@ -296,8 +296,35 @@ export function extractZipSafely(
 }
 
 function buildGitHubUrl(config: ComfyConfig, rawUrl: string): string {
-  const mirror = (config.modelHub?.githubMirrorPrefix || '').trim().replace(/\/+$/, '');
-  return mirror ? `${mirror}/${rawUrl}` : rawUrl;
+  let mirror = (config.modelHub?.githubMirrorPrefix || '').trim().replace(/\/+$/, '');
+  if (!mirror) return rawUrl;
+  if (!/^https?:\/\//i.test(mirror)) mirror = `https://${mirror}`;
+  if (rawUrl.toLowerCase().startsWith(`${mirror.toLowerCase()}/`)) return rawUrl;
+  return `${mirror}/${rawUrl}`;
+}
+
+let k2InstallRunning = false;
+
+async function readChunkWithStallTimeout(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  stallTimeoutMs: number,
+  controller: AbortController
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  let stalled = false;
+  const timer = setTimeout(() => {
+    stalled = true;
+    controller.abort();
+  }, stallTimeoutMs);
+  try {
+    return await reader.read();
+  } catch (err) {
+    if (stalled) {
+      throw new Error(`GitHub 下载流 ${Math.round(stallTimeoutMs / 1000)} 秒无响应（连接已卡顿）`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function readK2LocalMeta(installDir: string): { version?: string; commitSha?: string; updatedAt?: string } {
@@ -426,48 +453,114 @@ export async function installK2FromGitHub(
       needsRestart: false
     };
   }
+  if (k2InstallRunning) {
+    return {
+      ok: false,
+      message: 'K2-Editorial 正在安装/更新中，请勿重复操作',
+      status: preStatus,
+      needsRestart: false
+    };
+  }
 
-  const downloadUrl = buildGitHubUrl(config, K2_GITHUB_ZIP_URL);
+  k2InstallRunning = true;
+  const mirroredUrl = buildGitHubUrl(config, K2_GITHUB_ZIP_URL);
+  const candidateUrls = mirroredUrl !== K2_GITHUB_ZIP_URL ? [mirroredUrl, K2_GITHUB_ZIP_URL] : [K2_GITHUB_ZIP_URL];
   const tempZip = path.join(os.tmpdir(), `k2_editorial_${Date.now()}.zip`);
 
   try {
+    let lastEmittedAt = 0;
+    let lastEmittedPct = 5;
     onProgress?.({
       stage: 'downloading',
       percent: 5,
       message: '正在从 GitHub 下载 Comfyui-K2-Editorial...'
     });
 
-    const res = await modelHubService.hubFetch(downloadUrl, { timeoutMs: 120000 });
-    if (!res.ok || !res.body) {
-      throw new Error(`GitHub 下载失败 (HTTP ${res.status})`);
-    }
+    let downloadedBuf: Buffer | null = null;
+    let lastErr: Error | null = null;
+    const maxAttempts = Math.max(2, candidateUrls.length + 1);
 
-    const totalBytes = Number(res.headers.get('content-length') || '0');
-    const reader = res.body.getReader();
-    const chunks: Buffer[] = [];
-    let receivedBytes = 0;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const targetUrl = candidateUrls[Math.min(attempt - 1, candidateUrls.length - 1)];
+      const attemptController = new AbortController();
+      let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+      try {
+        if (attempt > 1) {
+          onProgress?.({
+            stage: 'downloading',
+            percent: lastEmittedPct,
+            message: `正在重试下载 K2-Editorial（第 ${attempt}/${maxAttempts} 次）...`
+          });
+        }
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value && value.length > 0) {
-        const bufChunk = Buffer.from(value);
-        chunks.push(bufChunk);
-        receivedBytes += bufChunk.length;
-        const pct = totalBytes > 0
-          ? Math.min(58, 5 + Math.round((receivedBytes / totalBytes) * 53))
-          : Math.min(55, 8 + Math.round(receivedBytes / (1024 * 1024)));
-        onProgress?.({
-          stage: 'downloading',
-          percent: pct,
-          message: `正在下载 K2-Editorial (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB)...`,
-          receivedBytes,
-          totalBytes: totalBytes || undefined
+        const res = await modelHubService.hubFetch(targetUrl, {
+          timeoutMs: 30000,
+          signal: attemptController.signal
         });
+        if (!res.ok || !res.body) {
+          throw new Error(`GitHub 下载失败 (HTTP ${res.status})`);
+        }
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.startsWith('text/html') || ct.startsWith('application/xhtml') || ct.startsWith('application/json')) {
+          throw new Error(`下载源返回异常页面 (${ct.split(';')[0]})`);
+        }
+
+        const totalBytes = Number(res.headers.get('content-length') || '0');
+        reader = res.body.getReader();
+        const chunks: Buffer[] = [];
+        let receivedBytes = 0;
+
+        while (true) {
+          const { done, value } = await readChunkWithStallTimeout(reader, 25000, attemptController);
+          if (done) break;
+          if (value && value.length > 0) {
+            const bufChunk = Buffer.from(value);
+            chunks.push(bufChunk);
+            receivedBytes += bufChunk.length;
+            const rawPct =
+              totalBytes > 0
+                ? Math.min(58, 5 + Math.round((receivedBytes / totalBytes) * 53))
+                : Math.min(55, 8 + Math.round(receivedBytes / (1024 * 1024)));
+            const pct = Math.max(lastEmittedPct, rawPct);
+            const now = Date.now();
+            if (now - lastEmittedAt >= 180 || (pct > lastEmittedPct && now - lastEmittedAt >= 80)) {
+              lastEmittedAt = now;
+              lastEmittedPct = pct;
+              onProgress?.({
+                stage: 'downloading',
+                percent: pct,
+                message: `正在下载 K2-Editorial (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB)...`,
+                receivedBytes,
+                totalBytes: totalBytes || undefined
+              });
+            }
+          }
+        }
+
+        if (totalBytes > 0 && receivedBytes < totalBytes) {
+          throw new Error('K2-Editorial 下载流提前断开');
+        }
+        const combined = Buffer.concat(chunks);
+        if (combined.length < 4 || combined[0] !== 0x50 || combined[1] !== 0x4b) {
+          throw new Error('下载内容不是有效的 ZIP 压缩包');
+        }
+        downloadedBuf = combined;
+        break;
+      } catch (err) {
+        try {
+          await reader?.cancel();
+        } catch {
+          // ignore
+        }
+        lastErr = err instanceof Error ? err : new Error(String(err));
       }
     }
 
-    fs.writeFileSync(tempZip, Buffer.concat(chunks));
+    if (!downloadedBuf) {
+      throw lastErr || new Error('GitHub 下载失败');
+    }
+
+    fs.writeFileSync(tempZip, downloadedBuf);
 
     onProgress?.({
       stage: 'extracting',
@@ -522,6 +615,7 @@ export async function installK2FromGitHub(
       needsRestart: false
     };
   } finally {
+    k2InstallRunning = false;
     if (fs.existsSync(tempZip)) {
       try {
         fs.unlinkSync(tempZip);

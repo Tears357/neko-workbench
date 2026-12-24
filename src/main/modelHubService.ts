@@ -935,45 +935,133 @@ export class ModelHubService {
         targetUrl = `${targetUrl}${sep}token=${encodeURIComponent(cfg.civitaiApiKey)}`;
       }
 
-      const res = await this.hubFetch(targetUrl, {
-        headers,
-        signal: controller.signal,
-        timeoutMs: 1800000
-      });
-      if (!res.ok || !res.body) {
-        throw new Error(`下载失败 HTTP ${res.status}`);
-      }
+      const streamController = new AbortController();
+      const onUserAbort = () => streamController.abort();
+      controller.signal.addEventListener('abort', onUserAbort, { once: true });
+      let ws: fs.WriteStream | null = null;
+      let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+      let streamError: Error | null = null;
 
-      const contentLen = Number(res.headers.get('content-length') || '0');
-      if (contentLen > 0) task.totalBytes = contentLen;
+      try {
+        const res = await this.hubFetch(targetUrl, {
+          headers,
+          signal: streamController.signal,
+          timeoutMs: 60000
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`下载失败 HTTP ${res.status}`);
+        }
 
-      const ws = fs.createWriteStream(partPath);
-      const reader = res.body.getReader();
-      let lastEmit = Date.now();
-      let lastBytes = 0;
+        const contentLen = Number(res.headers.get('content-length') || '0');
+        if (contentLen > 0) task.totalBytes = contentLen;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          ws.write(Buffer.from(value));
-          task.receivedBytes += value.byteLength;
-          const now = Date.now();
-          if (now - lastEmit >= 250) {
-            const dt = (now - lastEmit) / 1000;
-            task.speedBytesPerSec = dt > 0 ? Math.round((task.receivedBytes - lastBytes) / dt) : 0;
-            lastEmit = now;
-            lastBytes = task.receivedBytes;
-            this.onTaskUpdateFn({ ...task });
+        ws = fs.createWriteStream(partPath);
+        ws.on('error', (err) => {
+          streamError = err instanceof Error ? err : new Error(String(err));
+        });
+        reader = res.body.getReader();
+        let lastEmit = Date.now();
+        let lastBytes = 0;
+
+        while (true) {
+          if (streamError) throw streamError;
+          let stalled = false;
+          const stallTimer = setTimeout(() => {
+            stalled = true;
+            streamController.abort();
+          }, 45000);
+          let readRes: ReadableStreamReadResult<Uint8Array>;
+          try {
+            readRes = await reader.read();
+          } catch (readErr) {
+            if (stalled && !controller.signal.aborted) {
+              throw new Error('模型下载流 45 秒无数据响应（连接已卡顿）');
+            }
+            throw readErr;
+          } finally {
+            clearTimeout(stallTimer);
+          }
+
+          if (readRes.done) break;
+          if (readRes.value) {
+            const buf = Buffer.from(readRes.value);
+            if (streamError) throw streamError;
+            if (!ws.write(buf)) {
+              await new Promise<void>((resolve, reject) => {
+                const stream = ws!;
+                const onDrain = () => {
+                  cleanup();
+                  resolve();
+                };
+                const onErr = (err: Error) => {
+                  cleanup();
+                  reject(err);
+                };
+                const onClose = () => {
+                  cleanup();
+                  reject(streamError || new Error('写入模型文件流意外关闭'));
+                };
+                const cleanup = () => {
+                  stream.off('drain', onDrain);
+                  stream.off('error', onErr);
+                  stream.off('close', onClose);
+                };
+                stream.once('drain', onDrain);
+                stream.once('error', onErr);
+                stream.once('close', onClose);
+              });
+            }
+            task.receivedBytes += buf.byteLength;
+            const now = Date.now();
+            if (now - lastEmit >= 250) {
+              const dt = (now - lastEmit) / 1000;
+              task.speedBytesPerSec = dt > 0 ? Math.round((task.receivedBytes - lastBytes) / dt) : 0;
+              lastEmit = now;
+              lastBytes = task.receivedBytes;
+              this.onTaskUpdateFn({ ...task });
+            }
           }
         }
-      }
 
-      await new Promise<void>((resolve, reject) => {
-        ws.on('finish', () => resolve());
-        ws.on('error', reject);
-        ws.end();
-      });
+        await new Promise<void>((resolve, reject) => {
+          const stream = ws!;
+          const onClose = () => {
+            stream.off('error', onErr);
+            if (streamError) reject(streamError);
+            else resolve();
+          };
+          const onErr = (err: Error) => {
+            stream.off('close', onClose);
+            reject(err);
+          };
+          stream.once('close', onClose);
+          stream.once('error', onErr);
+          stream.end();
+        });
+        ws = null;
+      } catch (innerErr) {
+        try {
+          await reader?.cancel();
+        } catch {
+          // ignore
+        }
+        if (ws && !ws.closed && !ws.destroyed) {
+          await new Promise<void>((resolve) => {
+            const stream = ws!;
+            const done = () => {
+              stream.off('close', done);
+              stream.off('error', done);
+              resolve();
+            };
+            stream.once('close', done);
+            stream.once('error', done);
+            stream.destroy();
+          });
+        }
+        throw innerErr;
+      } finally {
+        controller.signal.removeEventListener('abort', onUserAbort);
+      }
 
       if (fs.existsSync(task.destPath)) {
         fs.unlinkSync(task.destPath);

@@ -1192,12 +1192,22 @@ export interface AppUpdateInfo {
 }
 
 export interface AppUpdateProgress {
-  stage: 'downloading' | 'launching' | 'done' | 'error';
+  stage: 'checking' | 'downloading' | 'launching' | 'done' | 'error' | 'canceled';
   percent: number;
   message: string;
   receivedBytes?: number;
   totalBytes?: number;
+  speedBytesPerSec?: number;
   filePath?: string;
+  taskId?: string;
+  seq?: number;
+  attempt?: number;
+  maxAttempts?: number;
+}
+
+export interface AppUpdateLiveState {
+  downloading: boolean;
+  progress: AppUpdateProgress | null;
 }
 
 export interface AppUpdateDownloadResult {
