@@ -1,5 +1,47 @@
 # Changelog
 
+## v1.7.0（2026-12-25）
+- **创作页工作流多选导入与「最近导入」扩容至 200 条（对应 PR #7，`index.ts`, `preload/index.ts`, `draftStore.ts`, `userPresetStore.ts`, `StudioView.tsx`, `styles.css`）**：
+  - 新增 `workflow:pickFiles` IPC 支持一次多选导入多个 ComfyUI `.json` 工作流，批量仅登记路径并只解析打开最后一个文件，避免多次同步扫盘阻塞主进程；原 `workflow:pickFile` 单选接口原样保留给社区投稿页。
+  - 双端 `MAX_RECENT_IMPORTED` 由 `12` 同步扩容至 `200`，并为 `.recent-imported-section .preset-strip` 增加 `max-height: 132px; overflow-y: auto;` 内部滚动限高保护。
+- **社区大厅收录「MOSS 七槽·复刻原图 16:9 真4K」工作流（对应 PR #13 社区内容，`recipes/`）**：
+  - 新增社区工作流文件、预览图与 `recipes/index.json` 条目（保留现有 `scripts/merge-recipe-issue.mjs` 三分流逻辑不回退）。
+- **Tela 视频工作室三档音频控制与接力中断保底提示（`types.ts`, `telaManager.ts`, `index.ts`, `preload/index.ts`, `mcpServer.ts`, `TelaStudioPanel.tsx`）**：
+  - 开放 Tela 原生 `--audio` 三档模式：**静音直出（`none`，界面默认推荐，省显存/提速并避开低步数音频杂音）**、**原生生成（`generate`）** 与 **外挂本地音频（`file`，可选截取秒段）**，同步适配 `verifyMedia` 与 `concatRelayClips` 静音拼接，并在 MCP `tela_generate_video` 暴露可选 `audioMode` / `audioPath` / `audioRange` 参数。
+  - `3×5s` 尾帧接力中途失败或取消时，在报错信息中附带已完成并落盘的前序片段路径，方便直接定位查看。
+- **工坊资料库性能优化与「模糊包含 / 精确指定」双模式搜索（`unifiedLibraryService.ts`, `CreativeHubView.tsx`, `types.ts`）**：
+  - 修复挂载大型 SQLite `.db`（~50 万条）时一次渲染 12,071 个分类按钮及 `libType='all'` 全表排序导致的 3～5 秒卡顿：分类列表按 `(type, rating)` 内存缓存并限幅返回前 `150` 项（支持分类名实时过滤），拆解分类与分页请求避免翻页重复拉分类，`libType='all'` 浅分页改走按 `lib_type` 索引 Top-K 归并（实测 `3.3 ms` vs `291.3 ms`，提速 `88.9x`），并缓存 `meta` 状态统计。
+  - 新增「模糊包含（空格多关键词）/ 精确指定（完整名称 / Tag / 别名 / 系列）」双模式搜索开关。
+- **全局 LoRA 与长下拉框搜索升级（新增 `SearchableSelect.tsx`，接入 `StudioView.tsx`, `DynamicNodeModules.tsx`, `BatchSweepModal.tsx`, `VaultCharactersTab.tsx`）**：
+  - 为 MOSS 加速节点 / 单 LoRA 节点（`LoraLoader` / `LoraLoaderModelOnly`）、LoRA 串联面板卡片内切换下拉、核心模型/底模/CLIP/VAE、缺失模型替换、自适应扩展节点长列表、批测页及收藏室角色绑定 LoRA 全面接入多关键词即时搜索。
+- **画廊 A/B 滑块对比支持放大平移与全屏对比，并修复自定义目录锁定（`GalleryView.tsx`, `App.tsx`, `types.ts`, `styles.css`）**：
+  - A/B 对比视图新增滚轮与快捷按钮 `100%～500%` 缩放、放大态拖图平移（拖中间分割线随时调对比位置，裁剪严格与分割线像素对齐）及全屏 A/B 对比弹窗。
+  - 新增 `gallerySource` 配置项与 `localStorage` 双重持久化，切页/重启稳定锁定自定义存放目录并显示「已锁定自定义」状态标识。
+- **收藏室角色立牌与 K2 选角缩略图修复（`VaultCharactersTab.tsx`, `k2EditorialService.ts`, `crystal-evolution.css`）**：
+  - 补齐缺失的 `.standee-select-check` 与 `.vault-batch-bar` 样式，修正立牌舞台溢出裁剪与人像顶部居中对齐（`object-position: center top`），为失效缩略图提供水晶首字头像回退显示。
+  - 修复 `resolveK2ThumbPath()` 未回退检索 `thumbs/anima/` 导致部分角色（如荧、银狼、云璃、流萤、火花等）在选角弹窗中 404 破图的问题，弹窗卡片同步接入 `StandeeThumb` 兜底组件。
+- **界面布局与网络代理入口优化（`App.tsx`, `SettingsView.tsx`, `ModelsView.tsx`, `styles.css`）**：
+  - 「设置」页顶部新增交互式「网络与代理节点设置」卡片，支持一键切换系统代理/直连/自定义节点（Clash/Mihomo/v2rayN）及国内分流开关，并与「模型 → 代理节点与下载队列」双向同步、一键直达测速。
+  - 移除顶栏 `.topbar-stop` 负边距并调整响应式断点，避免「原生画布」按钮被「停止」按钮裁切遮挡；修复壁纸路径失效时左上角显示 `background` 破图文字；为模型页右侧详情栏增加底部留白，避免按钮被右下角「猫猫助手」挂件遮挡。
+- **MCP 一键接入新增 OpenAI Codex 与 Grok Bot Desktop（`mcpClientInstaller.ts`, `SettingsView.tsx`, `GuideModal.tsx`, `types.ts`）**：
+  - 新增 OpenAI Codex（自动备份并写入 `~/.codex/config.toml` + 安装闭环调试技能 `~/.codex/skills/neko-workbench/SKILL.md`）。
+  - 新增 Grok Bot Desktop 适配卡片：提供预置 `executionTarget: "desktop"` 的 HTTP 直连 JSON 与 Stdio JSON 一键复制（不篡改 `~/.grokbot/settings.json`）。
+- **ComfyUI 原生视频超分修复与内置预设（`index.ts`, `builtinPresetStore.ts`, `build/builtin-workflows/SeedVR2-本地视频2倍超分.json`）**：
+  - `upscale:run` 视频超分优先通过 `/upload/image` 上传至当前 ComfyUI 实际 `input` 目录（避免多实例路径不一致报 `Value not in list`），并将视频时序分块调整为 `temporal_size: 16 / temporal_overlap: 4` 与 `SeedVR2TemporalChunk temporal_overlap: 1` 适配 8G 显存。
+  - 新增内置预设「原生SeedVR2 本地视频2倍超分」（零第三方插件，自动保留原音轨）。
+- **Tela 独立 RelayVSR x2 视频超分与全模式耗时显示（`telaManager.ts`, `TelaStudioPanel.tsx`, `GalleryView.tsx`, `App.tsx`, `index.ts`, `preload/index.ts`, `types.ts`）**：
+  - 新增 Tela「独立超分 (RelayVSR)」模式与 `tela:pickVideo` 文件选择接口，画廊视频详情页新增「⚡ Tela RelayVSR 超分」直达按钮；自动探测 RelayVSR 主模型与 Flash VAE，并在输出静音时无损回填源视频音轨。
+  - 全模式（生成 / 接力 / 独立超分）补齐运行中实时计时（`已耗时 MM:SS`）与完成耗时胶囊（`⏱ 耗时 ...`）。
+- **Linux `pacman` 打包支持与多文件拖拽批量导入（对应 PR #8，`package.json`, `README.md`, `App.tsx`, `StudioView.tsx`）**：
+  - 新增 `npm run dist:linux` 构建脚本与 `pacman` 目标配置（保持项目自定义非商业许可不变）。
+  - 支持直接拖拽多个工作流 `.json` 进入窗口批量收录至「最近导入」（仅解析打开最后一个文件并即时刷新芯片栏）。
+- **视频 AI 配乐内置预设与 Tela 无损替换配乐（`build/builtin-workflows/ACE-Step1.5-视频AI配乐合成.json`, `builtinPresetStore.ts`, `workflowCompiler.ts`, `telaManager.ts`, `TelaStudioPanel.tsx`）**：
+  - 新增内置原生节点预设「ACE-Step 1.5 视频AI配乐合成」（零第三方插件，按视频时长自动裁剪对齐）。
+  - 新增 `tela:muxAudio` 接口与成片栏「替换配乐」按钮，基于 `-c:v copy` 毫秒级无损回填本地音频。
+- **修复跨家族底模/LoRA 误报与阻止提交问题（`baseModelClassifier.ts`, `StudioView.tsx`）**：
+  - 优先按目录归属（如 `MOSS\` / `moss_pool\`）与扫描元数据 `baseModel` 判定模型家族，修正 `_moss_` / `AnimaStyle_MOSS_Base` / `moss_anima_pure_text_slider` 等命名被正则误判为 `anima` 的问题。
+  - 将跨家族提示调整为非阻塞琥珀色警告（「疑似跨家族混搭，仅供参考，不阻止提交」），并保留「一键回滚至工作流默认底模/CLIP」按钮。
+
 ## v1.6.2（2026-12-24）
 - **内置 GitHub 更新器稳定性重构 (`appUpdater.ts`, `index.ts`, `preload/index.ts`, `types.ts`, `App.tsx`, `SettingsView.tsx`)**：
   - 新增单任务并发锁、切页活态进度恢复与「取消下载」按钮，彻底解决切页后重复触发导致双流竞争与进度条来回跳动的问题。

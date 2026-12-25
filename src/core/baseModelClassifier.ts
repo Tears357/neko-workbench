@@ -28,11 +28,12 @@ export const BUILTIN_BASE_MODEL_LABELS: string[] = [
 ];
 
 const QWEN_IMAGE_21 = /qwen[-_\s]?(?:image[-_\s]?)?2\.?1|\bqwen3vl_8b_w4a8\b/i;
+const MOSS_PATTERN = /(?:^|[\s/\\_.-])moss(?:[\s/\\_.-]|$)|moss[-_]?image|moss25d/i;
 
 const BUILTIN_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
-  { label: 'Anima', pattern: /\banima\b|anima[-_\s]?(?:base|2\.?9|v\d|turbo|preview)/i },
   { label: 'Krea2 / Kroma', pattern: /krea[-_\s]?2|krea2|\bkrea\b|kroma/i },
-  { label: 'MOSS', pattern: /\bmoss\b|moss[-_]?image|moss25d/i },
+  { label: 'MOSS', pattern: MOSS_PATTERN },
+  { label: 'Anima', pattern: /\banima\b|anima[-_\s]?(?:base|2\.?9|v\d|turbo|preview)/i },
   { label: 'MiniMax H3', pattern: /minimax[-_\s]?h3|\bh3[-_](?:fl2v|hybrid|ref2va|edit|flex)|pika_h3/i },
   { label: 'Qwen-Image-2.1', pattern: QWEN_IMAGE_21 },
   { label: 'Qwen-Image', pattern: /qwen[-_\s]?image|qwen[-_\s]?vl/i },
@@ -137,12 +138,39 @@ export function mapBaseModelToFamily(baseModel: string): string {
     .replace(/^-+|-+$/g, '') || 'generic';
 }
 
+export function inferFolderFamilyKey(relativePath: string): string {
+  const clean = String(relativePath || '').replace(/\\/g, '/').trim();
+  const slashIdx = clean.lastIndexOf('/');
+  if (slashIdx <= 0) return 'unknown';
+  const dirPart = clean.slice(0, slashIdx).toLowerCase();
+  const segments = dirPart.split('/').filter(Boolean);
+  for (const seg of segments) {
+    if (/(?:^|[-_\s])(krea2?|kroma)(?:$|[-_\s])/i.test(seg)) return 'krea2';
+    if (/(?:^|[-_\s])moss(?:$|[-_\s]|[-_](?:pool|neko|thevelia|lora|image|sft))/i.test(seg)) return 'moss';
+    if (/(?:^|[-_\s])anima(?:$|[-_\s])/i.test(seg)) return 'anima';
+    if (/(?:^|[-_\s])flux\.?[12]?(?:$|[-_\s])/i.test(seg) || seg === 'klein') return 'flux';
+    if (QWEN_IMAGE_21.test(seg)) return 'qwen21';
+    if (seg === 'qwen' || /qwen[-_\s]?image|qwen[-_\s]?vl/i.test(seg)) return 'qwen';
+    if (/z[-_\s]?image|zimage/i.test(seg)) return 'zimage';
+    if (/illustrious|ilxl|noobai|pony|sdxl/i.test(seg)) return 'sdxl';
+    if (/sd3\.?5|sd3_/i.test(seg)) return 'sd35';
+    if (/sd1\.?5|sd15/i.test(seg)) return 'sd15';
+    if (/^wan2|^wan[-_.]?2/i.test(seg)) return 'wan';
+    if (/^ltx/i.test(seg)) return 'ltx';
+    if (/hunyuan/i.test(seg)) return 'hunyuan';
+    if (/minimax[-_\s]?h3|^h3$/i.test(seg)) return 'h3';
+  }
+  return 'unknown';
+}
+
 export function inferModelFamilyKey(filenameOrLabel: string): string {
   const clean = String(filenameOrLabel || '').trim();
   if (!clean) return 'unknown';
+  const folderFamily = inferFolderFamilyKey(clean);
+  if (folderFamily !== 'unknown') return folderFamily;
   const low = clean.toLowerCase();
   if (/krea[-_\s]?2|krea2|\bkrea\b|kroma/i.test(low)) return 'krea2';
-  if (/\bmoss\b|moss[-_]?image|moss25d/i.test(low)) return 'moss';
+  if (MOSS_PATTERN.test(low)) return 'moss';
   if (/\banima\b|anima[-_\s]?(?:base|2\.?9|v\d|turbo|preview)/i.test(low)) return 'anima';
   if (/\bflux\b|flux\.?1|flux\.?2|flux2|klein|schnell|kontext/i.test(low)) return 'flux';
   if (QWEN_IMAGE_21.test(low)) return 'qwen21';

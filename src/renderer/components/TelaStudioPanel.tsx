@@ -17,7 +17,7 @@ import type { ComfyConfig, ModelScanResult, TelaConfig, TelaRequest } from '../.
 import { PrivacyMedia } from './PrivacyMedia';
 import { playCompletionSound, PrecisionSlider, ToggleSwitch, toMediaUrl } from './ui';
 
-type Source = { mode: 'fl2va' | 'ref2va'; path: string };
+type Source = { mode: 'fl2va' | 'ref2va' | 'upscale'; path: string };
 type MountProps = { config: ComfyConfig; saved: (c: ComfyConfig) => void };
 const api = window.workbench;
 const fields = {
@@ -107,8 +107,24 @@ const MODE_OPTIONS: Array<{ id: TelaRequest['mode']; label: string }> = [
   { id: 't2va', label: '文生视频 (T2VA)' },
   { id: 'fl2va', label: '首帧极速 (路线 B)' },
   { id: 'ref2va', label: '跨比例参考 (路线 A)' },
-  { id: 'relay', label: '尾帧接力 (3×5s)' }
+  { id: 'relay', label: '尾帧接力 (3×5s)' },
+  { id: 'upscale', label: '独立超分 (RelayVSR)' }
 ];
+
+function formatElapsedMs(ms: number): string {
+  const safe = Math.max(0, ms);
+  if (safe < 60000) return `${(safe / 1000).toFixed(1)}s`;
+  const totalSec = Math.round(safe / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}分${String(s).padStart(2, '0')}秒`;
+}
+
+function formatTimerSec(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
 
 const PRESET_CARDS: Array<{
   id: 'preview' | 'default' | 'stream' | 'hd';
@@ -289,6 +305,9 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
   const [size, setSize] = useState<[number, number]>([864, 480]);
   const [durationSec, setDurationSec] = useState(5);
   const [upscale, setUpscale] = useState(false);
+  const [audioMode, setAudioMode] = useState<'none' | 'generate' | 'file'>('none');
+  const [audioPath, setAudioPath] = useState('');
+  const [audioRange, setAudioRange] = useState('');
   const [loras, setLoras] = useState<TelaLora[]>([]);
   const [telaLocalLoras, setTelaLocalLoras] = useState<TelaLoraEntry[]>([]);
   useEffect(() => {
@@ -324,12 +343,29 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
   const [busy, setBusy] = useState(false);
   const [video, setVideo] = useState('');
   const [videoMeta, setVideoMeta] = useState('');
+  const [inputVideo, setInputVideo] = useState('');
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [lastElapsedMs, setLastElapsedMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!busy) return;
+    const startMs = Date.now();
+    setElapsedSec(0);
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startMs) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
 
   useEffect(() => {
     if (source) {
       setMode(source.mode);
-      setImage(source.path);
-      setImageDims(null);
+      if (source.mode === 'upscale') {
+        setInputVideo(source.path);
+      } else {
+        setImage(source.path);
+        setImageDims(null);
+      }
     }
   }, [source]);
   useEffect(() => api.onTelaProgress((msg) => {
@@ -359,8 +395,13 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
   const progressPct = progressMatch ? Math.min(100, Math.max(0, Number(progressMatch[1]))) : (busy ? 8 : 0);
   const privacyMasked = locked || (config.privacy?.maskMode ?? 'off') !== 'off';
   const privacyMode = config.privacy?.maskMode || 'veil';
+  const isUpscaleMode = mode === 'upscale';
   const needsImage = mode === 'fl2va' || mode === 'ref2va';
-  const canGenerate = Boolean(prompt.trim()) && (!needsImage || Boolean(image));
+  const canGenerate = isUpscaleMode
+    ? Boolean(inputVideo)
+    : Boolean(prompt.trim()) &&
+      (!needsImage || Boolean(image)) &&
+      (audioMode !== 'file' || Boolean(audioPath));
   const refBadgeText = mode === 'ref2va'
     ? '已生效 · 将作为 --ref 跨比例参考图直出目标画幅'
     : mode === 'fl2va'
@@ -373,6 +414,10 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
     const p = api.getPathForFile(file);
+    if (isUpscaleMode) {
+      if (p && /\.(mp4|mov|mkv|webm|avi)$/i.test(p)) setInputVideo(p);
+      return;
+    }
     if (p && /\.(png|jpe?g|webp|bmp)$/i.test(p)) {
       setImage(p);
       setImageDims(null);
@@ -382,24 +427,41 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
   async function generate(continueFrom?: string) {
     setBusy(true);
     setErrorText('');
-    setStatus('准备提交到 Tela 引擎…');
+    setLastElapsedMs(null);
+    setStatus(isUpscaleMode && !continueFrom ? '准备提交到 RelayVSR 独立超分…' : '准备提交到 Tela 引擎…');
+    const clientStartMs = Date.now();
     try {
-      const result = await api.telaGenerate({
-        mode: continueFrom ? 'fl2va' : mode,
-        firstFrame: image || undefined,
-        refImage: image || undefined,
-        prompt,
-        preset,
-        loras: activeLoras.map(({ path, weight, mode }) => ({ path, weight, mode })),
-        width: aligned[0],
-        height: aligned[1],
-        durationSec: mode === 'relay' && !continueFrom ? 5 : durationSec,
-        enableRelayVsr: upscale
-      }, continueFrom);
+      const result = await api.telaGenerate(
+        isUpscaleMode && !continueFrom
+          ? {
+              mode: 'upscale',
+              prompt: '',
+              inputVideo,
+              preset: preset === 'stream' ? 'stream' : 'default'
+            }
+          : {
+              mode: continueFrom ? 'fl2va' : mode,
+              firstFrame: image || undefined,
+              refImage: image || undefined,
+              prompt,
+              preset,
+              loras: activeLoras.map(({ path, weight, mode }) => ({ path, weight, mode })),
+              width: aligned[0],
+              height: aligned[1],
+              durationSec: mode === 'relay' && !continueFrom ? 5 : durationSec,
+              enableRelayVsr: upscale,
+              audioMode,
+              audioPath: audioMode === 'file' ? audioPath : undefined,
+              audioRange: audioMode === 'file' && audioRange.trim() ? audioRange.trim() : undefined
+            },
+        continueFrom
+      );
+      const elapsed = typeof result.elapsedMs === 'number' ? result.elapsedMs : (Date.now() - clientStartMs);
+      setLastElapsedMs(elapsed);
       setVideo(result.videoPath);
-      const summary = `${result.width}×${result.height} · ${result.fps} fps · ${result.duration.toFixed(2)} s · 音视频已核验`;
+      const summary = `${result.width}×${result.height} · ${result.fps.toFixed(result.fps % 1 ? 1 : 0)} fps · ${result.duration.toFixed(2)} s · ${result.hasAudio ? '音视频已核验' : '静音视频已核验'}`;
       setVideoMeta(summary);
-      setStatus(summary);
+      setStatus(`${summary} · 耗时 ${formatElapsedMs(elapsed)}`);
       const s = config.completionSound;
       if (s?.enabled !== false) playCompletionSound(s?.tone, s?.volume);
     } catch (e) {
@@ -448,8 +510,73 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
           </div>
         </div>
 
+        {/* 独立超分模式（RelayVSR x2） */}
+        {isUpscaleMode && (
+          <>
+            <div className="tela-section">
+              <div className="tela-section-title">
+                <span>待超分视频（MP4 / MOV / MKV / WebM / AVI）</span>
+                <span className="pill pill-cyan">RelayVSR x2</span>
+              </div>
+              <div
+                className={`tela-ref-card ${inputVideo ? 'filled' : ''} ${dragOver ? 'dragover' : ''}`}
+                onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={handleDrop}
+              >
+                {inputVideo ? (
+                  <div className="tela-ref-meta" style={{ padding: 6 }}>
+                    <div className="tela-ref-name" title={inputVideo}>{inputVideo.split(/[\\/]/).pop()}</div>
+                    <div className="tela-ref-badge">
+                      <CheckCircle2 size={13} />
+                      <span>已选择待超分视频 · 完成后自动保留原音轨</span>
+                    </div>
+                    <div className="tela-row" style={{ marginTop: 4 }}>
+                      <button type="button" className="btn btn-sm" onClick={async () => {
+                        const picked = await api.telaPickVideo();
+                        if (picked) setInputVideo(picked);
+                      }}>更换视频</button>
+                      <button type="button" className="btn btn-sm" onClick={() => setInputVideo('')}>
+                        <Trash2 size={12} /> 清除
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="tela-ref-empty">
+                    <Film size={20} color="#7c3aed" />
+                    <span>点击选择或直接拖入待超分的本地视频文件</span>
+                    <button type="button" className="btn btn-sm" onClick={async () => {
+                      const picked = await api.telaPickVideo();
+                      if (picked) setInputVideo(picked);
+                    }}>
+                      选择本地视频
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="tela-section">
+              <div className="tela-section-title">
+                <span>显存预算档位</span>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>自动调用 Flash VAE</span>
+              </div>
+              <div className="tela-row">
+                <button type="button" className="tela-chip" aria-pressed={preset === 'stream'} onClick={() => setPreset('stream')}>
+                  3GB 稳妥流式（低内存友好）
+                </button>
+                <button type="button" className="tela-chip" aria-pressed={preset !== 'stream'} onClick={() => setPreset('default')}>
+                  4GB 标准档
+                </button>
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                需在 Tela 模型目录放置 <code>relayvsr_x2_lightx2v_int8_convrot.safetensors</code> 与 <code>relayvsr_flash_vae_x2_fp32.safetensors</code>；独立超分不挂载 H3 提示词或 LoRA。
+              </div>
+            </div>
+          </>
+        )}
+
         {/* 图片参考 / 首帧可视化预览卡片 */}
-        {mode !== 't2va' && (
+        {!isUpscaleMode && mode !== 't2va' && (
           <div className="tela-section">
             <div className="tela-section-title">
               <span>{mode === 'ref2va' ? '参考图（跨比例重绘构图）' : mode === 'fl2va' ? '首帧图（锁死第 0 帧）' : '接力起始首帧（可选）'}</span>
@@ -522,6 +649,7 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
         )}
 
         {/* 预设档位卡片 */}
+        {!isUpscaleMode && (
         <div className="tela-section">
           <div className="tela-section-title">
             <span>性能与显存档位</span>
@@ -565,11 +693,15 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
             </label>
           )}
         </div>
+        )}
 
+        {!isUpscaleMode && (
         <TelaLoraPanel loraItems={mergedLoras} favorites={config.favoriteLoras} onFavorite={onFavorite}
           rows={loras} change={setLoras} />
+        )}
 
         {/* 分辨率与时长 */}
+        {!isUpscaleMode && (
         <div className="tela-section">
           <div className="tela-section-title">
             <span>画面尺寸与时长</span>
@@ -608,10 +740,53 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
             ))}
             {mode === 'relay' && <span className="pill pill-cyan">接力固定 3×5s</span>}
           </div>
+          <div className="tela-row" style={{ flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>音频</span>
+            {([
+              ['none', '静音直出（推荐）'],
+              ['generate', '原生生成'],
+              ['file', '外挂音频']
+            ] as const).map(([id, label]) => (
+              <button type="button" key={id} className="tela-chip"
+                aria-pressed={audioMode === id}
+                onClick={() => setAudioMode(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {audioMode === 'file' && (
+            <div className="tela-row" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-sm" onClick={async () => {
+                const picked = await api.telaPickAudio();
+                if (picked) setAudioPath(picked);
+              }}>
+                {audioPath ? '更换音频' : '选择本地音频'}
+              </button>
+              {audioPath && (
+                <>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }} title={audioPath}>
+                    {audioPath.split(/[\\/]/).pop()}
+                  </span>
+                  <input
+                    className="input"
+                    style={{ width: 145 }}
+                    placeholder="截取秒段（如 0-5）"
+                    value={audioRange}
+                    onChange={e => setAudioRange(e.target.value)}
+                  />
+                  <button type="button" className="btn btn-sm" onClick={() => { setAudioPath(''); setAudioRange(''); }}>
+                    <Trash2 size={12} /> 清除
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
+        )}
 
 
         {/* 提示词与结构化生成器 */}
+        {!isUpscaleMode && (
         <div className="tela-section">
           <div className="tela-section-title">
             <span>提示词（推荐结构化长描述 + 音效）</span>
@@ -632,24 +807,32 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
           <textarea className="input" rows={5} placeholder="描述画面、镜头运动、人物动作与同步声音设计…"
             value={prompt} onChange={e => setPrompt(e.target.value)} />
         </div>
+        )}
       </div>
 
       {/* 固定底部操作栏（永远不被裁切） */}
       <div className="tela-action-bar">
         <span className="tela-action-meta">
-          {mode === 'ref2va' ? 'Ref2VA 8步' : preset === 'preview' ? 'DWD 2步' : preset === 'turbo' ? 'Turbo 8步' : 'DWD 4步'}
-          {' · '}{outWidth}×{outHeight}{' · '}{effectiveSec}s
-          {activeLoras.length > 0 && ' · LoRA ' + activeLoras.length + ' 支'}
+          {isUpscaleMode
+            ? `RelayVSR ×2 · ${preset === 'stream' ? '3GB 流式' : '4GB 标准'} · 自动保音轨`
+            : <>
+                {mode === 'ref2va' ? 'Ref2VA 8步' : preset === 'preview' ? 'DWD 2步' : preset === 'turbo' ? 'Turbo 8步' : 'DWD 4步'}
+                {' · '}{outWidth}×{outHeight}{' · '}{effectiveSec}s
+                {' · '}{audioMode === 'none' ? '静音' : audioMode === 'file' ? '外挂音轨' : '原生音频'}
+                {activeLoras.length > 0 && ' · LoRA ' + activeLoras.length + ' 支'}
+              </>}
         </span>
         {busy ? (
           <button type="button" className="btn" onClick={() => void api.telaCancel()}>
-            <Square size={13} /> 取消生成
+            <Square size={13} /> 取消生成（{formatTimerSec(elapsedSec)}）
           </button>
         ) : (
           <button type="button" className="btn btn-primary" disabled={!canGenerate}
-            title={!prompt.trim() ? '请先填写提示词' : needsImage && !image ? '请先选择参考图或首帧' : undefined}
+            title={isUpscaleMode
+              ? (!inputVideo ? '请先选择待超分的本地视频' : undefined)
+              : (!prompt.trim() ? '请先填写提示词' : needsImage && !image ? '请先选择参考图或首帧' : audioMode === 'file' && !audioPath ? '请先选择外挂音频文件' : undefined)}
             onClick={() => void generate()}>
-            <Play size={14} /> 生成 {effectiveSec} 秒有声视频
+            <Play size={14} /> {isUpscaleMode ? '开始 RelayVSR x2 视频超分' : `生成 ${effectiveSec} 秒${audioMode === 'none' ? '静音' : '有声'}视频`}
           </button>
         )}
       </div>
@@ -663,6 +846,7 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
           成片预览
         </span>
         <div className="tela-row">
+          {lastElapsedMs !== null && <span className="pill pill-cyan tabular">⏱ 耗时 {formatElapsedMs(lastElapsedMs)}</span>}
           {videoMeta && <span className="pill pill-emerald">{videoMeta}</span>}
           {video && (
             <button type="button" className="btn btn-sm" onClick={() => void api.revealGalleryFile(video)}>
@@ -677,14 +861,15 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
           <div className="tela-progress-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 600 }}>
               <span>{status || '正在推理中…'}</span>
-              <span className="tabular">{progressPct}%</span>
+              <span className="tabular">已耗时 {formatTimerSec(elapsedSec)} · {progressPct}%</span>
             </div>
             <div className="tela-progress-track">
               <div className="tela-progress-fill" style={{ width: `${progressPct}%` }} />
             </div>
             <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-              {mode === 'ref2va' ? 'Ref2VA 跨比例模式' : mode === 'fl2va' ? 'FL2VA 首帧模式' : mode === 'relay' ? '尾帧接力模式' : 'T2VA 文生模式'}
-              {' · '}目标 {outWidth}×{outHeight} · {effectiveSec}s{upscale ? ' · 内联 RelayVSR x2' : ''}
+              {isUpscaleMode
+                ? `RelayVSR ×2 独立超分 · ${preset === 'stream' ? '3GB 流式' : '4GB 标准'}`
+                : `${mode === 'ref2va' ? 'Ref2VA 跨比例模式' : mode === 'fl2va' ? 'FL2VA 首帧模式' : mode === 'relay' ? '尾帧接力模式' : 'T2VA 文生模式'} · 目标 ${outWidth}×${outHeight} · ${effectiveSec}s${upscale ? ' · 内联 RelayVSR x2' : ''}`}
             </span>
           </div>
         )}
@@ -705,8 +890,41 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
                 masked={privacyMasked} forceLocked={locked} mode={privacyMode} />
             </div>
             <div className="tela-row">
-              <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void generate(video)}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => {
+                if (isUpscaleMode) {
+                  setMode('fl2va');
+                  setStatus('已切换至首帧极速模式，请填写续写提示词后再点续写');
+                  return;
+                }
+                if (!prompt.trim()) {
+                  setErrorText('请先填写续写提示词');
+                  return;
+                }
+                void generate(video);
+              }}>
                 <Repeat size={13} /> 以此尾帧续写下一段 (5s)
+              </button>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void (async () => {
+                const pickedAudio = await api.telaPickAudio();
+                if (!pickedAudio) return;
+                setBusy(true);
+                setErrorText('');
+                setStatus('正在无损替换配乐…');
+                try {
+                  const res = await api.telaMuxAudio({ videoPath: video, audioPath: pickedAudio, mode: 'replace' });
+                  setVideo(res.videoPath);
+                  setLastElapsedMs(res.elapsedMs);
+                  const summary = `${res.width}×${res.height} · ${res.fps.toFixed(res.fps % 1 ? 1 : 0)} fps · ${res.duration.toFixed(2)} s · 已替换配乐`;
+                  setVideoMeta(summary);
+                  setStatus(`${summary} · 耗时 ${formatElapsedMs(res.elapsedMs)}`);
+                } catch (e) {
+                  setErrorText(String(e).replace(/^Error:\s*/i, ''));
+                  setStatus('替换配乐失败');
+                } finally {
+                  setBusy(false);
+                }
+              })()}>
+                🎵 替换配乐
               </button>
               <button type="button" className="btn btn-sm" onClick={() => void api.revealGalleryFile(video)}>
                 <FolderOpen size={13} /> 打开所在目录
@@ -718,7 +936,7 @@ export function TelaStudioPanel({ config, modelScan, onFavorite, saved, source, 
           </>
         ) : (
           <div className="tela-empty-stage">
-            {image && mode !== 't2va' ? (
+            {image && !isUpscaleMode && mode !== 't2va' ? (
               <>
                 <span className="tela-ref-badge">
                   <CheckCircle2 size={14} />

@@ -61,6 +61,7 @@ export const BatchSweepModal: React.FC<Props> = ({
   const [mode, setMode] = useState<'lora_weight' | 'recipes'>('lora_weight');
   const [lockedSeed, setLockedSeed] = useState<string>('');
   const [selectedLoraKey, setSelectedLoraKey] = useState<string>('');
+  const [loraSearch, setLoraSearch] = useState<string>('');
   const [weightText, setWeightText] = useState<string>('0.3, 0.5, 0.7, 0.9');
   const [selectedRecipeIds, setSelectedRecipeIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -319,21 +320,46 @@ export const BatchSweepModal: React.FC<Props> = ({
         {mode === 'lora_weight' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div className="field" style={{ marginBottom: 0 }}>
-              <label>选择要测试的单一 LoRA</label>
+              <label>选择要测试的单一 LoRA ({loraChoices.length} 支)</label>
+              {loraChoices.length > 6 && (
+                <input
+                  type="text"
+                  className="input"
+                  style={{ marginBottom: 6, padding: '4px 8px', fontSize: 11.5 }}
+                  placeholder="搜索 LoRA（空格分隔多个关键词）..."
+                  value={loraSearch}
+                  onChange={(e) => setLoraSearch(e.target.value)}
+                />
+              )}
               <select
                 className="select"
                 value={selectedLoraKey}
                 onChange={(e) => setSelectedLoraKey(e.target.value)}
               >
-                {loraChoices.length === 0 ? (
-                  <option value="">当前工作流未找到 LoRA 节点</option>
-                ) : (
-                  loraChoices.map((c) => (
-                    <option key={c.key} value={c.key}>
-                      {c.label}
-                    </option>
-                  ))
-                )}
+                {(() => {
+                  const toks = loraSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+                  const filteredChoices = toks.length
+                    ? loraChoices.filter((c) => toks.every((t) => c.label.toLowerCase().includes(t)))
+                    : loraChoices;
+                  if (loraChoices.length === 0) {
+                    return <option value="">当前工作流未找到 LoRA 节点</option>;
+                  }
+                  const hasCur = !selectedLoraKey || filteredChoices.some((c) => c.key === selectedLoraKey);
+                  const curChoice = !hasCur ? loraChoices.find((c) => c.key === selectedLoraKey) : undefined;
+                  return (
+                    <>
+                      {curChoice && <option value={curChoice.key}>{curChoice.label} (当前)</option>}
+                      {filteredChoices.length === 0 && !curChoice && (
+                        <option value="">无匹配 LoRA</option>
+                      )}
+                      {filteredChoices.map((c) => (
+                        <option key={c.key} value={c.key}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </>
+                  );
+                })()}
               </select>
             </div>
 

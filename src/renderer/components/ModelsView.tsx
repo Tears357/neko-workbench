@@ -57,6 +57,7 @@ interface Props {
   loading: boolean;
   depChecks: WorkflowDepCheckItem[];
   bossKeyActive: boolean;
+  subTabRequest?: { tab: HubViewTab; nonce: number } | null;
   onRefresh: () => void;
   onConfigSaved: (next: ComfyConfig) => void;
   onUpdatePrivacy: (patch: Partial<PrivacyConfig>) => void;
@@ -196,6 +197,7 @@ export const ModelsView: React.FC<Props> = ({
   loading,
   depChecks,
   bossKeyActive,
+  subTabRequest,
   onRefresh,
   onConfigSaved,
   onUpdatePrivacy,
@@ -203,6 +205,11 @@ export const ModelsView: React.FC<Props> = ({
   onNotify
 }) => {
   const [activeTab, setActiveTab] = useState<HubViewTab>('local');
+  useEffect(() => {
+    if (subTabRequest?.tab) {
+      setActiveTab(subTabRequest.tab);
+    }
+  }, [subTabRequest?.nonce, subTabRequest?.tab]);
   const [viewMode, setViewMode] = useState<'grid' | 'compact'>('grid');
   const [vaultCoverMasked, setVaultCoverMasked] = useState(true);
 

@@ -1,0 +1,312 @@
+{
+  "last_node_id": 16,
+  "last_link_id": 22,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadVideo",
+      "pos": [40, 120],
+      "size": [320, 120],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        { "name": "file", "type": "COMBO", "widget": { "name": "file" }, "link": null }
+      ],
+      "outputs": [
+        { "name": "VIDEO", "type": "VIDEO", "links": [1], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "LoadVideo" },
+      "widgets_values": ["example.mp4"]
+    },
+    {
+      "id": 12,
+      "type": "GetVideoComponents",
+      "pos": [400, 120],
+      "size": [220, 120],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        { "name": "video", "type": "VIDEO", "link": 1 }
+      ],
+      "outputs": [
+        { "name": "images", "type": "IMAGE", "links": [2], "slot_index": 0 },
+        { "name": "audio", "type": "AUDIO", "links": [18], "slot_index": 1 },
+        { "name": "fps", "type": "FLOAT", "links": [17], "slot_index": 2 },
+        { "name": "bit_depth", "type": "COMBO", "links": null },
+        { "name": "color_space", "type": "COMBO", "links": null }
+      ],
+      "properties": { "Node name for S&R": "GetVideoComponents" },
+      "widgets_values": []
+    },
+    {
+      "id": 2,
+      "type": "UNETLoader",
+      "pos": [40, 320],
+      "size": [320, 90],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        { "name": "MODEL", "type": "MODEL", "links": [8, 10], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "UNETLoader" },
+      "widgets_values": ["seedvr2_7b_int8_convrot.safetensors", "default"]
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [40, 440],
+      "size": [320, 60],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        { "name": "VAE", "type": "VAE", "links": [5, 14], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "VAELoader" },
+      "widgets_values": ["ema_vae_fp16.safetensors"]
+    },
+    {
+      "id": 4,
+      "type": "ImageScaleBy",
+      "pos": [660, 120],
+      "size": [260, 82],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        { "name": "image", "type": "IMAGE", "link": 2 }
+      ],
+      "outputs": [
+        { "name": "IMAGE", "type": "IMAGE", "links": [3, 16], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "ImageScaleBy" },
+      "widgets_values": ["lanczos", 2.0]
+    },
+    {
+      "id": 5,
+      "type": "SeedVR2Preprocess",
+      "pos": [960, 120],
+      "size": [240, 50],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        { "name": "resized_images", "type": "IMAGE", "link": 3 }
+      ],
+      "outputs": [
+        { "name": "images", "type": "IMAGE", "links": [4], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "SeedVR2Preprocess" },
+      "widgets_values": []
+    },
+    {
+      "id": 6,
+      "type": "VAEEncodeTiled",
+      "pos": [1240, 120],
+      "size": [240, 130],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        { "name": "pixels", "type": "IMAGE", "link": 4 },
+        { "name": "vae", "type": "VAE", "link": 5 }
+      ],
+      "outputs": [
+        { "name": "LATENT", "type": "LATENT", "links": [6], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "VAEEncodeTiled" },
+      "widgets_values": [512, 64, 16, 4]
+    },
+    {
+      "id": 13,
+      "type": "SeedVR2TemporalChunk",
+      "pos": [1520, 120],
+      "size": [260, 110],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        { "name": "latent", "type": "LATENT", "link": 6 },
+        { "name": "temporal_overlap", "type": "INT", "widget": { "name": "temporal_overlap" }, "link": null },
+        { "name": "chunking_mode", "type": "COMBO", "widget": { "name": "chunking_mode" }, "link": null }
+      ],
+      "outputs": [
+        { "name": "latents", "type": "LATENT", "shape": 6, "links": [7, 11], "slot_index": 0 },
+        { "name": "temporal_overlap", "type": "INT", "links": [12], "slot_index": 1 }
+      ],
+      "properties": { "Node name for S&R": "SeedVR2TemporalChunk" },
+      "widgets_values": [1, "auto"]
+    },
+    {
+      "id": 7,
+      "type": "SeedVR2Conditioning",
+      "pos": [1820, 120],
+      "size": [240, 60],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        { "name": "model", "type": "MODEL", "link": 8 },
+        { "name": "vae_conditioning", "type": "LATENT", "link": 7 }
+      ],
+      "outputs": [
+        { "name": "positive", "type": "CONDITIONING", "links": [9], "slot_index": 0 },
+        { "name": "negative", "type": "CONDITIONING", "links": [19], "slot_index": 1 }
+      ],
+      "properties": { "Node name for S&R": "SeedVR2Conditioning" },
+      "widgets_values": []
+    },
+    {
+      "id": 8,
+      "type": "KSampler",
+      "pos": [2100, 120],
+      "size": [300, 262],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        { "name": "model", "type": "MODEL", "link": 10 },
+        { "name": "positive", "type": "CONDITIONING", "link": 9 },
+        { "name": "negative", "type": "CONDITIONING", "link": 19 },
+        { "name": "latent_image", "type": "LATENT", "link": 11 }
+      ],
+      "outputs": [
+        { "name": "LATENT", "type": "LATENT", "links": [13], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "KSampler" },
+      "widgets_values": [20261225, "fixed", 1, 1.0, "euler", "simple", 1.0]
+    },
+    {
+      "id": 14,
+      "type": "SeedVR2TemporalMerge",
+      "pos": [2440, 120],
+      "size": [240, 60],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        { "name": "latents", "type": "LATENT", "link": 13 },
+        { "name": "temporal_overlap", "type": "INT", "link": 12 }
+      ],
+      "outputs": [
+        { "name": "latent", "type": "LATENT", "links": [20], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "SeedVR2TemporalMerge" },
+      "widgets_values": []
+    },
+    {
+      "id": 9,
+      "type": "VAEDecodeTiled",
+      "pos": [2720, 120],
+      "size": [240, 130],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        { "name": "samples", "type": "LATENT", "link": 20 },
+        { "name": "vae", "type": "VAE", "link": 14 }
+      ],
+      "outputs": [
+        { "name": "IMAGE", "type": "IMAGE", "links": [15], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "VAEDecodeTiled" },
+      "widgets_values": [512, 64, 16, 4]
+    },
+    {
+      "id": 10,
+      "type": "SeedVR2PostProcessing",
+      "pos": [3000, 120],
+      "size": [260, 82],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        { "name": "images", "type": "IMAGE", "link": 15 },
+        { "name": "original_resized_images", "type": "IMAGE", "link": 16 }
+      ],
+      "outputs": [
+        { "name": "images", "type": "IMAGE", "links": [21], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "SeedVR2PostProcessing" },
+      "widgets_values": ["lab"]
+    },
+    {
+      "id": 15,
+      "type": "CreateVideo",
+      "pos": [3300, 120],
+      "size": [240, 110],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        { "name": "images", "type": "IMAGE", "link": 21 },
+        { "name": "fps", "type": "FLOAT", "link": 17 },
+        { "name": "audio", "type": "AUDIO", "link": 18 }
+      ],
+      "outputs": [
+        { "name": "VIDEO", "type": "VIDEO", "links": [22], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "CreateVideo" },
+      "widgets_values": [24.0]
+    },
+    {
+      "id": 16,
+      "type": "SaveVideo",
+      "pos": [3580, 120],
+      "size": [280, 120],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        { "name": "video", "type": "VIDEO", "link": 22 },
+        { "name": "filename_prefix", "type": "STRING", "widget": { "name": "filename_prefix" }, "link": null },
+        { "name": "format", "type": "COMBO", "widget": { "name": "format" }, "link": null },
+        { "name": "format.codec", "type": "COMBO", "widget": { "name": "format.codec" }, "link": null }
+      ],
+      "outputs": [
+        { "name": "video", "type": "VIDEO", "links": null }
+      ],
+      "properties": { "Node name for S&R": "SaveVideo" },
+      "widgets_values": ["Upscale/video_seedvr2", "mp4", "auto"]
+    }
+  ],
+  "links": [
+    [1, 1, 0, 12, 0, "VIDEO"],
+    [2, 12, 0, 4, 0, "IMAGE"],
+    [3, 4, 0, 5, 0, "IMAGE"],
+    [4, 5, 0, 6, 0, "IMAGE"],
+    [5, 3, 0, 6, 1, "VAE"],
+    [6, 6, 0, 13, 0, "LATENT"],
+    [7, 13, 0, 7, 1, "LATENT"],
+    [8, 2, 0, 7, 0, "MODEL"],
+    [9, 7, 0, 8, 1, "CONDITIONING"],
+    [10, 2, 0, 8, 0, "MODEL"],
+    [11, 13, 0, 8, 3, "LATENT"],
+    [12, 13, 1, 14, 1, "INT"],
+    [13, 8, 0, 14, 0, "LATENT"],
+    [14, 3, 0, 9, 1, "VAE"],
+    [15, 9, 0, 10, 0, "IMAGE"],
+    [16, 4, 0, 10, 1, "IMAGE"],
+    [17, 12, 2, 15, 1, "FLOAT"],
+    [18, 12, 1, 15, 2, "AUDIO"],
+    [19, 7, 1, 8, 2, "CONDITIONING"],
+    [20, 14, 0, 9, 0, "LATENT"],
+    [21, 10, 0, 15, 0, "IMAGE"],
+    [22, 15, 0, 16, 0, "VIDEO"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": { "scale": 0.75, "offset": [0, 0] },
+    "neko_workbench": {
+      "title": "原生SeedVR2 本地视频2倍超分",
+      "description": "ComfyUI >= 0.42.3 原生节点视频 2 倍超分（8G 低显存时序分块），自动保留原音轨。"
+    }
+  },
+  "version": 0.4
+}

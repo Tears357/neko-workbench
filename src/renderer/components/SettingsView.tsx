@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Bot, CheckCircle2, Copy, Cpu, Download, ExternalLink, EyeOff, FolderOpen, Globe, Info, Link2, PackagePlus, Palette, Play, Plug, Plus, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX, Zap } from 'lucide-react';
+import { BookOpen, Bot, CheckCircle2, Copy, Cpu, Download, ExternalLink, EyeOff, FolderOpen, Globe, Info, Link2, PackagePlus, Palette, Play, Plug, Plus, RefreshCw, Save, ShieldCheck, Sparkles, Trash2, Upload, Volume2, VolumeX, Wifi, Zap } from 'lucide-react';
 import { clearAllWorkflowDrafts } from '../../core/draftStore';
 import type {
   AgentClientId,
@@ -14,10 +14,12 @@ import type {
   K2PluginInstallProgress,
   K2PluginStatus,
   McpServerInfo,
+  ModelHubConfig,
   ModelScanResult,
   PrivacyConfig,
   PrivacyMaskMode,
   PrivateAddonState,
+  ProxyMode,
   SplashConfig,
   UpscaleConfig
 } from '../../shared/types';
@@ -46,6 +48,7 @@ interface Props {
   onOpenGuideModal: () => void;
   onDiagnose: () => void;
   onOpenAboutModal: () => void;
+  onOpenModelsProxy?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -65,6 +68,7 @@ export const SettingsView: React.FC<Props> = ({
   onOpenGuideModal,
   onDiagnose,
   onOpenAboutModal,
+  onOpenModelsProxy,
   onNotify
 }) => {
   const [draft, setDraft] = useState<ComfyConfig | null>(config);
@@ -193,6 +197,38 @@ export const SettingsView: React.FC<Props> = ({
     videoWorkflowPath: draft.upscale?.videoWorkflowPath || '',
     defaultScale: draft.upscale?.defaultScale ?? 2.0
   };
+  const modelHubCfg: ModelHubConfig = {
+    proxyMode: draft.modelHub?.proxyMode || 'system',
+    proxyUrl: draft.modelHub?.proxyUrl || '',
+    bypassDomestic: draft.modelHub?.bypassDomestic !== false,
+    preferHfMirror: draft.modelHub?.preferHfMirror !== false,
+    githubMirrorPrefix: draft.modelHub?.githubMirrorPrefix || '',
+    civitaiApiKey: draft.modelHub?.civitaiApiKey || '',
+    hfToken: draft.modelHub?.hfToken || '',
+    modelScopeToken: draft.modelHub?.modelScopeToken || '',
+    githubToken: draft.modelHub?.githubToken || '',
+    allowCivitaiNsfw: Boolean(draft.modelHub?.allowCivitaiNsfw),
+    organizeByBaseModel: Boolean(draft.modelHub?.organizeByBaseModel),
+    favoriteModelIds: draft.modelHub?.favoriteModelIds || []
+  };
+  const persistModelHub = async (patch: Partial<ModelHubConfig>, message?: string) => {
+    const nextHub: ModelHubConfig = {
+      ...modelHubCfg,
+      ...patch
+    };
+    const nextConfig: ComfyConfig = {
+      ...draft,
+      modelHub: nextHub
+    };
+    setDraft(nextConfig);
+    try {
+      const saved = await window.workbench.saveConfig(nextConfig);
+      onConfigSaved(saved);
+      if (message) onNotify(message);
+    } catch (err) {
+      onNotify(`保存代理设置失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
   const appUpdateCfg: AppUpdateConfig = {
     autoCheckOnStartup: draft.appUpdate?.autoCheckOnStartup !== false,
     repo: draft.appUpdate?.repo || 'Tears357/neko-workbench'
@@ -306,6 +342,106 @@ export const SettingsView: React.FC<Props> = ({
     <div className="pane-scroll" style={{ flex: 1 }}>
       <div style={{ maxWidth: 1020, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
       <TelaMount config={draft} saved={onConfigSaved} settings/>
+
+      <div className="card">
+        <div className="card-title">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Wifi size={15} color="#0ea5e9" />
+            网络与代理节点设置
+          </span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className={`pill ${modelHubCfg.proxyMode === 'direct' ? 'pill-slate' : modelHubCfg.proxyMode === 'custom' ? 'pill-cyan' : 'pill-emerald'}`}>
+              {modelHubCfg.proxyMode === 'direct'
+                ? '当前：直连'
+                : modelHubCfg.proxyMode === 'custom'
+                  ? `自定义代理${modelHubCfg.proxyUrl ? ` (${modelHubCfg.proxyUrl})` : ''}`
+                  : '当前：跟随系统代理'}
+            </span>
+            {onOpenModelsProxy && (
+              <button type="button" className="btn btn-sm" onClick={onOpenModelsProxy}>
+                <ExternalLink size={12} /> 前往模型页测速与队列
+              </button>
+            )}
+          </div>
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          仅作用于模型市场、Hugging Face、Civitai 与 GitHub 检查更新，不影响本机 ComfyUI 与 MCP 通信。
+        </div>
+        <div className="chip-row">
+          {[
+            { id: 'system', label: '跟随系统代理' },
+            { id: 'direct', label: '直连（不走代理）' },
+            { id: 'custom', label: '自定义本地代理节点' }
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`chip-btn ${modelHubCfg.proxyMode === m.id ? 'active' : ''}`}
+              onClick={() => void persistModelHub({ proxyMode: m.id as ProxyMode })}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {modelHubCfg.proxyMode === 'custom' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="chip-row">
+              <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>常用节点一键填入：</span>
+              {[
+                { label: 'Clash (7890)', url: 'http://127.0.0.1:7890' },
+                { label: 'Mihomo / Verge (7897)', url: 'http://127.0.0.1:7897' },
+                { label: 'v2rayN HTTP (10809)', url: 'http://127.0.0.1:10809' },
+                { label: 'v2rayN SOCKS5 (10808)', url: 'socks5://127.0.0.1:10808' }
+              ].map((p) => (
+                <button
+                  key={p.url}
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setDraft({ ...draft, modelHub: { ...modelHubCfg, proxyUrl: p.url } })}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <input
+              className="input"
+              placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:10808"
+              value={modelHubCfg.proxyUrl}
+              onChange={(e) => setDraft({ ...draft, modelHub: { ...modelHubCfg, proxyUrl: e.target.value } })}
+            />
+          </div>
+        )}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+          <ToggleSwitch
+            checked={modelHubCfg.bypassDomestic}
+            onChange={(v) => void persistModelHub({ bypassDomestic: v })}
+            label="国内站点直连分流（魔搭 / HF 镜像绕过代理）"
+          />
+          <ToggleSwitch
+            checked={modelHubCfg.preferHfMirror}
+            onChange={(v) => void persistModelHub({ preferHfMirror: v })}
+            label="Hugging Face 下载优先走 HF 国内镜像"
+          />
+        </div>
+        <div className="field">
+          <label>GitHub Release 加速前缀（可选，如 https://gh-proxy.com）</label>
+          <input
+            className="input"
+            placeholder="留空则直连或走上方代理"
+            value={modelHubCfg.githubMirrorPrefix}
+            onChange={(e) => setDraft({ ...draft, modelHub: { ...modelHubCfg, githubMirrorPrefix: e.target.value } })}
+          />
+        </div>
+        <div className="compact-actions">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => void persistModelHub({}, '代理节点设置已保存')}
+          >
+            <Save size={12} /> 保存代理设置
+          </button>
+        </div>
+      </div>
       <div className="card">
         <div className="card-title">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -861,7 +997,12 @@ export const SettingsView: React.FC<Props> = ({
                     {client.installed && (
                       <span className="pill pill-emerald" style={{ fontSize: 10 }}>
                         <CheckCircle2 size={10} /> 已接入
-                        {client.id === 'dsh' && client.skillInstalled ? ' · 含调试技能' : ''}
+                        {(client.id === 'dsh' || client.id === 'codex') && client.skillInstalled ? ' · 含调试技能' : ''}
+                      </span>
+                    )}
+                    {client.copyOnly && (
+                      <span className="pill pill-amber" style={{ fontSize: 10 }}>
+                        手动粘贴
                       </span>
                     )}
                   </div>
@@ -869,46 +1010,79 @@ export const SettingsView: React.FC<Props> = ({
                     {client.description}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${client.installed ? '' : 'btn-primary'}`}
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusyClientId(client.id);
-                      try {
-                        const res = await window.workbench.installMcpClient(client.id);
-                        onNotify(res.message);
-                        await refreshAgentClients();
-                      } catch (err) {
-                        onNotify(err instanceof Error ? err.message : String(err));
-                      } finally {
-                        setBusyClientId(null);
-                      }
-                    }}
-                  >
-                    {client.installed ? '更新接入' : '一键接入'}
-                  </button>
-                  {client.installed && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusyClientId(client.id);
-                        try {
-                          const res = await window.workbench.uninstallMcpClient(client.id);
-                          onNotify(res.message);
-                          await refreshAgentClients();
-                        } catch (err) {
-                          onNotify(err instanceof Error ? err.message : String(err));
-                        } finally {
-                          setBusyClientId(null);
-                        }
-                      }}
-                    >
-                      移除
-                    </button>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {client.copyOnly ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => {
+                          if (!client.manualConfigJson) return;
+                          void navigator.clipboard.writeText(client.manualConfigJson);
+                          setMcpCopyHint(`已复制 ${client.name} 桌面直连 JSON`);
+                          setTimeout(() => setMcpCopyHint(''), 2600);
+                          onNotify('已复制，打开 Grok Bot 设置 → MCP 粘贴保存即可');
+                        }}
+                      >
+                        <Copy size={11} /> 复制桌面直连 JSON
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          if (!client.manualStdioJson) return;
+                          void navigator.clipboard.writeText(client.manualStdioJson);
+                          setMcpCopyHint(`已复制 ${client.name} Stdio JSON`);
+                          setTimeout(() => setMcpCopyHint(''), 2600);
+                          onNotify('已复制 Stdio 配置，打开 Grok Bot 设置 → MCP 粘贴保存即可');
+                        }}
+                      >
+                        <Copy size={11} /> 复制 Stdio 配置
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${client.installed ? '' : 'btn-primary'}`}
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusyClientId(client.id);
+                          try {
+                            const res = await window.workbench.installMcpClient(client.id);
+                            onNotify(res.message);
+                            await refreshAgentClients();
+                          } catch (err) {
+                            onNotify(err instanceof Error ? err.message : String(err));
+                          } finally {
+                            setBusyClientId(null);
+                          }
+                        }}
+                      >
+                        {client.installed ? '更新接入' : '一键接入'}
+                      </button>
+                      {client.installed && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusyClientId(client.id);
+                            try {
+                              const res = await window.workbench.uninstallMcpClient(client.id);
+                              onNotify(res.message);
+                              await refreshAgentClients();
+                            } catch (err) {
+                              onNotify(err instanceof Error ? err.message : String(err));
+                            } finally {
+                              setBusyClientId(null);
+                            }
+                          }}
+                        >
+                          移除
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -936,7 +1110,7 @@ export const SettingsView: React.FC<Props> = ({
             工作台版本与 GitHub 自动更新
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.6.2'}</span>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.7.0'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
             <button type="button" className="btn btn-sm" onClick={onOpenAboutModal}>
               <Info size={12} /> 关于 · 许可与鸣谢
@@ -2023,8 +2197,15 @@ export const SettingsView: React.FC<Props> = ({
           <span className="pill pill-violet">魔搭 / HF / Civitai / GitHub</span>
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-          魔搭 ModelScope 与 HF 国内镜像默认直连免代理；Hugging Face、GitHub 与 Civitai 站点可在左侧「模型」页的「代理节点与下载队列」子标签一键配置 Clash (7890) / Mihomo (7897) / v2rayN (10809) 本地代理并测速，下载的权重会自动归位到对应模型目录。
+          代理节点与国内镜像分流已置顶在当前「设置」页顶部「网络与代理节点设置」卡片中，与左侧「模型 → 代理节点与下载队列」实时同步；如需查看各站点延迟测速或下载队列，请点击下方快捷按钮。
         </div>
+        {onOpenModelsProxy && (
+          <div className="compact-actions">
+            <button type="button" className="btn btn-sm" onClick={onOpenModelsProxy}>
+              <Wifi size={12} /> 打开模型页测速与下载队列
+            </button>
+          </div>
+        )}
       </div>
       </div>
     </div>

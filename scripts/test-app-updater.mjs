@@ -361,6 +361,88 @@ test('Issue #6: resolveMatchingComboOption and compileWorkflowToApiPrompt align 
   assert.equal(compiled['2__lora_0'].inputs.lora_name, 'Illustrious\\style_v1.safetensors');
 });
 
+test('MAX_RECENT_IMPORTED is aligned at 200 in both draftStore and userPresetStore', () => {
+  const draftSrc = fs.readFileSync(path.resolve('src/core/draftStore.ts'), 'utf8');
+  const storeSrc = fs.readFileSync(path.resolve('src/main/userPresetStore.ts'), 'utf8');
+  assert.match(draftSrc, /export const MAX_RECENT_IMPORTED = 200;/);
+  assert.match(storeSrc, /export const MAX_RECENT_IMPORTED = 200;/);
+});
+
+test('cross-family classifier trusts folder ownership and MOSS tokens over anima substring', async () => {
+  const clfBundle = await build({
+    entryPoints: ['src/core/baseModelClassifier.ts'],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    write: false
+  });
+  const { inferModelFamilyKey, areModelFamiliesCompatible } =
+    await import('data:text/javascript;base64,' + Buffer.from(clfBundle.outputFiles[0].contents).toString('base64'));
+  assert.equal(inferModelFamilyKey('moss_pool\\anima_style.safetensors'), 'moss');
+  assert.equal(inferModelFamilyKey('MOSS\\01_画师画风\\Anima二次元风格Base_AnimaStyle_MOSS_Base_BF16_r16a16.safetensors'), 'moss');
+  assert.equal(inferModelFamilyKey('MOSS\\02_画质光影滑块\\质量手脚稳定滑块_moss_anima_pure_text_slider_rank16.safetensors'), 'moss');
+  assert.equal(areModelFamiliesCompatible('moss_image_sft_int8_convrot.safetensors', 'moss_pool\\anima_nai5_style.safetensors'), true);
+  assert.equal(areModelFamiliesCompatible('moss_image_sft_int8_convrot.safetensors', 'Krea2\\01_画师画风\\test.safetensors'), false);
+});
+
+test('SaveVideo preserves format/codec under COMFY_DYNAMICCOMBO_V3 and LoadVideo extracts/overrides file', async () => {
+  const wcBundle = await build({
+    entryPoints: ['src/core/workflowCompiler.ts'],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    write: false
+  });
+  const { compileLiteGraphToApiPrompt, extractEditableControls, applyOverridesToLiteGraph } =
+    await import('data:text/javascript;base64,' + Buffer.from(wcBundle.outputFiles[0].contents).toString('base64'));
+  const raw = JSON.parse(fs.readFileSync(path.resolve('build/builtin-workflows/SeedVR2-本地视频2倍超分.json'), 'utf8'));
+  const controls = extractEditableControls(raw, null);
+  const vidCtrl = controls.find((c) => c.kind === 'video' && c.nodeType === 'LoadVideo');
+  assert.ok(vidCtrl, 'LoadVideo must be extracted as kind: video');
+  assert.equal(vidCtrl.field, 'file');
+  const updated = applyOverridesToLiteGraph(raw, { [vidCtrl.nodeId]: { file: 'uploaded_clip.mp4' } });
+  const mockObjectInfo = {
+    SaveVideo: {
+      input: {
+        required: {
+          video: ['VIDEO'],
+          filename_prefix: ['STRING', { default: 'video/out' }],
+          format: [
+            'COMFY_DYNAMICCOMBO_V3',
+            {
+              options: [
+                {
+                  key: 'mp4',
+                  inputs: {
+                    required: {
+                      codec: [['h264', 'av1']]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  };
+  const compiled = compileLiteGraphToApiPrompt(updated, mockObjectInfo);
+  const loadNode = Object.values(compiled).find((n) => n.class_type === 'LoadVideo');
+  const saveNode = Object.values(compiled).find((n) => n.class_type === 'SaveVideo');
+  assert.equal(loadNode.inputs.file, 'uploaded_clip.mp4');
+  assert.equal(saveNode.inputs.format, 'mp4');
+  assert.equal(saveNode.inputs['format.codec'], 'auto');
+});
+
+test('Codex TOML block removal preserves subsequent sections when args contains array brackets', () => {
+  const src = fs.readFileSync(path.resolve('src/main/mcpClientInstaller.ts'), 'utf8');
+  assert.match(src, /\(\?:\\r\?\\n\(\?!\\s\*\\\[\)\[\^\\r\\n\]\*\)\*/);
+  const sample = `[mcp_servers.neko_workbench]\ncommand = "node"\nargs = ["a", "b"]\n\n[mcp_servers.other]\nurl = "http://example.com"\n`;
+  const re = /\r?\n?\[mcp_servers\.(?:neko_workbench|"neko-workbench"|'neko-workbench')\][^\r\n]*(?:\r?\n(?!\s*\[)[^\r\n]*)*/m;
+  const cleaned = sample.replace(re, '\n').trim();
+  assert.equal(cleaned, '[mcp_servers.other]\nurl = "http://example.com"');
+});
+
 test.after(() => {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });

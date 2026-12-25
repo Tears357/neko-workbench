@@ -18,7 +18,7 @@ export const GuideModal: React.FC<Props> = ({ open, appVersion, onClose, onOpenA
         <div className="pane-header">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <BookOpen size={15} color="#8b5cf6" />
-            猫猫工作台 v{appVersion || '1.6.2'} 使用说明
+            猫猫工作台 v{appVersion || '1.7.0'} 使用说明
           </span>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             <X size={13} /> 关闭
@@ -32,7 +32,7 @@ export const GuideModal: React.FC<Props> = ({ open, appVersion, onClose, onOpenA
               <strong>1. 启动或探测引擎：</strong>点击右上角「启动引擎」拉起本机 ComfyUI；若后台已启动 ComfyUI，直接点「探测」自动接入。
             </div>
             <div>
-              <strong>2. 选预设或拖入工作流：</strong>左侧「创作」页已内置 4 套开箱即用工作流（K2 白垩光标准档、K2 平面设计档、Krea2 原生 SeedVR2 真 4K、SeedVR2 本地图 4K 超分）；也可以直接将任意 ComfyUI <code>.json</code> 工作流拖入窗口并点击「存为预设」。
+              <strong>2. 选预设或拖入工作流：</strong>左侧「创作」页已内置 51 套开箱即用工作流（含 K2 白垩光、Krea2 原生 SeedVR2 真 4K、SeedVR2 视频超分、ACE-Step 1.5 AI 配乐及历期实测预设）；也可以直接将任意 ComfyUI <code>.json</code> 工作流拖入窗口并点击「存为预设」。
             </div>
             <div>
               <strong>3. 缺模型 / 缺节点安全锁：</strong>缺失本地模型或自定义节点时，出图按钮会自动锁定，并提供 6 源模型库下载或一键插件安装引导；补齐后即可出图。
@@ -68,7 +68,7 @@ export const GuideModal: React.FC<Props> = ({ open, appVersion, onClose, onOpenA
           <SectionLabel title="四、Agent / MCP 接管服务" />
           <div className="card" style={{ gap: 6, fontSize: 12, lineHeight: 1.65 }}>
             <div>
-              工作台默认开启本地 <code>http://127.0.0.1:18188/mcp</code> 服务并内置 13 个工具，可在「设置 -&gt; Agent / MCP 接管服务」一键接入 DeepSeek Harness (DSH)、Claude Code、Cursor 或 Claude Desktop。
+              工作台默认开启本地 <code>http://127.0.0.1:18188/mcp</code> 服务并内置 20 个工具，可在「设置 -&gt; Agent / MCP 接管服务」一键接入 DeepSeek Harness (DSH)、OpenAI Codex、Claude Code、Cursor 或 Claude Desktop（亦提供 Grok Bot Desktop 直连 JSON 复制）。
             </div>
           </div>
 

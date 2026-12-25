@@ -92,7 +92,10 @@ const workbenchApi = {
   telaBuild: (): Promise<string> => ipcRenderer.invoke('tela:build'),
   telaStatus: (): ReturnType<TelaManager['status']> => ipcRenderer.invoke('tela:status'),
   telaListLoras: (): Promise<ReturnType<typeof listTelaLoras>> => ipcRenderer.invoke('tela:listLoras'),
+  telaPickAudio: (): Promise<string | null> => ipcRenderer.invoke('tela:pickAudio'),
+  telaPickVideo: (): Promise<string | null> => ipcRenderer.invoke('tela:pickVideo'),
   telaGenerate: (req: TelaRequest, video?: string): ReturnType<TelaManager['generate']> => ipcRenderer.invoke('tela:generate',req,video),
+  telaMuxAudio: (req: Parameters<TelaManager['muxAudio']>[0]): ReturnType<TelaManager['muxAudio']> => ipcRenderer.invoke('tela:muxAudio', req),
   telaFree: (): Promise<void> => ipcRenderer.invoke('tela:free'),
   telaCancel: (): Promise<void> => ipcRenderer.invoke('tela:cancel'),
   onTelaProgress: (fn: (message: string) => void) => {
@@ -148,6 +151,8 @@ const workbenchApi = {
     ipcRenderer.invoke('workflow:loadFile', filePath),
   pickWorkflowFile: (): Promise<LoadedWorkflowResponse | null> =>
     ipcRenderer.invoke('workflow:pickFile'),
+  pickWorkflowFiles: (): Promise<string[]> =>
+    ipcRenderer.invoke('workflow:pickFiles'),
   reparseWorkflowControls: (rawWorkflow: unknown): Promise<EditableControl[]> =>
     ipcRenderer.invoke('workflow:reparseControls', rawWorkflow),
   pickImageFile: (): Promise<{ filePath: string; filename: string; dataUrl: string } | null> =>

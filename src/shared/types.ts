@@ -155,8 +155,9 @@ export interface TelaConfig {
 }
 
 export interface TelaRequest {
-  mode: 't2va' | 'fl2va' | 'ref2va' | 'relay';
+  mode: 't2va' | 'fl2va' | 'ref2va' | 'relay' | 'upscale';
   prompt: string;
+  inputVideo?: string;
   loras?: Array<{ path: string; weight?: number; mode?: 'branch' | 'fold' | 'ref' }>;
   firstFrame?: string;
   refImage?: string;
@@ -165,6 +166,9 @@ export interface TelaRequest {
   height?: number;
   durationSec?: number;
   enableRelayVsr?: boolean;
+  audioMode?: 'generate' | 'none' | 'file';
+  audioPath?: string;
+  audioRange?: string;
 }
 
 export interface ComfyConfig {
@@ -180,6 +184,7 @@ export interface ComfyConfig {
   outputDir: string;
   customExportDir?: string;
   customExportMode?: 'off' | 'move' | 'copy';
+  gallerySource?: 'output' | 'custom';
   launchProfile: LaunchProfile;
   preferredPort: number;
   loraFamilyOverrides?: Record<string, string>;
@@ -255,7 +260,7 @@ export interface McpUiCommand {
   notice?: string;
 }
 
-export type AgentClientId = 'dsh' | 'claude-code' | 'cursor' | 'claude-desktop';
+export type AgentClientId = 'dsh' | 'codex' | 'grok-bot' | 'claude-code' | 'cursor' | 'claude-desktop';
 
 export interface AgentClientStatus {
   id: AgentClientId;
@@ -267,6 +272,9 @@ export interface AgentClientStatus {
   detected: boolean;
   installed: boolean;
   skillInstalled?: boolean;
+  copyOnly?: boolean;
+  manualConfigJson?: string;
+  manualStdioJson?: string;
   restartHint: string;
 }
 
@@ -520,6 +528,8 @@ export type EditableControl =
       nodeId: string;
       title: string;
       filename: string;
+      nodeType?: 'VHS_LoadVideo' | 'LoadVideo';
+      field?: 'video' | 'file';
     }
   | {
       kind: 'model';
@@ -918,7 +928,9 @@ export interface LibraryQueryParams {
   includeStage?: boolean;
   libType?: LibraryItemType;
   category?: string;
+  categoryFilter?: string;
   query?: string;
+  matchMode?: 'fuzzy' | 'exact';
   allowEcchi?: boolean;
   allowR18?: boolean;
   allowR18G?: boolean;

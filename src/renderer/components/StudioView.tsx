@@ -49,9 +49,11 @@ import {
   getWorkflowDraftKey,
   loadSessionDraft,
   loadWorkflowDraft,
+  MAX_RECENT_IMPORTED,
   patchSessionDraft,
   pushPromptHistory,
   pushRecentImported,
+  pushRecentImportedBatch,
   removePromptHistory,
   removeRecentImported,
   saveWorkflowDraft,
@@ -67,6 +69,7 @@ import {
   areModelFamiliesCompatible,
   classifyBaseModelName,
   getTaskCategoryShortLabel,
+  inferFolderFamilyKey,
   matchCustomBaseModelRule,
   inferModelFamilyKey
 } from '../../core/baseModelClassifier';
@@ -129,6 +132,7 @@ import { MossLayoutCanvas } from './MossLayoutCanvas';
 import { PrivacyMedia } from './PrivacyMedia';
 import { PromptAssistDrawer } from './PromptAssistDrawer';
 import { PrecisionSlider, SectionLabel, ToggleSwitch, toMediaUrl } from './ui';
+import { SearchableSelect } from './SearchableSelect';
 
 export type StudioWorkspaceMode = 'create' | 'video';
 
@@ -907,7 +911,7 @@ export const StudioView: React.FC<Props> = ({
         }
         const merged = Array.from(byPath.values())
           .sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))
-          .slice(0, 12);
+          .slice(0, MAX_RECENT_IMPORTED);
         patchSessionDraft({ recentImported: merged });
         setRecentImported(merged);
         if (merged.length !== diskList.length) {
@@ -921,8 +925,13 @@ export const StudioView: React.FC<Props> = ({
         void window.workbench.getK2PluginStatus().then(setK2Status).catch(() => {});
       }
     });
+    const onRecentUpdated = () => {
+      setRecentImported(loadSessionDraft().recentImported || []);
+    };
+    window.addEventListener('workbench-recent-imported-updated', onRecentUpdated);
     return () => {
       offK2();
+      window.removeEventListener('workbench-recent-imported-updated', onRecentUpdated);
     };
   }, []);
 
@@ -1765,18 +1774,35 @@ export const StudioView: React.FC<Props> = ({
   };
 
   const handleImportJson = async () => {
-    const res = await window.workbench.pickWorkflowFile();
-    if (!res) return;
-    const importedMeta = buildImportedPresetMeta(res.filePath, res.raw);
-    if (importedMeta.category && importedMeta.category !== 'video') {
-      setCreateSubmode(importedMeta.category);
+    const filePaths = await window.workbench.pickWorkflowFiles();
+    if (!filePaths || filePaths.length === 0) return;
+
+    if (filePaths.length > 1) {
+      const nextRecent = pushRecentImportedBatch(filePaths);
+      setRecentImported(nextRecent);
+      void window.workbench.saveRecentImported(nextRecent).catch(() => {});
     }
-    if (importedMeta.baseModel) {
-      setTxtSeriesFilter(importedMeta.baseModel);
-    }
-    await loadWorkflowIntoForm(importedMeta, res.raw, res.controls);
-    if (importedMeta.baseModel) {
-      onNotify(`已自动识别底模「${importedMeta.baseModel}」并创建对应分区`);
+
+    const lastPath = filePaths[filePaths.length - 1];
+    try {
+      const res = await window.workbench.loadWorkflowFile(lastPath);
+      const importedMeta = buildImportedPresetMeta(res.filePath, res.raw);
+      if (importedMeta.category && importedMeta.category !== 'video') {
+        setCreateSubmode(importedMeta.category);
+      }
+      if (importedMeta.baseModel) {
+        setTxtSeriesFilter(importedMeta.baseModel);
+      }
+      await loadWorkflowIntoForm(importedMeta, res.raw, res.controls);
+      if (filePaths.length > 1) {
+        onNotify(`已收录 ${filePaths.length} 个工作流到「最近导入」，当前打开：${importedMeta.name}`);
+      } else if (importedMeta.baseModel) {
+        onNotify(`已自动识别底模「${importedMeta.baseModel}」并创建对应分区`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setQueueError(msg);
+      onNotify(`打开工作流失败: ${msg}`);
     }
   };
 
@@ -2204,10 +2230,19 @@ export const StudioView: React.FC<Props> = ({
     }
 
     for (const [nodeId, vidData] of Object.entries(uploadedVideos)) {
-      finalOverrides[nodeId] = {
-        ...(finalOverrides[nodeId] || {}),
-        video: vidData.localPath
-      };
+      const vidCtrl = controls.find((c) => c.kind === 'video' && c.nodeId === nodeId);
+      if (vidCtrl && vidCtrl.kind === 'video' && (vidCtrl.nodeType === 'LoadVideo' || vidCtrl.field === 'file')) {
+        const uploaded = await window.workbench.uploadImage(vidData.localPath);
+        finalOverrides[nodeId] = {
+          ...(finalOverrides[nodeId] || {}),
+          file: uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name
+        };
+      } else {
+        finalOverrides[nodeId] = {
+          ...(finalOverrides[nodeId] || {}),
+          video: vidData.localPath
+        };
+      }
     }
 
     if (mossLayoutEnabled && mossBoxes.length > 0 && mainPrompts.length > 0) {
@@ -2240,11 +2275,6 @@ export const StudioView: React.FC<Props> = ({
 
   const handleQueue = async () => {
     if (!rawWorkflow) return;
-    if (modelClipMismatch && !bypassModelLock) {
-      setQueueError('已阻止提交，UNet/Checkpoint「' + activePrimary + '」与 CLIP「' +
-        modelClipMismatch.name + '」跨家族冲突，请点击「一键回滚至工作流默认底模/CLIP」。');
-      return;
-    }
     if (mainPrompts.length > 0) {
       const firstPos = mainPrompts[0];
       const posVal = getNodeValue(firstPos.nodeId, firstPos.field || 'text', firstPos.text);
@@ -2529,11 +2559,28 @@ export const StudioView: React.FC<Props> = ({
     return next;
   };
 
+  const resolveScannedFamily = (name: string, categories: string[]): string => {
+    const key = loraPathKey(name);
+    const manual = loraFamilyOverrides?.[key];
+    if (manual) return manual;
+    const folderFam = inferFolderFamilyKey(name);
+    if (folderFam !== 'unknown') return folderFam;
+    const scanned = modelScan?.items.find(
+      (m) => categories.includes(m.category) && loraPathKey(m.relativePath) === key
+    )?.baseModel;
+    if (scanned && scanned !== '未分类' && inferModelFamilyKey(scanned) !== 'unknown') {
+      return scanned;
+    }
+    return name;
+  };
+  const activePrimaryFamily = resolveScannedFamily(activePrimary, ['diffusion', 'checkpoints']);
+
   // 多阶段工作流的其他底模可能有独立的原生编码器。
   const conflictingClips = clipFields.filter((clip) => {
     const otherStage = conflicts(clip.native, workflowNativeFamily) && baseControls.slice(1).some((base) =>
       inferModelFamilyKey(base.modelName || '') === inferModelFamilyKey(clip.native));
-    return !(otherStage && !clip.override) && conflicts(activePrimary, clip.name);
+    const clipFamily = resolveScannedFamily(clip.name, ['text_encoders', 'other']);
+    return !(otherStage && !clip.override) && conflicts(activePrimaryFamily, clipFamily);
   });
   const modelClipMismatch = conflictingClips[0];
   const activeLoras = [
@@ -2542,20 +2589,18 @@ export const StudioView: React.FC<Props> = ({
       .map((ctrl) => String(getNodeValue(ctrl.nodeId, 'lora_name', ctrl.loraName)))
   ];
   const badLoras = activeLoras.filter((name) => {
-    const key = loraPathKey(name);
-    const family = loraFamilyOverrides?.[key] || (inferModelFamilyKey(name) !== 'unknown' ? name :
-      modelScan?.items.find((m) => m.category === 'loras' && loraPathKey(m.relativePath) === key)?.baseModel);
-    return family && conflicts(activePrimary, family);
+    const loraFamily = resolveScannedFamily(name, ['loras']);
+    return loraFamily && conflicts(activePrimaryFamily, loraFamily);
   });
-  const baseMismatch = conflicts(activePrimary, workflowNativeFamily);
+  const baseMismatch = conflicts(activePrimaryFamily, workflowNativeFamily);
   const familyWarning = (baseMismatch || modelClipMismatch || badLoras.length > 0) && (
-    <div className="alert-banner alert-danger" style={{ overflowWrap: 'anywhere' }}>
-      <strong>跨家族冲突 · 当前底模 {activePrimary}</strong>
-      {baseMismatch && <div>与工作流原生底模 {nativeName} 不兼容</div>}
-      {modelClipMismatch && <div>与 CLIP / TextEncoder {modelClipMismatch.name} 不兼容</div>}
-      {badLoras.length > 0 && <div>请停用或更换不兼容的 LoRA · {badLoras.map((name) =>
+    <div className="alert-banner alert-warning" style={{ overflowWrap: 'anywhere' }}>
+      <strong>疑似跨家族混搭 · 当前底模 {activePrimary}（仅供参考，不阻止提交）</strong>
+      {baseMismatch && <div>与工作流原生底模 {nativeName} 可能不同家族</div>}
+      {modelClipMismatch && <div>与 CLIP / TextEncoder {modelClipMismatch.name} 可能不同家族</div>}
+      {badLoras.length > 0 && <div>请留意可能不兼容的 LoRA · {badLoras.map((name) =>
         !showR18InStudio && isStudioModelNsfw(name) ? '已隐藏' : name).join('、')}</div>}
-      <button className="btn btn-danger btn-sm" onClick={() => {
+      <button className="btn btn-sm" onClick={() => {
         const fields = clipFields.filter((clip) => clip.override &&
           (conflictingClips.includes(clip) || conflicts(clip.override, workflowNativeFamily)));
         setOverrides((prev) => removeModelFields(prev, [
@@ -3401,7 +3446,7 @@ export const StudioView: React.FC<Props> = ({
                 </button>
               </div>
               <div className="preset-strip">
-                {recentImported.slice(0, 12).map((item) => {
+                {recentImported.slice(0, MAX_RECENT_IMPORTED).map((item) => {
                   const isActive =
                     selectedPreset?.source === 'imported' &&
                     selectedPreset.filePath === item.filePath;
@@ -3590,30 +3635,23 @@ export const StudioView: React.FC<Props> = ({
                               : getMissingDepLocalOptions(dep);
                           if (localOpts.length === 0) return null;
                           return (
-                            <select
-                              className="select"
-                              style={{
-                                width: 'auto',
-                                maxWidth: 235,
-                                padding: '2px 8px',
-                                fontSize: 11,
-                                height: 24
-                              }}
-                              value=""
-                              onChange={(e) => {
-                                if (e.target.value) {
-                                  handleReplaceMissingDepModel(dep, e.target.value, true);
-                                }
-                              }}
-                              title="替换为本机已有模型并自动记住智能别名映射"
-                            >
-                              <option value="">替换并记住别名 ({localOpts.length})...</option>
-                              {localOpts.map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
-                              ))}
-                            </select>
+                            <div style={{ width: 235, maxWidth: '100%' }}>
+                              <SearchableSelect
+                                value=""
+                                options={localOpts}
+                                compact
+                                minSearchThreshold={12}
+                                emptyOptionLabel={`替换并记住别名 (${localOpts.length})...`}
+                                searchPlaceholder="搜索本地模型/LoRA..."
+                                selectStyle={{ padding: '2px 8px', fontSize: 11, height: 24 }}
+                                title="替换为本机已有模型并自动记住智能别名映射"
+                                onChange={(val) => {
+                                  if (val) {
+                                    handleReplaceMissingDepModel(dep, val, true);
+                                  }
+                                }}
+                              />
+                            </div>
                           );
                         })()}
                       </div>
@@ -4732,22 +4770,24 @@ export const StudioView: React.FC<Props> = ({
                         />
                       </div>
 
-                      <select
-                        className="select lora-switch-select"
+                      <SearchableSelect
                         value={loraVal}
-                        onChange={(e) => setNodeOverride(ctrl.nodeId, 'lora_name', e.target.value)}
-                      >
-                        {loraVal && !filteredOpts.includes(loraVal) && (
-                          <option value={loraVal}>{isStudioModelNsfw(loraVal)
-                            ? showR18InStudio ? '[R18] ' + loraVal : '已隐藏'
-                            : loraVal} (当前)</option>
-                        )}
-                        {filteredOpts.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {showR18InStudio && isStudioModelNsfw(opt) ? '[R18] ' : ''}{opt}
-                          </option>
-                        ))}
-                      </select>
+                        options={filteredOpts.length > 0 ? filteredOpts : availableLoraOptions}
+                        selectClassName="select lora-switch-select"
+                        compact
+                        showQuickHits
+                        minSearchThreshold={0}
+                        searchPlaceholder="搜索 LoRA（支持空格多关键词，如 4步 / dmd / moss）..."
+                        currentMissingLabel={
+                          isStudioModelNsfw(loraVal)
+                            ? showR18InStudio
+                              ? `[R18] ${loraVal} (当前)`
+                              : '已隐藏 (当前)'
+                            : `${loraVal} (当前)`
+                        }
+                        formatOption={(opt) => `${showR18InStudio && isStudioModelNsfw(opt) ? '[R18] ' : ''}${opt}`}
+                        onChange={(val) => setNodeOverride(ctrl.nodeId, 'lora_name', val)}
+                      />
 
                       <div className="field">
                         <label style={{ fontSize: 10.5 }}>模型权重 ({strengthModel.toFixed(2)})</label>
@@ -5363,29 +5403,21 @@ export const StudioView: React.FC<Props> = ({
                         </div>
 
                         {availableLoraOptions.length > 0 && (
-                          <select
-                            className="select lora-switch-select"
+                          <SearchableSelect
                             value={slot.lora}
-                            onChange={(e) => {
-                              const picked = formatLoraForPanel(e.target.value, ctrl.loaderKind);
+                            options={availableLoraOptions.map((opt) => formatLoraForPanel(opt, ctrl.loaderKind))}
+                            selectClassName="select lora-switch-select"
+                            compact
+                            minSearchThreshold={12}
+                            searchPlaceholder="搜索要切换的 LoRA..."
+                            formatOption={(val) => (isLoraFavorited(val) ? `★ ${val}` : val)}
+                            onChange={(picked) => {
                               updateLoraSlot(ctrl.nodeId, slots, slot.index, {
                                 lora: picked,
                                 on: true
                               });
                             }}
-                          >
-                            {!availableLoraOptions.some(
-                              (opt) => formatLoraForPanel(opt, ctrl.loaderKind) === slot.lora
-                            ) && <option value={slot.lora}>{slot.lora} (当前)</option>}
-                            {availableLoraOptions.map((opt) => {
-                              const val = formatLoraForPanel(opt, ctrl.loaderKind);
-                              return (
-                                <option key={opt} value={val}>
-                                  {isLoraFavorited(opt) ? `★ ${opt}` : opt}
-                                </option>
-                              );
-                            })}
-                          </select>
+                          />
                         )}
 
                         <PrecisionSlider
@@ -5503,22 +5535,17 @@ export const StudioView: React.FC<Props> = ({
                         <div className="field">
                           <label>{fieldLabel}</label>
                           {options.length > 0 ? (
-                            <select
-                              className="select"
+                            <SearchableSelect
                               value={matchedOpt}
-                              onChange={(e) => {
-                                if (e.target.value) setNodeOverride(ctrl.nodeId, fieldKey, e.target.value);
+                              options={options}
+                              compact
+                              minSearchThreshold={12}
+                              searchPlaceholder="搜索底模 / CLIP / VAE..."
+                              emptyOptionLabel={!matchedOpt ? `${modelVal} (当前)` : undefined}
+                              onChange={(val) => {
+                                if (val) setNodeOverride(ctrl.nodeId, fieldKey, val);
                               }}
-                            >
-                              {!matchedOpt && (
-                                <option value="">{modelVal} (当前)</option>
-                              )}
-                              {options.map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
-                              ))}
-                            </select>
+                            />
                           ) : (
                             <input
                               className="input"
@@ -5533,28 +5560,23 @@ export const StudioView: React.FC<Props> = ({
                           <div className="field">
                             <label>文本编码器 2 (CLIP 2)</label>
                             {options.length > 0 ? (
-                              <select
-                                className="select"
+                              <SearchableSelect
                                 value={matchedSecondaryOpt}
-                                onChange={(e) => {
-                                  if (e.target.value) {
+                                options={options}
+                                compact
+                                minSearchThreshold={12}
+                                searchPlaceholder="搜索文本编码器 2..."
+                                emptyOptionLabel={!matchedSecondaryOpt ? `${secondaryVal} (当前)` : undefined}
+                                onChange={(val) => {
+                                  if (val) {
                                     setNodeOverride(
                                       ctrl.nodeId,
                                       ctrl.secondaryFieldName!,
-                                      e.target.value
+                                      val
                                     );
                                   }
                                 }}
-                              >
-                                {!matchedSecondaryOpt && (
-                                  <option value="">{secondaryVal} (当前)</option>
-                                )}
-                                {options.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
+                              />
                             ) : (
                               <input
                                 className="input"

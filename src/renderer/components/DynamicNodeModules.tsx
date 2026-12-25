@@ -7,6 +7,7 @@ import type {
   WorkflowOverrides
 } from '../../shared/types';
 import { PrecisionSlider, ToggleSwitch } from './ui';
+import { SearchableSelect } from './SearchableSelect';
 
 type DynamicNodeControl = Extract<EditableControl, { kind: 'dynamic_node' }>;
 
@@ -57,17 +58,14 @@ export const DynamicNodeCard: React.FC<{
       return (
         <div key={field.name} className="field">
           <label>{field.label}</label>
-          <select
-            className="select"
+          <SearchableSelect
             value={String(val)}
-            onChange={(e) => onChangeField(ctrl.nodeId, field.name, e.target.value)}
-          >
-            {field.options.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
+            options={field.options}
+            onChange={(next) => onChangeField(ctrl.nodeId, field.name, next)}
+            compact
+            minSearchThreshold={12}
+            searchPlaceholder="搜索选项（空格多关键词）..."
+          />
         </div>
       );
     }

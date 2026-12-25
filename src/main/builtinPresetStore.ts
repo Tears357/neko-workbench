@@ -76,6 +76,26 @@ const BUILTIN_SPECS: Array<Omit<WorkflowPreset, 'filePath' | 'source'> & { filen
     filename: 'SeedVR2-本地图4K超分.json'
   },
   {
+    id: 'builtin-seedvr2-video-2x',
+    name: '原生SeedVR2 本地视频2倍超分',
+    family: 'krea2',
+    baseModel: 'SeedVR2',
+    category: 'video',
+    badge: '视频超分',
+    description: '本地视频导入后通过原生 SeedVR2 7B INT8 + 自动时序分块（8G 低显存参数）一键 2 倍超分并保留原音轨（需 ComfyUI ≥ 0.42.3）',
+    filename: 'SeedVR2-本地视频2倍超分.json'
+  },
+  {
+    id: 'builtin-acestep15-video-bgm',
+    name: 'ACE-Step 1.5 视频AI配乐合成',
+    family: 'generic',
+    baseModel: 'ACE-Step 1.5',
+    category: 'video',
+    badge: 'AI配乐',
+    description: '纯原生 ComfyUI 节点读取本地视频画面与帧率，使用 ACE-Step 1.5 生成定制 BGM/配乐并按视频时长裁剪回填合成 MP4（需 ComfyUI ≥ 0.42.3 及 ACE-Step 1.5 模型）',
+    filename: 'ACE-Step1.5-视频AI配乐合成.json'
+  },
+  {
     id: 'builtin-moss-8g-lora-switch',
     name: 'MOSS 8G 多LoRA自由串联开关版',
     family: 'moss',

@@ -1,15 +1,16 @@
-猫猫工作台 v1.6.2 · 使用与 Agent MCP 接入说明
+猫猫工作台 v1.7.0 · 使用与 Agent MCP 接入说明
 
 原作者 Tears357 · 仅限非商业使用。许可全文见程序同级目录 LICENSE.txt 或「关于猫猫工作台」。
 严禁售卖、打包收费、付费整合及收费培训卖课。免费分发须保留署名、附上许可并依相同许可公开对应源码。
-原版 v1.2.6 及更早版本已授予的 MIT 权利不受影响。对应源码见同批发布的「猫猫工作台-v1.6.2-GitHub源码包.zip」。
+原版 v1.2.6 及更早版本已授予的 MIT 权利不受影响。对应源码见同批发布的「猫猫工作台-v1.7.0-GitHub源码包.zip」。
 GitHub 源码仓库：https://github.com/Tears357/neko-workbench
 
 1. 快速上手（全功能二合一标准版）
+- v1.7.0 新增：Arch Linux / Omarchy `dist:linux` pacman 打包支持；工作流多选与多文件拖拽批量导入（「最近导入」扩容至 200 条）；社区工作流「MOSS 七槽·复刻原图 16:9 真4K」；设置页「网络与代理节点设置」与模型页直达；MCP 一键接入 OpenAI Codex 与 Grok Bot Desktop 直连 JSON 复制；内置「原生SeedVR2 本地视频2倍超分」与「ACE-Step 1.5 视频AI配乐合成」工作流预设；Tela 三档音频控制、独立 RelayVSR x2 视频超分、无损音轨替换与全模式耗时显示；工坊资料库大库性能优化与精确搜索；全局 LoRA 下拉搜索；画廊 A/B 放大平移与自定义目录锁定；MOSS/Anima 跨家族误报修复、K2 选角缩略图与多项 UI 修复。
 - v1.6.2 升级内置 GitHub 更新器支持单任务防重、切页进度保持、取消下载、断流自动 Range 断点续传与镜像回退，同时优化 LoRA/方案卡片手柄拖拽与 Tela 自有模型目录 LoRA 扫描。
 - v1.6.1 在「视频 → Tela 裸金属引擎 → LoRA 风格叠加面板」中点击「添加 LoRA」，输入关键词并回车加入。可逐支开关、调权、排序或更换模型。请使用兼容 H3 的本地 .safetensors 文件。MCP 工具 tela_generate_video 的 loras 数组每项填写 path，weight 默认 0.8，mode 可用 branch（默认）、fold 或 ref。
 - 首次启动会自动扫描本机 Comfy Desktop、官方 ComfyUI 桌面版以及常见盘符中的便携版 / 整合包目录；支持自动解析 extra_model_paths.yaml（含多盘共享目录）；如需手动指定，请在「设置」中填写 ComfyUI 主目录与额外模型目录。
-- 内置 4 套开箱即用初始工作流：K2 白垩光标准档（猫猫工作台优化版）、K2 平面设计档（猫猫工作台优化版）、Krea2 原生SeedVR2真4K、原生SeedVR2 本地真4K超分（全链路纯原生节点 + 分块解码，支持自由切换底模 / CLIP / VAE）。
+- 内置 51 套开箱即用工作流（含 K2 白垩光/平面设计、Krea2 原生SeedVR2真4K、原生SeedVR2 本地图片/视频超分、ACE-Step 1.5 视频AI配乐合成及历期多引擎实测工作流，全链路纯原生节点 + 分块解码，支持自由切换底模 / CLIP / VAE）。
 - 支持直接将 ComfyUI 工作流 .json 拖入窗口自动反射参数模块，支持核心底模 / Checkpoint / CLIP / VAE 与空潜空间尺寸直接切换，内置 LoRA 面板切换/增删、拖拽或箭头调整 LoRA 串联先后顺序、LoRA 收藏与视觉置顶、`LoraManager` / `rgthree` / `XB_*` 节点编译自动兼容降级、`ResolutionSelector` V3 选项自动对齐，并支持 `%date:...%` 输出路径占位符自动展开；常用配置可点击「存为预设」长期保存在本地。
 - 独立「社区」与本地方案库：左侧独立「社区」页面支持分享与一键拉取脱敏 ComfyUI 工作流（.json）、LoRA 配方方案以及提示词模板/光影构图风格预设（一键载入创作区、存为预设、追加叠加提示词或存进本地词库），支持 GitHub 零服务器源（5 级国内镜像自动回退 + Issue 审核自动入库）与自定义社区 API 双源切换，附带本地审核台；在「方案」页支持新建/重命名/删除自定义分组、一键按【标签】归类、自由拖拽前置与图钉置顶、绑定展示图及导入/导出 `.recipe.json` 配方包。
 - R18 私密模型板块与防社死遮罩（红C站模式）：可在「设置 → 隐私防护」开启本地 R18 模型与 LoRA 私密板块（纯逻辑隔离，不改动磁盘文件夹，自动识别 nsfw/r18 目录）；支持零显存纯色幕布与 CPU Canvas 像素马赛克两种防社死遮罩、R18 成片自动标记隐藏、创作区与画廊均支持右键菜单移入回收站删除/私密标记，以及顶栏「隐私模式」（快捷键 `Ctrl+Shift+H`）一键全身隐身。
@@ -53,5 +54,5 @@ GitHub 源码仓库：https://github.com/Tears357/neko-workbench
 
 8. Agent / MCP 接管接入说明
 - 工作台启动后默认在本地回环地址开启 MCP HTTP 服务：http://127.0.0.1:18188/mcp（可在「设置 -> Agent / MCP 接管服务」修改端口或关闭）。
-- 支持 HTTP 直连与零依赖 Stdio 桥接（内置 mcp-stdio.cjs）。在工作台「设置」页可一键接入 DeepSeek Harness (DSH)、Claude Code、Cursor、Claude Desktop，也可点击「复制 HTTP MCP 配置」「复制 Stdio MCP 配置」或「复制 DSH YAML 配置」。
-- 内置 15 个工具：workbench_status, comfy_control, list_presets, inspect_workflow, generate_image, get_generation_status, interrogate_image, search_prompt_forge, list_models, list_gallery, ui_push_state, list_loras_and_recipes, save_lora_recipe, k2_search_editorial, k2_build_prompt。
+- 支持 HTTP 直连与零依赖 Stdio 桥接（内置 mcp-stdio.cjs）。在工作台「设置」页可一键接入 DeepSeek Harness (DSH)、OpenAI Codex (CLI / Desktop)、Claude Code、Cursor、Claude Desktop，并提供 Grok Bot Desktop 直连 JSON 一键复制（也可点击「复制 HTTP MCP 配置」「复制 Stdio MCP 配置」或「复制 DSH YAML 配置」）。
+- 内置 20 个工具：workbench_status, comfy_control, list_presets, inspect_workflow, generate_image, get_generation_status, interrogate_image, search_prompt_forge, list_models, list_gallery, ui_push_state, list_loras_and_recipes, save_lora_recipe, k2_search_editorial, k2_build_prompt, run_workflow_batch, compile_prompt_craft, compile_manga_page, tela_status, tela_generate_video。

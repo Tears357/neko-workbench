@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Plus, Sparkles, Trash2, UserRound, Wand2, X, Zap } from 'lucide-react';
 import type { K2CharacterItem } from '../../../shared/types';
 import { CrystalCard } from '../CrystalCard';
+import { SearchableSelect } from '../SearchableSelect';
 import type { VaultProps, VaultMedia } from '../VaultView';
 
 const STANDEE_AURA_COLORS = [
@@ -21,6 +22,34 @@ function k2CharThumbUrl(charId: string, thumb?: string): string {
 
 type Props = Pick<VaultProps, 'vault' | 'customRecipes' | 'modelScan' | 'onVaultChanged' | 'onApplyK2CharToStudio' | 'onNotify'> & {
   renderMedia: VaultMedia;
+};
+
+const StandeeThumb: React.FC<{ src: string; name: string; accent?: string }> = ({ src, name, accent }) => {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [src]);
+  if (broken || !src) {
+    const ch = (name || '?').trim().slice(0, 1);
+    return (
+      <div className="vault-standee-fallback">
+        <div
+          className="vault-standee-fallback-char"
+          style={accent ? { boxShadow: `0 0 18px ${accent}` } : undefined}
+        >
+          {ch}
+        </div>
+        <span style={{ fontSize: 10.5, opacity: 0.85, lineHeight: 1.25 }}>{name}</span>
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={name}
+      loading="lazy"
+      style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top', display: 'block' }}
+      onError={() => setBroken(true)}
+    />
+  );
 };
 
 export const VaultCharactersTab: React.FC<Props> = ({
@@ -307,7 +336,7 @@ export const VaultCharactersTab: React.FC<Props> = ({
                   onClick={() => toggleSelectStandee(ch.charId)}
                   title="点击勾选/取消批量系列出图"
                 >
-                  {renderMedia(k2CharThumbUrl(ch.charId, ch.thumb), ch.name, "contain", true)}
+                  <StandeeThumb src={k2CharThumbUrl(ch.charId, ch.thumb)} name={ch.name} accent={ch.accent} />
                 </div>
                 <div className="vault-standee-pedestal" />
 
@@ -350,17 +379,19 @@ export const VaultCharactersTab: React.FC<Props> = ({
                       </select>
                     </div>
                   )}
-                  <label className="vault-character-binding">
-                    绑定人物 LoRA
-                    <select className="select" value={ch.preferredLora || ''}
-                      onChange={(e) => void updateBinding(ch.id, e.target.value, ch.preferredLoraStrength)}>
-                      <option value="">不绑定</option>
-                      {ch.preferredLora && !loraNames.includes(ch.preferredLora) && (
-                        <option value={ch.preferredLora}>已绑定（当前不可见）</option>
-                      )}
-                      {loraNames.map((name) => <option key={name} value={name}>{name}</option>)}
-                    </select>
-                  </label>
+                  <div className="vault-character-binding" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
+                    <span style={{ textAlign: 'left' }}>绑定人物 LoRA</span>
+                    <SearchableSelect
+                      value={ch.preferredLora || ''}
+                      options={loraNames}
+                      compact
+                      minSearchThreshold={8}
+                      emptyOptionLabel="不绑定"
+                      currentMissingLabel="已绑定（当前不可见）"
+                      searchPlaceholder="搜索人物 LoRA..."
+                      onChange={(val) => void updateBinding(ch.id, val, ch.preferredLoraStrength)}
+                    />
+                  </div>
                   {ch.preferredLora && (
                     <label className="vault-character-binding">
                       人物权重
@@ -464,7 +495,7 @@ export const VaultCharactersTab: React.FC<Props> = ({
                   }}
                 >
                   <div style={{ width: '100%', aspectRatio: '3 / 4', borderRadius: 8, overflow: 'hidden', background: 'var(--glass-well)' }}>
-                    {renderMedia(k2CharThumbUrl(c.id, c.thumb), c.zh || c.id, "cover", true)}
+                    <StandeeThumb src={k2CharThumbUrl(c.id, c.thumb)} name={c.zh || c.id} />
                   </div>
                   <div style={{ fontSize: 11, fontWeight: 600, marginTop: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {c.zh || c.id}

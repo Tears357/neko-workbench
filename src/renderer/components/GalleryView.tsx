@@ -7,8 +7,12 @@ import { PrivacyMedia } from './PrivacyMedia';
 import { SectionLabel, toMediaUrl } from './ui';
 
 interface Props {
-  onSendToTela: (file:string,mode:'fl2va'|'ref2va') => void;
+  onSendToTela: (file:string,mode:'fl2va'|'ref2va'|'upscale') => void;
+  telaMounted?: boolean;
   customExportDir?: string;
+  customExportMode?: 'off' | 'move' | 'copy';
+  gallerySource?: 'output' | 'custom';
+  onGallerySourceChange?: (next: 'output' | 'custom') => void;
   upscaleConfig?: UpscaleConfig;
   comfyStatus?: ComfyStatus;
   privacy?: PrivacyConfig;
@@ -26,7 +30,11 @@ interface Props {
 
 export const GalleryView: React.FC<Props> = ({
   onSendToTela,
+  telaMounted = false,
   customExportDir,
+  customExportMode,
+  gallerySource,
+  onGallerySourceChange,
   upscaleConfig,
   comfyStatus,
   privacy,
@@ -41,7 +49,47 @@ export const GalleryView: React.FC<Props> = ({
   onUpscaleStarted,
   onNotify
 }) => {
-  const [source, setSource] = useState<'output' | 'custom'>('output');
+  const GALLERY_SOURCE_KEY = 'neko_gallery_source_v1';
+  const [source, setSource] = useState<'output' | 'custom'>(() => {
+    if (!customExportDir) return 'output';
+    if (gallerySource === 'custom' || gallerySource === 'output') return gallerySource;
+    try {
+      const saved = localStorage.getItem(GALLERY_SOURCE_KEY);
+      if (saved === 'custom' || saved === 'output') return saved;
+    } catch { /* ignore */ }
+    if (customExportMode && customExportMode !== 'off') return 'custom';
+    return 'output';
+  });
+  useEffect(() => {
+    if (!customExportDir) {
+      if (source !== 'output') setSource('output');
+      return;
+    }
+    if (gallerySource === 'custom' || gallerySource === 'output') {
+      if (gallerySource !== source) setSource(gallerySource);
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(GALLERY_SOURCE_KEY);
+      if (saved === 'custom' || saved === 'output') {
+        if (saved !== source) setSource(saved);
+        return;
+      }
+    } catch { /* ignore */ }
+    if (customExportMode && customExportMode !== 'off' && source !== 'custom') {
+      setSource('custom');
+    }
+  }, [customExportDir, gallerySource, customExportMode]);
+  const switchGallerySource = (next: 'output' | 'custom') => {
+    setSource(next);
+    try { localStorage.setItem(GALLERY_SOURCE_KEY, next); } catch { /* ignore */ }
+    onGallerySourceChange?.(next);
+    setSelectedSubfolder('');
+    setSelectedItem(null);
+    setMeta(null);
+    setItems([]);
+    setSubfolders([]);
+  };
   const requestId = useRef(0);
   const [subfolders, setSubfolders] = useState<string[]>([]);
   const [selectedSubfolder, setSelectedSubfolder] = useState('');
@@ -60,6 +108,9 @@ export const GalleryView: React.FC<Props> = ({
   const [slotA, setSlotA] = useState<GalleryItem | null>(null);
   const [slotB, setSlotB] = useState<GalleryItem | null>(null);
   const [splitPct, setSplitPct] = useState(50);
+  const [compareZoom, setCompareZoom] = useState(1);
+  const [comparePan, setComparePan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [compareFullscreen, setCompareFullscreen] = useState(false);
   const [upscaleScale, setUpscaleScale] = useState<number>(upscaleConfig?.defaultScale ?? 2.0);
   const [upscaling, setUpscaling] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -71,23 +122,63 @@ export const GalleryView: React.FC<Props> = ({
     item: GalleryItem;
   } | null>(null);
   const compareRef = useRef<HTMLDivElement | null>(null);
-  const draggingRef = useRef(false);
+  const compareFsRef = useRef<HTMLDivElement | null>(null);
+  const dragModeRef = useRef<'split' | 'pan' | null>(null);
+  const panStartRef = useRef<{ x: number; y: number; origX: number; origY: number }>({ x: 0, y: 0, origX: 0, origY: 0 });
 
   useEffect(() => {
-    if (!ctxMenu) return;
+    setCompareZoom(1);
+    setComparePan({ x: 0, y: 0 });
+  }, [slotA?.fullPath, slotB?.fullPath]);
+
+  const setZoomClamped = (next: number) => {
+    const z = Math.max(1, Math.min(5, Math.round(next * 100) / 100));
+    setCompareZoom(z);
+    if (z <= 1) setComparePan({ x: 0, y: 0 });
+  };
+
+  const compareZoomRef = useRef(compareZoom);
+  compareZoomRef.current = compareZoom;
+  const compareMaskedRef = useRef(false);
+
+  useEffect(() => {
+    if (!ctxMenu && !compareFullscreen && !lightboxOpen) return;
     const onClose = () => setCtxMenu(null);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setCtxMenu(null);
+      if (e.key === 'Escape') {
+        if (ctxMenu) setCtxMenu(null);
+        else if (compareFullscreen) setCompareFullscreen(false);
+        else if (lightboxOpen) setLightboxOpen(false);
+      }
     };
-    window.addEventListener('click', onClose);
-    window.addEventListener('contextmenu', onClose);
+    if (ctxMenu) {
+      window.addEventListener('click', onClose);
+      window.addEventListener('contextmenu', onClose);
+    }
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('click', onClose);
-      window.removeEventListener('contextmenu', onClose);
+      if (ctxMenu) {
+        window.removeEventListener('click', onClose);
+        window.removeEventListener('contextmenu', onClose);
+      }
       window.removeEventListener('keydown', onKey);
     };
-  }, [ctxMenu]);
+  }, [ctxMenu, compareFullscreen, lightboxOpen]);
+
+  useEffect(() => {
+    const els = [compareRef.current, compareFsRef.current].filter(Boolean) as HTMLDivElement[];
+    if (els.length === 0) return;
+    const onWheel = (e: WheelEvent) => {
+      if (compareMaskedRef.current) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.25 : -0.25;
+      setZoomClamped(compareZoomRef.current + delta);
+    };
+    for (const el of els) el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      for (const el of els) el.removeEventListener('wheel', onWheel);
+    };
+  }, [compareMode, compareFullscreen, slotA?.fullPath, slotB?.fullPath]);
 
   useEffect(() => {
     if (bossKeyActive) {
@@ -299,11 +390,93 @@ export const GalleryView: React.FC<Props> = ({
     );
   };
 
-  const updateSplitFromClientX = (clientX: number) => {
-    if (!compareRef.current) return;
-    const rect = compareRef.current.getBoundingClientRect();
+  const updateSplitFromClientX = (clientX: number, targetEl?: HTMLElement | null) => {
+    const el = targetEl || compareRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
     const pct = ((clientX - rect.left) / Math.max(1, rect.width)) * 100;
     setSplitPct(Math.max(0, Math.min(100, pct)));
+  };
+
+  const renderCompareViewport = (isFs: boolean, compareMasked: boolean) => {
+    compareMaskedRef.current = compareMasked;
+    const refObj = isFs ? compareFsRef : compareRef;
+    const imgTransform = `translate(${comparePan.x}px, ${comparePan.y}px) scale(${compareZoom})`;
+    return (
+      <div
+        ref={refObj}
+        className={`compare-stage ${isFs ? 'compare-fullscreen-stage' : ''}`}
+        style={{ cursor: compareMasked ? 'default' : compareZoom > 1 ? 'grab' : 'ew-resize' }}
+        onPointerDown={(e) => {
+          if (compareMasked) return;
+          const target = e.target as HTMLElement;
+          const hitDivider = Boolean(target.closest('.compare-divider'));
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          if (hitDivider || compareZoom <= 1) {
+            dragModeRef.current = 'split';
+            updateSplitFromClientX(e.clientX, e.currentTarget);
+          } else {
+            dragModeRef.current = 'pan';
+            panStartRef.current = { x: e.clientX, y: e.clientY, origX: comparePan.x, origY: comparePan.y };
+          }
+        }}
+        onPointerMove={(e) => {
+          if (compareMasked || !dragModeRef.current) return;
+          if (dragModeRef.current === 'split') {
+            updateSplitFromClientX(e.clientX, e.currentTarget);
+          } else {
+            setComparePan({
+              x: panStartRef.current.origX + (e.clientX - panStartRef.current.x),
+              y: panStartRef.current.origY + (e.clientY - panStartRef.current.y)
+            });
+          }
+        }}
+        onPointerUp={() => {
+          dragModeRef.current = null;
+        }}
+        onPointerCancel={() => {
+          dragModeRef.current = null;
+        }}
+      >
+        {compareMasked ? (
+          <PrivacyMedia
+            src={toMediaUrl(slotA!.fullPath)}
+            alt="compare-masked"
+            masked
+            mode={resolvedMaskMode}
+            forceLocked={bossKeyActive}
+            allowPeek={false}
+            badgeText={bossKeyActive ? '隐私模式已锁定' : 'A/B 对比已防社死遮罩'}
+          />
+        ) : (
+          <>
+            <div className="compare-layer-b">
+              <img
+                src={toMediaUrl(slotB!.fullPath)}
+                alt="B"
+                style={{ transform: imgTransform, transformOrigin: 'center center' }}
+              />
+            </div>
+            <div className="compare-layer-a" style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}>
+              <img
+                src={toMediaUrl(slotA!.fullPath)}
+                alt="A"
+                style={{ transform: imgTransform, transformOrigin: 'center center' }}
+              />
+            </div>
+            <div className="compare-divider" style={{ left: `${splitPct}%` }} title="拖动滑块对比 A / B">
+              <div className="compare-handle">↔</div>
+            </div>
+          </>
+        )}
+        <span className="pill pill-cyan" style={{ position: 'absolute', bottom: 8, left: 8, zIndex: 4 }}>
+          A: {slotA!.filename.slice(0, 18)}
+        </span>
+        <span className="pill pill-violet" style={{ position: 'absolute', bottom: 8, right: 8, zIndex: 4 }}>
+          B: {slotB!.filename.slice(0, 18)}
+        </span>
+      </div>
+    );
   };
 
   return (
@@ -313,18 +486,18 @@ export const GalleryView: React.FC<Props> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>出图画廊</span>
             {customExportDir && (
-              <select className="select" aria-label="画廊来源" style={{ width: 'auto' }} value={source}
-                onChange={(e) => {
-                  setSource(e.target.value === 'custom' ? 'custom' : 'output');
-                  setSelectedSubfolder('');
-                  setSelectedItem(null);
-                  setMeta(null);
-                  setItems([]);
-                  setSubfolders([]);
-                }}>
-                <option value="output">默认输出目录</option>
-                <option value="custom">自定义存放目录</option>
-              </select>
+              <>
+                <select className="select" aria-label="画廊来源" style={{ width: 'auto' }} value={source}
+                  onChange={(e) => switchGallerySource(e.target.value === 'custom' ? 'custom' : 'output')}>
+                  <option value="output">默认输出目录</option>
+                  <option value="custom">自定义存放目录</option>
+                </select>
+                {source === 'custom' && (
+                  <span className="pill pill-emerald" style={{ fontSize: 10 }} title={`已锁定自定义目录：${customExportDir}`}>
+                    <Lock size={9} /> 已锁定自定义
+                  </span>
+                )}
+              </>
             )}
             <select
               className="select"
@@ -558,60 +731,24 @@ export const GalleryView: React.FC<Props> = ({
                   const compareMasked = compareNeedsMask && (bossKeyActive || !comparePeek);
                   return (
                     <>
-                      <div
-                        ref={compareRef}
-                        className="compare-stage"
-                        onPointerDown={(e) => {
-                          if (compareMasked) return;
-                          draggingRef.current = true;
-                          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                          updateSplitFromClientX(e.clientX);
-                        }}
-                        onPointerMove={(e) => {
-                          if (!compareMasked && draggingRef.current) {
-                            updateSplitFromClientX(e.clientX);
-                          }
-                        }}
-                        onPointerUp={() => {
-                          draggingRef.current = false;
-                        }}
-                      >
-                        {compareMasked ? (
-                          <PrivacyMedia
-                            src={toMediaUrl(slotA.fullPath)}
-                            alt="compare-masked"
-                            masked
-                            mode={resolvedMaskMode}
-                            forceLocked={bossKeyActive}
-                            allowPeek={false}
-                            badgeText={bossKeyActive ? '隐私模式已锁定' : 'A/B 对比已防社死遮罩'}
-                          />
-                        ) : (
-                          <>
-                            <img src={toMediaUrl(slotB.fullPath)} alt="B" />
-                            <img
-                              src={toMediaUrl(slotA.fullPath)}
-                              alt="A"
-                              style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
-                            />
-                            <div className="compare-divider" style={{ left: `${splitPct}%` }}>
-                              <div className="compare-handle">↔</div>
-                            </div>
-                          </>
-                        )}
-                        <span
-                          className="pill pill-cyan"
-                          style={{ position: 'absolute', bottom: 8, left: 8, zIndex: 4 }}
-                        >
-                          A: {slotA.filename.slice(0, 18)}
-                        </span>
-                        <span
-                          className="pill pill-violet"
-                          style={{ position: 'absolute', bottom: 8, right: 8, zIndex: 4 }}
-                        >
-                          B: {slotB.filename.slice(0, 18)}
-                        </span>
+                      <div className="compare-toolbar">
+                        <button type="button" className="chip-btn" onClick={() => setZoomClamped(compareZoom - 0.5)} title="缩小">−</button>
+                        {[1, 2, 3].map((z) => (
+                          <button key={z} type="button" className={`chip-btn tabular ${Math.abs(compareZoom - z) < 0.05 ? 'active' : ''}`}
+                            onClick={() => setZoomClamped(z)}>{z * 100}%</button>
+                        ))}
+                        <button type="button" className="chip-btn" onClick={() => setZoomClamped(compareZoom + 0.5)} title="放大">＋</button>
+                        <span className="pill pill-slate tabular" style={{ fontSize: 10 }}>{Math.round(compareZoom * 100)}%</span>
+                        <button type="button" className="chip-btn" onClick={() => setCompareFullscreen(true)} title="打开全屏 A/B 放大对比">
+                          <Maximize2 size={10} /> 全屏对比
+                        </button>
                       </div>
+                      {renderCompareViewport(false, compareMasked)}
+                      {compareZoom > 1 && (
+                        <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>
+                          滚轮缩放 · 拖画面平移查看细节 · 拖中间竖线/圆点滑动 A/B 对比
+                        </div>
+                      )}
                       {compareNeedsMask && !bossKeyActive && (
                         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                           <button
@@ -641,6 +778,44 @@ export const GalleryView: React.FC<Props> = ({
                           style={{ '--pct': `${splitPct}%` } as React.CSSProperties}
                           onChange={(e) => setSplitPct(Number(e.target.value))}
                         />
+                      )}
+                      {compareFullscreen && (
+                        <div className="modal-backdrop" onClick={() => setCompareFullscreen(false)}>
+                          <div
+                            className="modal-panel"
+                            style={{ width: '92vw', maxWidth: 1400, maxHeight: '92vh', display: 'flex', flexDirection: 'column', gap: 10, padding: 14 }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="pane-header" style={{ padding: 0 }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                                <Columns size={15} /> 全屏 A / B 放大对比
+                                <span className="pill pill-cyan tabular">{Math.round(splitPct)}%</span>
+                                <span className="pill pill-slate tabular">{Math.round(compareZoom * 100)}%</span>
+                              </span>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {[1, 1.5, 2, 3, 4].map((z) => (
+                                  <button key={z} type="button" className={`chip-btn tabular ${Math.abs(compareZoom - z) < 0.05 ? 'active' : ''}`}
+                                    onClick={() => setZoomClamped(z)}>{z * 100}%</button>
+                                ))}
+                                <button type="button" className="btn btn-sm" onClick={() => setCompareFullscreen(false)}>
+                                  <X size={13} /> 关闭
+                                </button>
+                              </div>
+                            </div>
+                            {renderCompareViewport(true, compareMasked)}
+                            {!compareMasked && (
+                              <input
+                                type="range"
+                                className="atelier-range"
+                                min={0}
+                                max={100}
+                                value={splitPct}
+                                style={{ '--pct': `${splitPct}%` } as React.CSSProperties}
+                                onChange={(e) => setSplitPct(Number(e.target.value))}
+                              />
+                            )}
+                          </div>
+                        </div>
                       )}
                     </>
                   );
@@ -813,6 +988,11 @@ export const GalleryView: React.FC<Props> = ({
                     <button className="btn btn-sm" onClick={() => onSendToTela(selectedItem.fullPath,'fl2va')}>送入 Tela 首帧 (路线 B)</button>
                     <button className="btn btn-sm" onClick={() => onSendToTela(selectedItem.fullPath,'ref2va')}>送入 Tela 参考图 (路线 A)</button>
                   </>}
+                  {selectedItem.isVideo && telaMounted && (
+                    <button className="btn btn-sm" onClick={() => onSendToTela(selectedItem.fullPath,'upscale')}>
+                      ⚡ Tela RelayVSR 超分
+                    </button>
+                  )}
                 {!selectedItem.isVideo && (
                   <button
                     className="btn btn-sm"

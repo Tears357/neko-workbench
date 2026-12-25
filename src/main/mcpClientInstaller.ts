@@ -50,6 +50,61 @@ export function buildDshYamlSnippet(port: number): string {
   ].join('\n');
 }
 
+export function buildCodexTomlSnippet(port: number): string {
+  return [
+    DSH_BLOCK_START,
+    `[mcp_servers.${DSH_SERVER_NAME}]`,
+    `url = "http://127.0.0.1:${port}/mcp"`,
+    DSH_BLOCK_END
+  ].join('\n');
+}
+
+function getCodexRoot(): string {
+  return path.join(getHomeDir(), '.codex');
+}
+
+function getCodexConfigPath(): string {
+  return path.join(getCodexRoot(), 'config.toml');
+}
+
+function getCodexSkillPath(): string {
+  return path.join(getCodexRoot(), 'skills', 'neko-workbench', 'SKILL.md');
+}
+
+function buildGrokBotManualJson(port: number): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        [MCP_SERVER_KEY]: {
+          type: 'http',
+          url: `http://127.0.0.1:${port}/mcp`,
+          executionTarget: 'desktop'
+        }
+      }
+    },
+    null,
+    2
+  );
+}
+
+function buildGrokBotStdioJson(info?: McpServerInfo): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        [MCP_SERVER_KEY]: {
+          type: 'stdio',
+          command: info?.stdioCommand || 'node',
+          args: info?.stdioArgs || [],
+          env: info?.stdioEnv || {},
+          executionTarget: 'desktop'
+        }
+      }
+    },
+    null,
+    2
+  );
+}
+
 export function buildDshSkillMarkdown(port: number): string {
   return [
     '---',
@@ -121,7 +176,7 @@ function isJsonClientInstalled(filePath: string): boolean {
   }
 }
 
-export function detectAgentClients(_port: number): AgentClientStatus[] {
+export function detectAgentClients(port: number, info?: McpServerInfo): AgentClientStatus[] {
   const home = getHomeDir();
   const appData = getAppDataDir();
 
@@ -135,6 +190,22 @@ export function detectAgentClients(_port: number): AgentClientStatus[] {
     dshInstalled = yml.includes('neko-workbench-mcp') || yml.includes(`serverName: ${DSH_SERVER_NAME}`);
   }
   const dshSkillInstalled = fs.existsSync(dshSkillPath);
+
+  const codexRoot = getCodexRoot();
+  const codexConfigPath = getCodexConfigPath();
+  const codexSkillPath = getCodexSkillPath();
+  const codexDetected = fs.existsSync(codexRoot);
+  let codexInstalled = false;
+  if (fs.existsSync(codexConfigPath)) {
+    const toml = fs.readFileSync(codexConfigPath, 'utf8');
+    codexInstalled =
+      toml.includes(DSH_BLOCK_START) ||
+      /^\s*\[mcp_servers\.(?:neko_workbench|"neko-workbench"|'neko-workbench')\]/m.test(toml);
+  }
+  const codexSkillInstalled = fs.existsSync(codexSkillPath);
+
+  const grokBotDetected =
+    fs.existsSync(path.join(home, '.grokbot')) || fs.existsSync(path.join(appData, 'Grok Bot'));
 
   const claudeCodePath = path.join(home, '.claude.json');
   const cursorPath = path.join(home, '.cursor', 'mcp.json');
@@ -152,6 +223,31 @@ export function detectAgentClients(_port: number): AgentClientStatus[] {
       installed: dshInstalled,
       skillInstalled: dshSkillInstalled,
       restartHint: '重启 DeepSeek Harness 后即可在对话中直接调用 mcp__neko_workbench__* 工具'
+    },
+    {
+      id: 'codex',
+      name: 'OpenAI Codex (CLI / Desktop)',
+      description: '写入 ~/.codex/config.toml（Streamable HTTP）并安装 neko-workbench 闭环调试技能',
+      transport: 'streamable-http',
+      configPath: codexConfigPath,
+      skillPath: codexSkillPath,
+      detected: codexDetected,
+      installed: codexInstalled,
+      skillInstalled: codexSkillInstalled,
+      restartHint: '重开 Codex CLI / Desktop 会话即可生效'
+    },
+    {
+      id: 'grok-bot',
+      name: 'Grok Bot Desktop',
+      description: 'Grok Bot 通过账号云端管理 MCP 配置（无本地 mcp.json）；点击复制已含 executionTarget: "desktop" 的配置到 Grok Bot 设置 → MCP 粘贴保存',
+      transport: 'streamable-http',
+      configPath: path.join(home, '.grokbot', 'settings.json'),
+      detected: grokBotDetected,
+      installed: false,
+      copyOnly: true,
+      manualConfigJson: buildGrokBotManualJson(port),
+      manualStdioJson: buildGrokBotStdioJson(info),
+      restartHint: '打开 Grok Bot 设置 → MCP，粘贴配置并保存即可直连本机工作台'
     },
     {
       id: 'claude-code',
@@ -214,6 +310,42 @@ export function installAgentClient(
     throw new Error(`Unknown agent client: ${clientId}`);
   }
 
+  if (clientId === 'grok-bot') {
+    const updated = detectAgentClients(info.port, info).find((c) => c.id === clientId)!;
+    return {
+      ok: true,
+      clientId,
+      message: 'Grok Bot 使用云端账号 MCP 配置，请点击「复制桌面直连 JSON」后在 Grok Bot 设置 → MCP 中粘贴保存',
+      status: updated
+    };
+  }
+
+  if (clientId === 'codex') {
+    const configPath = getCodexConfigPath();
+    const skillPath = getCodexSkillPath();
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    const backupPath = makeBackup(configPath);
+    const prev = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
+    const cleaned = prev.includes(DSH_BLOCK_START)
+      ? prev
+      : prev.replace(/\r?\n?\[mcp_servers\.(?:neko_workbench|"neko-workbench"|'neko-workbench')\][^\r\n]*(?:\r?\n(?!\s*\[)[^\r\n]*)*/m, '\n');
+    const next = upsertDshBlock(cleaned, buildCodexTomlSnippet(info.port));
+    fs.writeFileSync(configPath, next, 'utf8');
+
+    fs.mkdirSync(path.dirname(skillPath), { recursive: true });
+    fs.writeFileSync(skillPath, buildDshSkillMarkdown(info.port), 'utf8');
+
+    const updated = detectAgentClients(info.port, info).find((c) => c.id === clientId)!;
+    return {
+      ok: true,
+      clientId,
+      message: '已接入 OpenAI Codex（config.toml + 闭环调试技能），重开会话即可调用',
+      backupPath,
+      skillPath,
+      status: updated
+    };
+  }
+
   if (clientId === 'dsh') {
     const patchPath = getDshPatchPath();
     const skillPath = getDshSkillPath();
@@ -226,7 +358,7 @@ export function installAgentClient(
     fs.mkdirSync(path.dirname(skillPath), { recursive: true });
     fs.writeFileSync(skillPath, buildDshSkillMarkdown(info.port), 'utf8');
 
-    const updated = detectAgentClients(info.port).find((c) => c.id === clientId)!;
+    const updated = detectAgentClients(info.port, info).find((c) => c.id === clientId)!;
     return {
       ok: true,
       clientId,
@@ -260,7 +392,7 @@ export function installAgentClient(
   json.mcpServers = mcpServers;
   writeJsonFormatted(target.configPath, json);
 
-  const updated = detectAgentClients(info.port).find((c) => c.id === clientId)!;
+  const updated = detectAgentClients(info.port, info).find((c) => c.id === clientId)!;
   return {
     ok: true,
     clientId,
@@ -272,11 +404,46 @@ export function installAgentClient(
 
 export function uninstallAgentClient(
   clientId: AgentClientId,
-  port: number
+  port: number,
+  info?: McpServerInfo
 ): AgentClientInstallResult {
-  const target = detectAgentClients(port).find((c) => c.id === clientId);
+  const target = detectAgentClients(port, info).find((c) => c.id === clientId);
   if (!target) {
     throw new Error(`Unknown agent client: ${clientId}`);
+  }
+
+  if (clientId === 'grok-bot') {
+    const updated = detectAgentClients(port, info).find((c) => c.id === clientId)!;
+    return {
+      ok: true,
+      clientId,
+      message: 'Grok Bot MCP 配置由云端账号管理，请在 Grok Bot 设置 → MCP 中手动移除',
+      status: updated
+    };
+  }
+
+  if (clientId === 'codex') {
+    const configPath = getCodexConfigPath();
+    const skillPath = getCodexSkillPath();
+    const backupPath = makeBackup(configPath);
+    if (fs.existsSync(configPath)) {
+      const prev = fs.readFileSync(configPath, 'utf8');
+      const next = prev.includes(DSH_BLOCK_START)
+        ? removeDshBlock(prev)
+        : prev.replace(/\r?\n?\[mcp_servers\.(?:neko_workbench|"neko-workbench"|'neko-workbench')\][^\r\n]*(?:\r?\n(?!\s*\[)[^\r\n]*)*/m, '\n').trimEnd() + '\n';
+      fs.writeFileSync(configPath, next, 'utf8');
+    }
+    if (fs.existsSync(skillPath)) {
+      fs.unlinkSync(skillPath);
+    }
+    const updated = detectAgentClients(port, info).find((c) => c.id === clientId)!;
+    return {
+      ok: true,
+      clientId,
+      message: '已从 OpenAI Codex 移除工作台 MCP 与调试技能',
+      backupPath,
+      status: updated
+    };
   }
 
   if (clientId === 'dsh') {
@@ -290,7 +457,7 @@ export function uninstallAgentClient(
     if (fs.existsSync(skillPath)) {
       fs.unlinkSync(skillPath);
     }
-    const updated = detectAgentClients(port).find((c) => c.id === clientId)!;
+    const updated = detectAgentClients(port, info).find((c) => c.id === clientId)!;
     return {
       ok: true,
       clientId,
@@ -311,7 +478,7 @@ export function uninstallAgentClient(
     }
   }
 
-  const updated = detectAgentClients(port).find((c) => c.id === clientId)!;
+  const updated = detectAgentClients(port, info).find((c) => c.id === clientId)!;
   return {
     ok: true,
     clientId,

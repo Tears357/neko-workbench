@@ -133,6 +133,34 @@ export function durationToFrames(durationSec?: number) {
   return { seconds: sec, frames: DURATION_FRAMES[sec] ?? (sec * 24 + 1) };
 }
 
+export function resolveTelaAudioSpec(req: Pick<TelaRequest, 'audioMode' | 'audioPath' | 'audioRange'>) {
+  const mode = req.audioMode || 'generate';
+  if (mode === 'none') {
+    return { spec: 'none', expectAudio: false };
+  }
+  if (mode === 'file') {
+    const rawPath = String(req.audioPath || '').trim();
+    if (!rawPath || !path.isAbsolute(rawPath) || /^[\\/]{2}/.test(rawPath) ||
+      !/\.(wav|mp3|flac|m4a|ogg|aac|opus)$/i.test(rawPath)) {
+      throw Error('请选择有效的本地音频文件（wav / mp3 / flac / m4a / ogg / aac / opus）');
+    }
+    const stat = fs.statSync(rawPath, { throwIfNoEntry: false });
+    if (!stat?.isFile()) {
+      throw Error('外挂音频文件不存在或不可读取：' + rawPath);
+    }
+    const range = String(req.audioRange || '').trim();
+    if (range) {
+      const m = /^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/.exec(range);
+      if (!m || Number(m[2]) <= Number(m[1])) {
+        throw Error('音频截取秒段格式无效，请使用如 0-5 或 1.5-6.5 的格式');
+      }
+      return { spec: `${rawPath}:${range}`, expectAudio: true };
+    }
+    return { spec: rawPath, expectAudio: true };
+  }
+  return { spec: 'generate', expectAudio: true };
+}
+
 export function renderPlan(t: TelaConfig, req: TelaRequest, files: string[]) {
   const width = alignTo32(req.width ?? 864), height = alignTo32(req.height ?? 480);
   const preset = req.preset || 'default';
@@ -180,17 +208,141 @@ export function renderPlan(t: TelaConfig, req: TelaRequest, files: string[]) {
   }
   defaults.push(...loraArgs);
   if (upscale) defaults.push('--upscaler','relayvsr');
+  const { spec: audioSpec, expectAudio } = resolveTelaAudioSpec(req);
   const { seconds, frames } = durationToFrames(req.mode === 'relay' ? 5 : req.durationSec);
   const size = width + 'x' + height;
-  const body = { prompt: req.prompt, size, frames, audio: 'generate', seed: -1,
+  const body = { prompt: req.prompt, size, frames, audio: audioSpec, seed: -1,
     window_frames: turbo ? undefined : computeDwdSinglePassWindowFrames(frames),
     refs: ref ? [req.refImage] : undefined, first_frame: req.mode === 'fl2va' ? req.firstFrame : undefined };
-  const args = ['render', ...defaults, '--preview','off','--prompt', req.prompt, '--size',size,'--frames',String(frames),'--audio','generate','--seed','-1'];
+  const args = ['render', ...defaults, '--preview','off','--prompt', req.prompt, '--size',size,'--frames',String(frames),'--audio',audioSpec,'--seed','-1'];
   if (body.window_frames) args.push('--window-frames', String(body.window_frames));
   if (ref) args.push('--ref', req.refImage!);
   if (body.first_frame) args.push('--first-frame',body.first_frame);
   const scale = upscale ? 2 : 1;
-  return { defaults, body, args, width: width * scale, height: height * scale, seconds, frames };
+  return { defaults, body, args, width: width * scale, height: height * scale, seconds, frames, expectAudio };
+}
+
+export function upscalePlan(t: TelaConfig, req: TelaRequest, files: string[]) {
+  const inputVideo = String(req.inputVideo || '').trim();
+  if (!inputVideo || !path.isAbsolute(inputVideo) || /^[\\/]{2}/.test(inputVideo) ||
+    !/\.(mp4|mov|mkv|webm|avi)$/i.test(inputVideo)) {
+    throw Error('请选择有效的本地视频文件（mp4 / mov / mkv / webm / avi）');
+  }
+  const find = (re: RegExp) => files.find(p => re.test(path.basename(p)));
+  const checkpoint =
+    find(/relayvsr.*x2.*int8/i) ||
+    find(/relayvsr.*x2/i) ||
+    find(/relayvsr/i);
+  if (!checkpoint) {
+    throw Error('未检测到 RelayVSR 视频超分模型（models/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors），请先放置到 Tela 模型目录。');
+  }
+  const flashVae = find(/relayvsr_flash_vae/i);
+  if (!flashVae) {
+    throw Error('未检测到 RelayVSR Flash VAE（models/vae/relayvsr_flash_vae_x2_fp32.safetensors），请先放置到 Tela 模型目录。');
+  }
+  const vramBudget = req.preset === 'stream' ? '3gb' : (t.defaultVramBudget || '3gb');
+  const ramBudget = (req.preset === 'stream' ? 8 : (t.defaultRamBudgetGb || 18)) + 'gb';
+  const args = [
+    'render',
+    '--checkpoint', checkpoint,
+    '-i', inputVideo,
+    '--quant', 'dit=int8',
+    '--vram-budget', vramBudget,
+    '--ram-budget', ramBudget,
+    '--spill-dir', t.spillDir,
+    '--preview', 'off'
+  ];
+  const scale = /x4/i.test(path.basename(checkpoint)) ? 4 : 2;
+  return { checkpoint, flashVae, args, scale };
+}
+
+export function probeVideoBasic(raw: string) {
+  const data = JSON.parse(raw);
+  const video = data.streams?.find((s: any) => s.codec_type === 'video');
+  const audio = data.streams?.find((s: any) => s.codec_type === 'audio');
+  const [n, d] = String(video?.avg_frame_rate || '24/1').split('/').map(Number);
+  const fps = d ? n / d : 24;
+  const duration = Number(video?.duration ?? data.format?.duration) || 0;
+  return {
+    width: Number(video?.width) || 0,
+    height: Number(video?.height) || 0,
+    fps: Number.isFinite(fps) ? fps : 24,
+    duration,
+    hasAudio: Boolean(audio)
+  };
+}
+
+export interface TelaMuxAudioRequest {
+  videoPath: string;
+  audioPath: string;
+  outputPath?: string;
+  audioRange?: string;
+  mode?: 'replace' | 'mix';
+  audioVolume?: number;
+}
+
+export function buildMuxAudioArgs(req: {
+  videoPath: string;
+  audioPath: string;
+  outputPath: string;
+  audioRange?: string;
+  mode?: 'replace' | 'mix';
+  videoHasAudio?: boolean;
+  audioVolume?: number;
+  videoDurationSec?: number;
+}) {
+  if (!req.videoPath || !/\.(mp4|mov|mkv|webm|avi)$/i.test(req.videoPath)) {
+    throw Error('请选择有效的本地视频文件（mp4 / mov / mkv / webm / avi）');
+  }
+  if (!req.audioPath || !/\.(wav|mp3|flac|m4a|ogg|aac|opus)$/i.test(req.audioPath)) {
+    throw Error('请选择有效的本地音频文件（wav / mp3 / flac / m4a / ogg / aac / opus）');
+  }
+  const range = String(req.audioRange || '').trim();
+  const audioInputArgs: string[] = [];
+  if (range) {
+    const m = /^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/.exec(range);
+    if (!m || Number(m[2]) <= Number(m[1])) {
+      throw Error('音频截取秒段格式无效，请使用如 0-5 或 1.5-6.5 的格式');
+    }
+    audioInputArgs.push('-ss', m[1], '-t', String(Number(m[2]) - Number(m[1])));
+  }
+  const mode = req.mode === 'mix' && req.videoHasAudio ? 'mix' : 'replace';
+  const vol = Number.isFinite(req.audioVolume) ? Math.max(0, Math.min(2, req.audioVolume!)) : 1;
+  const durLimitArgs =
+    Number.isFinite(req.videoDurationSec) && (req.videoDurationSec as number) > 0
+      ? ['-t', String(req.videoDurationSec)]
+      : ['-shortest'];
+  if (mode === 'mix') {
+    const filter = `[1:a]volume=${vol}[bgm];[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=0[aout]`;
+    return [
+      '-v', 'error', '-y',
+      '-i', req.videoPath,
+      ...audioInputArgs, '-i', req.audioPath,
+      '-filter_complex', filter,
+      '-map', '0:v:0', '-map', '[aout]',
+      '-c:v', 'copy', '-c:a', 'aac', '-shortest',
+      req.outputPath
+    ];
+  }
+  if (vol !== 1) {
+    return [
+      '-v', 'error', '-y',
+      '-i', req.videoPath,
+      ...audioInputArgs, '-i', req.audioPath,
+      '-map', '0:v:0', '-map', '1:a:0',
+      '-af', `volume=${vol}`,
+      '-c:v', 'copy', '-c:a', 'aac', ...durLimitArgs,
+      req.outputPath
+    ];
+  }
+  return [
+    '-v', 'error', '-y',
+    '-i', req.videoPath,
+    ...audioInputArgs, '-i', req.audioPath,
+    '-map', '0:v:0', '-map', '1:a:0',
+    '-c:v', 'copy', '-c:a', 'aac', ...durLimitArgs,
+    req.outputPath
+  ];
 }
 
 const children = new Set<ChildProcess>();
@@ -320,18 +472,19 @@ function modelFiles(c: ComfyConfig) {
   return files;
 }
 
-export function verifyMedia(raw: string, width: number, height: number, seconds: number) {
+export function verifyMedia(raw: string, width: number, height: number, seconds: number, expectAudio = true) {
   const data = JSON.parse(raw);
   const video = data.streams?.find((s: any) => s.codec_type === 'video');
   const audio = data.streams?.find((s: any) => s.codec_type === 'audio');
   const [n,d] = String(video?.avg_frame_rate).split('/').map(Number);
   const fps = n / d;
   const duration = Number(video?.duration ?? data.format?.duration);
-  if (!audio || video?.width !== width || video?.height !== height || !(Math.abs(fps-24) < 0.1) ||
-    !(Math.abs(duration-seconds) < 0.25) || (audio.duration && !(Math.abs(+audio.duration-seconds) < 0.3)))
+  const audioInvalid = expectAudio && (!audio || (audio.duration && !(Math.abs(+audio.duration - seconds) < 0.3)));
+  if (video?.width !== width || video?.height !== height || !(Math.abs(fps-24) < 0.1) ||
+    !(Math.abs(duration-seconds) < 0.25) || audioInvalid)
     throw Error('ffprobe 核验失败，预期 ' + width + '×' + height + ' 24fps ' + seconds +
-      's 音视频，实际 ' + video?.width + '×' + video?.height + ' ' + fps + 'fps ' + duration + 's 音频 ' + (audio?.duration ?? !!audio));
-  return {width,height,fps,duration};
+      's ' + (expectAudio ? '音视频' : '静音视频') + '，实际 ' + video?.width + '×' + video?.height + ' ' + fps + 'fps ' + duration + 's 音频 ' + (audio?.duration ?? !!audio));
+  return { width, height, fps, duration, hasAudio: Boolean(audio) };
 }
 
 export class TelaManager {
@@ -447,7 +600,15 @@ export class TelaManager {
     return out;
   }
 
-  async concatRelayClips(clips: string[], outPath: string) {
+  async concatRelayClips(clips: string[], outPath: string, expectAudio = true) {
+    if (!expectAudio) {
+      const filters = clips.map((_,i) =>
+        '['+i+':v]trim=duration=5,setpts=PTS-STARTPTS[v'+i+']');
+      filters.push(clips.map((_,i) => '[v'+i+']').join('') + 'concat=n='+clips.length+':v=1:a=0[v]');
+      await this.media('ffmpeg',['-v','error',...clips.flatMap(p => ['-i',p]),'-filter_complex',filters.join(';'),
+        '-map','[v]','-an','-c:v','libx264','-crf','17',outPath]);
+      return;
+    }
     const filters = clips.map((_,i) =>
       '['+i+':v]trim=duration=5,setpts=PTS-STARTPTS[v'+i+'];['+i+':a]apad,atrim=duration=5,asetpts=PTS-STARTPTS,' +
       'afade=t=in:d=0.025,afade=t=out:st=4.975:d=0.025[a'+i+']');
@@ -460,10 +621,59 @@ export class TelaManager {
     if (this.closed || this.job || this.submitting) throw Error('引擎忙，请稍后重试');
     const c = this.config(), t = c.tela;
     if (!t?.exePath || !t.modelsDir || !t.outputDir || !t.spillDir) throw Error('请先完整配置 Tela 路径');
+    if (req.mode === 'upscale') {
+      const startedAt = Date.now();
+      const inputVideo = String(req.inputVideo || '').trim();
+      if (!inputVideo || !path.isAbsolute(inputVideo) || /^[\\/]{2}/.test(inputVideo) ||
+        !/\.(mp4|mov|mkv|webm|avi)$/i.test(inputVideo) || !fs.existsSync(inputVideo)) {
+        throw Error('请选择有效的本地视频文件（mp4 / mov / mkv / webm / avi）');
+      }
+      this.current = c;
+      this.job = new AbortController();
+      const { signal } = this.job;
+      try {
+        const files = modelFiles(c);
+        const plan = upscalePlan(t, req, files);
+        fs.mkdirSync(t.spillDir, { recursive: true });
+        fs.mkdirSync(t.outputDir, { recursive: true });
+        this.stopHost();
+        await this.releaseComfy();
+        signal.throwIfAborted();
+        const srcInfo = probeVideoBasic(
+          await this.media('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', inputVideo])
+        );
+        const rawOut = path.join(t.outputDir, 'tela-up-' + randomUUID() + '.mp4');
+        this.progress(`Tela RelayVSR ×${plan.scale} 独立超分中…`);
+        await run(c, t.exePath, [...plan.args, '-o', rawOut], signal);
+        signal.throwIfAborted();
+        let finalOut = rawOut;
+        let outInfo = probeVideoBasic(
+          await this.media('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', rawOut])
+        );
+        if (srcInfo.hasAudio && !outInfo.hasAudio) {
+          const muxOut = path.join(t.outputDir, 'tela-up-' + randomUUID() + '.mp4');
+          await this.media('ffmpeg', [
+            '-v', 'error', '-i', rawOut, '-i', inputVideo,
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c:v', 'copy', '-c:a', 'aac', '-shortest', muxOut
+          ]);
+          await fs.promises.unlink(rawOut).catch(() => {});
+          finalOut = muxOut;
+          outInfo = probeVideoBasic(
+            await this.media('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', muxOut])
+          );
+        }
+        return { videoPath: finalOut, ...outInfo, elapsedMs: Date.now() - startedAt };
+      } finally {
+        this.job = undefined;
+        this.current = undefined;
+      }
+    }
     if (!req.prompt?.trim() || !['fl2va','t2va','ref2va','relay'].includes(req.mode)) throw Error('请填写提示词并选择模式');
+    const startedAt = Date.now();
     let frame = req.mode === 'relay' || req.mode === 'fl2va' ? req.firstFrame : undefined;
     const input = req.mode === 'ref2va' ? req.refImage : frame;
-    if (continueFrom && (path.dirname(continueFrom) !== path.resolve(t.outputDir) || !/^tela-[a-f0-9-]+\.mp4$/i.test(path.basename(continueFrom)))) throw Error('无效的续写视频');
+    if (continueFrom && (path.dirname(continueFrom) !== path.resolve(t.outputDir) || !/^tela-(?:(?:up|bgm)-)?[a-f0-9-]+\.mp4$/i.test(path.basename(continueFrom)))) throw Error('无效的续写视频');
     if (!continueFrom && (input || req.mode === 'fl2va' || req.mode === 'ref2va') &&
       (!input || !path.isAbsolute(input) || /^[\\/]{2}/.test(input) || !/\.(png|jpe?g|webp|bmp)$/i.test(input) || !fs.existsSync(input)))
       throw Error('请选择本地参考图或首帧图片');
@@ -480,49 +690,103 @@ export class TelaManager {
       const count = req.mode === 'relay' ? 3 : 1;
       const probe = async (file: string, plan: ReturnType<typeof renderPlan>, seconds: number) =>
         verifyMedia(await this.media('ffprobe',['-v','error','-show_streams','-show_format','-of','json',file]),
-          plan.width,plan.height,seconds);
+          plan.width,plan.height,seconds,plan.expectAudio);
       if (continueFrom) frame = await this.extractLastFrame(continueFrom);
       signal.throwIfAborted();
       await this.releaseComfy();
-      for (let i = 0; i < count; i++) {
-        signal.throwIfAborted();
-        const plan = renderPlan(t,{...req,mode:req.mode === 'relay' ? frame ? 'fl2va' : 't2va' : req.mode,firstFrame:frame},files);
-        let out = output();
-        this.progress('生成第 ' + (i+1) + ' / ' + count + ' 段');
-        let cli = t.mode === 'render';
-        if (!cli) {
-          try { await this.serve(c,plan,out,signal); }
-          catch (err) {
-            signal.throwIfAborted();
+      try {
+        for (let i = 0; i < count; i++) {
+          signal.throwIfAborted();
+          const plan = renderPlan(t,{...req,mode:req.mode === 'relay' ? frame ? 'fl2va' : 't2va' : req.mode,firstFrame:frame},files);
+          let out = output();
+          this.progress('生成第 ' + (i+1) + ' / ' + count + ' 段');
+          let cli = t.mode === 'render';
+          if (!cli) {
+            try { await this.serve(c,plan,out,signal); }
+            catch (err) {
+              signal.throwIfAborted();
+              this.stopHost();
+              this.progress(String(err) + '，回退 CLI');
+              cli = true;
+            }
+          }
+          if (cli) {
             this.stopHost();
-            this.progress(String(err) + '，回退 CLI');
-            cli = true;
+            await run(c,t.exePath,[...plan.args,'-o',out],signal);
+          }
+          let media = await probe(out,plan,plan.seconds);
+          // H3 can pad requested frames to its latent grid; trim when relaying or overflowing.
+          if (count > 1 && media.duration > plan.seconds + 0.02 || media.duration > plan.seconds + 0.25) {
+            const trimmed = output();
+            await this.media('ffmpeg',['-v','error','-i',out,'-t',String(plan.seconds),'-c:v','libx264','-crf','17',...(plan.expectAudio ? ['-c:a','aac'] : ['-an']),trimmed]);
+            media = await probe(trimmed,plan,plan.seconds);
+            await fs.promises.unlink(out);
+            out = trimmed;
+          }
+          clips.push(out);
+          if (i+1 < count) frame = await this.extractLastFrame(out);
+          else {
+            const videoPath = count === 1 ? out : output();
+            if (count > 1) await this.concatRelayClips(clips,videoPath,plan.expectAudio);
+            const result = count > 1 ? await probe(videoPath,plan,15) : media;
+            signal.throwIfAborted();
+            return { videoPath, ...result, elapsedMs: Date.now() - startedAt };
           }
         }
-        if (cli) {
-          this.stopHost();
-          await run(c,t.exePath,[...plan.args,'-o',out],signal);
+      } catch (err) {
+        if (count > 1 && clips.length > 0) {
+          const baseMsg = err instanceof Error ? err.message : String(err);
+          throw Error(`${baseMsg}\n\n已保留已完成的前 ${clips.length} 段素材（可直接定位查看）：\n${clips.join('\n')}`);
         }
-        let media = await probe(out,plan,plan.seconds);
-        // H3 can pad requested frames to its latent grid; trim when relaying or overflowing.
-        if (count > 1 && media.duration > plan.seconds + 0.02 || media.duration > plan.seconds + 0.25) {
-          const trimmed = output();
-          await this.media('ffmpeg',['-v','error','-i',out,'-t',String(plan.seconds),'-c:v','libx264','-crf','17','-c:a','aac',trimmed]);
-          media = await probe(trimmed,plan,plan.seconds);
-          await fs.promises.unlink(out);
-          out = trimmed;
-        }
-        clips.push(out);
-        if (i+1 < count) frame = await this.extractLastFrame(out);
-        else {
-          const videoPath = count === 1 ? out : output();
-          if (count > 1) await this.concatRelayClips(clips,videoPath);
-          const result = count > 1 ? await probe(videoPath,plan,15) : media;
-          signal.throwIfAborted();
-          return { videoPath, ...result };
-        }
+        throw err;
       }
       throw Error('无视频输出');
     } finally { this.job = undefined; this.current = undefined; }
+  }
+
+  async muxAudio(req: TelaMuxAudioRequest) {
+    if (this.closed || this.job || this.submitting) throw Error('引擎忙，请稍后重试');
+    const c = this.config(), t = c.tela;
+    if (!t?.exePath || !t.outputDir) throw Error('请先完整配置 Tela 路径');
+    if (!req.videoPath || !path.isAbsolute(req.videoPath) || /^[\\/]{2}/.test(req.videoPath) || !fs.existsSync(req.videoPath)) {
+      throw Error('未找到待混音的视频文件');
+    }
+    if (!req.audioPath || !path.isAbsolute(req.audioPath) || /^[\\/]{2}/.test(req.audioPath) || !fs.existsSync(req.audioPath)) {
+      throw Error('未找到待混音的音频文件');
+    }
+    const startedAt = Date.now();
+    this.current = c;
+    this.job = new AbortController();
+    try {
+      fs.mkdirSync(t.outputDir, { recursive: true });
+      const resolvedOutDir = path.resolve(t.outputDir);
+      const outPath = req.outputPath
+        ? path.resolve(req.outputPath)
+        : path.join(resolvedOutDir, 'tela-bgm-' + randomUUID() + '.mp4');
+      if (path.dirname(outPath) !== resolvedOutDir || /^[\\/]{2}/.test(outPath)) {
+        throw Error('混音输出路径必须位于 Tela 输出目录内');
+      }
+      const srcInfo = probeVideoBasic(
+        await this.media('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', req.videoPath])
+      );
+      const args = buildMuxAudioArgs({
+        videoPath: req.videoPath,
+        audioPath: req.audioPath,
+        outputPath: outPath,
+        audioRange: req.audioRange,
+        mode: req.mode,
+        videoHasAudio: srcInfo.hasAudio,
+        audioVolume: req.audioVolume,
+        videoDurationSec: srcInfo.duration
+      });
+      await this.media('ffmpeg', args);
+      const outInfo = probeVideoBasic(
+        await this.media('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', outPath])
+      );
+      return { videoPath: outPath, ...outInfo, elapsedMs: Date.now() - startedAt };
+    } finally {
+      this.job = undefined;
+      this.current = undefined;
+    }
   }
 }

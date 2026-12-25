@@ -30,8 +30,20 @@ function pills<T extends string>(labels:Record<T,string>,value:T,change:(v:T)=>v
   return <div className="hub-row">{(Object.keys(labels) as T[]).map(k=>
     <button key={k} className="btn hub-pill" aria-pressed={value===k} onClick={()=>change(k)}>{labels[k]}</button>)}</div>;
 }
-function matches(x:LibraryItem,q:string) {
-  return [x.name,x.alias,x.series,x.value].join(' ').toLowerCase().includes(q.trim().toLowerCase());
+function matches(x:LibraryItem,q:string,mode:'fuzzy'|'exact'='fuzzy') {
+  const clean = q.trim().toLowerCase();
+  if (!clean) return true;
+  if (mode === 'exact') {
+    const name = (x.name || '').trim().toLowerCase();
+    const val = (x.value || '').trim().toLowerCase();
+    const ser = (x.series || '').trim().toLowerCase();
+    if (name === clean || val === clean || ser === clean) return true;
+    const splitTokens = (s: string) =>
+      s.replace(/[，|;]/g, ',').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+    return splitTokens(x.value || '').includes(clean) || splitTokens(x.alias || '').includes(clean);
+  }
+  const hay = [x.name,x.alias,x.series,x.value].join(' ').toLowerCase();
+  return clean.split(/\s+/).filter(Boolean).every((tok) => hay.includes(tok));
 }
 function ratingParams(o:SmartGachaOptions) {
   return {allowEcchi:o.ratingMode==='ecchi',allowR18:o.r18Enabled,allowR18G:o.r18gEnabled};
@@ -104,6 +116,7 @@ function Library({o,status,items,copy,apply,panel,lock,notify}:Shared) {
   const [type,setType] = useState<keyof typeof filters>('all');
   const [input,search] = useState('');
   const [query,setQuery] = useState('');
+  const [matchMode,setMatchMode] = useState<'fuzzy'|'exact'>('fuzzy');
   useEffect(()=>{
     if (input===query) return;
     const timer=setTimeout(()=>{reset();setQuery(input);},220);
@@ -111,44 +124,89 @@ function Library({o,status,items,copy,apply,panel,lock,notify}:Shared) {
   },[input,query]);
   const [category,choose] = useState('');
   const [filter,narrow] = useState('');
+  const [catQuery,setCatQuery] = useState('');
+  useEffect(()=>{
+    if (filter===catQuery) return;
+    const timer=setTimeout(()=>setCatQuery(filter.trim()),180);
+    return ()=>clearTimeout(timer);
+  },[filter,catQuery]);
   const [page,go] = useState(1);
   const [selected,select] = useState<LibraryItem>();
-  const [remote,setRemote] = useState<{categories:LibraryCategory[];items:LibraryItem[];total:number;page:number}>();
+  const [remoteCats,setRemoteCats] = useState<LibraryCategory[]>([]);
+  const [remote,setRemote] = useState<{items:LibraryItem[];total:number;page:number}>();
+  const [allCatTotal,setAllCatTotal] = useState<number|null>(null);
   const [busy,wait] = useState(false);
+  const catReqId = useRef(0);
+  const itemReqId = useRef(0);
   const external = !!status?.mounted && (type !== 'prompt_scene' || (status.typeCounts?.prompt_scene ?? 0) > 0);
   const pageSize = 24;
-  const local = useMemo(()=>items.filter(x=>(type==='all'||x.libType===type||(type==='lighting' && x.libType==='stage')) && matches(x,query)),[items,type,query]);
+  const local = useMemo(()=>items.filter(x=>(type==='all'||x.libType===type||(type==='lighting' && x.libType==='stage')) && matches(x,query,matchMode)),[items,type,query,matchMode]);
   const counts = new Map<string,number>();
   for (const item of local) counts.set(item.category,(counts.get(item.category)||0)+1);
-  const categories = external ? remote?.categories || [] : Array.from(counts,([name,count])=>({name,count}));
+  const categories = external ? remoteCats : Array.from(counts,([name,count])=>({name,count})).slice(0,150);
   const filtered = local.filter(x=>!category||category===x.category);
   const total = external ? remote?.total || 0 : filtered.length;
   const pages = Math.max(1,Math.ceil(total/pageSize));
   const visible = external ? remote?.items || [] : filtered.slice((page-1)*pageSize,page*pageSize);
+  // Effect A: fetch categories only when type/query/matchMode/catFilter/ratings change (NOT on page or category click!)
+  useEffect(()=>{
+    if (!external) return;
+    const id = ++catReqId.current;
+    const params:LibraryQueryParams = {
+      ...ratingParams(o),
+      libType:type,
+      includeStage:type==='lighting',
+      query:query.trim(),
+      matchMode,
+      categoryFilter:catQuery || undefined
+    };
+    void window.workbench.getLibraryCategories(params).then((groups)=>{
+      if (id !== catReqId.current) return;
+      setRemoteCats(groups);
+    }).catch(err=>id === catReqId.current && notify(String(err)));
+  },[type,query,matchMode,catQuery,external,status,o.ratingMode,o.r18Enabled,o.r18gEnabled]);
+  // Effect B: fetch page items
   useEffect(()=>{
     select(undefined);
     wait(external);
     if (!external) return;
-    let current = true;
-    const params:LibraryQueryParams = {...ratingParams(o),libType:type,includeStage:type==='lighting',query:query.trim()};
-    void Promise.all([window.workbench.getLibraryCategories(params),
-      window.workbench.queryLibrary({...params,category,page,pageSize})]).then(([groups,result])=>{
-        if (!current) return;
-        setRemote({...result,items:result.items.filter(x=>permitted(x,o)),categories:groups});
-        go(result.page);
-      }).catch(err=>current && notify(String(err))).finally(()=>current && wait(false));
-    return ()=>{current=false;};
-  },[type,category,page,query,external,status,o.ratingMode,o.r18Enabled,o.r18gEnabled]);
-  function reset() { go(1); choose(''); narrow(''); }
+    const id = ++itemReqId.current;
+    const params:LibraryQueryParams = {
+      ...ratingParams(o),
+      libType:type,
+      includeStage:type==='lighting',
+      query:query.trim(),
+      matchMode,
+      category,
+      page,
+      pageSize
+    };
+    void window.workbench.queryLibrary(params).then((result)=>{
+      if (id !== itemReqId.current) return;
+      setRemote({items:result.items.filter(x=>permitted(x,o)),total:result.total,page:result.page});
+      if (!category) setAllCatTotal(result.total);
+      go(result.page);
+    }).catch(err=>id === itemReqId.current && notify(String(err))).finally(()=>id === itemReqId.current && wait(false));
+  },[type,category,page,query,matchMode,external,status,o.ratingMode,o.r18Enabled,o.r18gEnabled]);
+  function reset() { go(1); choose(''); narrow(''); setCatQuery(''); setAllCatTotal(null); }
   return <>
     <div className="hub-row">{pills(filters,type,t=>{reset();setType(t);})}
-      <input className="hub-grow" aria-label="搜索词库" placeholder="搜索中文、英文、别名或系列…" value={input} onChange={e=>search(e.target.value)}/></div>
+      <div className="hub-seg-track" role="group" aria-label="匹配模式">
+        <button type="button" className="hub-seg-btn" aria-pressed={matchMode==='fuzzy'}
+          onClick={()=>{setMatchMode('fuzzy');go(1);}}>模糊包含</button>
+        <button type="button" className="hub-seg-btn" aria-pressed={matchMode==='exact'}
+          onClick={()=>{setMatchMode('exact');go(1);}}>精确指定</button>
+      </div>
+      <input className="hub-grow" aria-label="搜索词库"
+        placeholder={matchMode==='exact' ? '精确匹配名称 / 完整 Tag / 别名 / 系列…' : '空格多关键词模糊搜索中文、英文、别名或系列…'}
+        value={input} onChange={e=>search(e.target.value)}/></div>
     <div className="hub-library">
       <aside className="hub-card hub-categories">
         <input placeholder="筛选分类" value={filter} onChange={e=>narrow(e.target.value)}/>
-        {[{name:'',count:categories.reduce((sum,x)=>sum+x.count,0)},...categories.filter(x=>x.name && x.name.toLowerCase().includes(filter.toLowerCase()))].map(c=>
+        {[{name:'',count:external ? (allCatTotal ?? ((!category && total) ? total : categories.reduce((sum,x)=>sum+x.count,0))) : local.length},...categories.filter(x=>x.name && (external || x.name.toLowerCase().includes(filter.toLowerCase())))].map(c=>
           <button className="btn" key={c.name} aria-pressed={category===c.name} onClick={()=>{choose(c.name);go(1);}}>
             <span>{c.name||'全部分类'}</span><small>{c.count}</small></button>)}
+        {categories.length >= 150 && <small style={{padding:'4px 6px',opacity:0.75}}>展示热门前 150 项，可输入精准筛选</small>}
       </aside>
       <div className="hub-stack">
         <div className="hub-row"><strong>共 {total} 条</strong>{(busy || query!==input) && <small className="hub-badge" role="status">查询中...</small>}

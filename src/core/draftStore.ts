@@ -51,7 +51,7 @@ const SESSION_KEY = 'neko_session_draft_v1';
 const INTERROGATE_KEY = 'neko_interrogate_draft_v1';
 const MAX_WORKFLOW_DRAFTS = 30;
 const MAX_PROMPT_HISTORY = 20;
-const MAX_RECENT_IMPORTED = 12;
+export const MAX_RECENT_IMPORTED = 200;
 
 export function getWorkflowDraftKey(
   preset: Pick<WorkflowPreset, 'id' | 'source' | 'filePath'>
@@ -177,6 +177,34 @@ export function pushRecentImported(
       category: meta?.category
     },
     ...current.filter((item) => item.filePath !== clean)
+  ].slice(0, MAX_RECENT_IMPORTED);
+  patchSessionDraft({ recentImported: next });
+  return next;
+}
+
+export function pushRecentImportedBatch(filePaths: string[]): RecentImportedWorkflow[] {
+  const current = loadSessionDraft().recentImported || [];
+  const cleaned = filePaths.map((p) => String(p || '').trim()).filter(Boolean);
+  if (cleaned.length === 0) return current;
+
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (let i = cleaned.length - 1; i >= 0; i--) {
+    const fp = cleaned[i];
+    if (seen.has(fp)) continue;
+    seen.add(fp);
+    deduped.push(fp);
+  }
+
+  const now = Date.now();
+  const added: RecentImportedWorkflow[] = deduped.map((fp, idx) => ({
+    filePath: fp,
+    name: fp.split(/[\\/]/).pop() || fp,
+    openedAt: now + (deduped.length - idx)
+  }));
+  const next: RecentImportedWorkflow[] = [
+    ...added,
+    ...current.filter((item) => !seen.has(item.filePath))
   ].slice(0, MAX_RECENT_IMPORTED);
   patchSessionDraft({ recentImported: next });
   return next;

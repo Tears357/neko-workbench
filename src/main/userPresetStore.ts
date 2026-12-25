@@ -141,12 +141,14 @@ export function listRecentImported(): RecentImportedWorkflowDiskItem[] {
   }
 }
 
+export const MAX_RECENT_IMPORTED = 200;
+
 export function saveRecentImported(
   items: RecentImportedWorkflowDiskItem[]
 ): RecentImportedWorkflowDiskItem[] {
   const clean = (Array.isArray(items) ? items : [])
     .filter((item) => item && typeof item.filePath === 'string' && item.filePath.trim().length > 0)
-    .slice(0, 12);
+    .slice(0, MAX_RECENT_IMPORTED);
   const filePath = getRecentImportedPath();
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });

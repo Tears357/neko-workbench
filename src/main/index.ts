@@ -1177,7 +1177,30 @@ function registerIpc(): void {
   ipcMain.handle('tela:build', () => recommendedBuild());
   ipcMain.handle('tela:status', () => telaManager.status());
   ipcMain.handle('tela:listLoras', () => listTelaLoras(currentConfig));
+  ipcMain.handle('tela:pickAudio', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择 Tela 外挂音频 / BGM',
+      filters: [
+        { name: 'Audio Files', extensions: ['wav', 'mp3', 'flac', 'm4a', 'ogg', 'aac', 'opus'] }
+      ],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
+  ipcMain.handle('tela:pickVideo', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '选择待超分的本地视频',
+      filters: [
+        { name: 'Video Files', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi'] }
+      ],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return res.filePaths[0];
+  });
   ipcMain.handle('tela:generate', (_e, req, video) => telaManager.generate(req,video));
+  ipcMain.handle('tela:muxAudio', (_e, req) => telaManager.muxAudio(req));
   ipcMain.handle('tela:cancel', () => telaManager.cancel());
   ipcMain.handle('tela:free', () => telaManager.freeVram());
   ipcMain.handle('system:diagnoseEnv', () => diagnoseEnv(currentConfig, comfyManager.getStatus()));
@@ -1265,6 +1288,16 @@ function registerIpc(): void {
         : null;
     const controls = extractEditableControls(raw, objectInfo);
     return { filePath, raw, controls };
+  });
+
+  ipcMain.handle('workflow:pickFiles', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '导入 ComfyUI 工作流 (.json，支持多选)',
+      filters: [{ name: 'ComfyUI Workflow JSON', extensions: ['json'] }],
+      properties: ['openFile', 'multiSelections']
+    });
+    if (res.canceled || res.filePaths.length === 0) return [];
+    return res.filePaths;
   });
 
   ipcMain.handle('workflow:reparseControls', async (_e, rawWorkflow: unknown) => {
@@ -2235,18 +2268,22 @@ function registerIpc(): void {
         const uploaded = await uploadImage(st.port, payload.mediaPath);
         inputImageRef = uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name;
       } else {
-        const ext = path.extname(payload.mediaPath) || '.mp4';
-        const stem = path
-          .basename(payload.mediaPath, ext)
-          .replace(/[^\w.-]+/g, '_')
-          .slice(0, 48);
-        const targetName = `neko_up_${Date.now()}_${stem}${ext}`;
-        if (currentConfig.inputDir && fs.existsSync(currentConfig.inputDir)) {
-          fs.copyFileSync(payload.mediaPath, path.join(currentConfig.inputDir, targetName));
-          inputVideoRef = targetName;
-        } else {
+        try {
           const uploaded = await uploadImage(st.port, payload.mediaPath);
           inputVideoRef = uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name;
+        } catch {
+          const ext = path.extname(payload.mediaPath) || '.mp4';
+          const stem = path
+            .basename(payload.mediaPath, ext)
+            .replace(/[^\w.-]+/g, '_')
+            .slice(0, 48);
+          const targetName = `neko_up_${Date.now()}_${stem}${ext}`;
+          if (currentConfig.inputDir && fs.existsSync(currentConfig.inputDir)) {
+            fs.copyFileSync(payload.mediaPath, path.join(currentConfig.inputDir, targetName));
+            inputVideoRef = targetName;
+          } else {
+            throw new Error('视频上传到 ComfyUI input 目录失败，且未配置有效的本地 inputDir。');
+          }
         }
       }
 
@@ -2472,16 +2509,16 @@ function registerIpc(): void {
                 vae: ['3', 0],
                 tile_size: 512,
                 overlap: 64,
-                temporal_size: 64,
-                temporal_overlap: 8
+                temporal_size: 16,
+                temporal_overlap: 4
               },
-              _meta: { title: '分块 VAE 编码' }
+              _meta: { title: '分块 VAE 编码（8G 低显存时序）' }
             },
             ...(hasTemporalChunk
               ? {
                   '13': {
                     class_type: 'SeedVR2TemporalChunk',
-                    inputs: { latent: ['6', 0], temporal_overlap: 2, chunking_mode: 'auto' },
+                    inputs: { latent: ['6', 0], temporal_overlap: 1, chunking_mode: 'auto' },
                     _meta: { title: '时序自动分块（防爆显存）' }
                   },
                   '7': {
@@ -2517,10 +2554,10 @@ function registerIpc(): void {
                       vae: ['3', 0],
                       tile_size: 512,
                       overlap: 64,
-                      temporal_size: 64,
-                      temporal_overlap: 8
+                      temporal_size: 16,
+                      temporal_overlap: 4
                     },
-                    _meta: { title: '分块 VAE 解码' }
+                    _meta: { title: '分块 VAE 解码（8G 低显存时序）' }
                   }
                 }
               : {
@@ -2552,10 +2589,10 @@ function registerIpc(): void {
                       vae: ['3', 0],
                       tile_size: 512,
                       overlap: 64,
-                      temporal_size: 64,
-                      temporal_overlap: 8
+                      temporal_size: 16,
+                      temporal_overlap: 4
                     },
-                    _meta: { title: '分块 VAE 解码' }
+                    _meta: { title: '分块 VAE 解码（8G 低显存时序）' }
                   }
                 }),
             '10': {
@@ -2837,13 +2874,17 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('mcp:getInfo', () => mcpServer.getInfo());
-  ipcMain.handle('mcp:detectClients', () => detectAgentClients(mcpServer.getInfo().port));
+  ipcMain.handle('mcp:detectClients', () => {
+    const info = mcpServer.getInfo();
+    return detectAgentClients(info.port, info);
+  });
   ipcMain.handle('mcp:installClient', (_e, clientId: AgentClientId) =>
     installAgentClient(clientId, mcpServer.getInfo())
   );
-  ipcMain.handle('mcp:uninstallClient', (_e, clientId: AgentClientId) =>
-    uninstallAgentClient(clientId, mcpServer.getInfo().port)
-  );
+  ipcMain.handle('mcp:uninstallClient', (_e, clientId: AgentClientId) => {
+    const info = mcpServer.getInfo();
+    return uninstallAgentClient(clientId, info.port, info);
+  });
   ipcMain.handle('mcp:syncActiveWorkflow', (_e, snapshot: ActiveWorkflowSnapshot | null) => {
     activeUiSnapshot = snapshot;
     return true;

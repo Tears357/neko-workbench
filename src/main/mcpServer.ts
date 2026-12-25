@@ -110,6 +110,7 @@ const MCP_TOOLS: McpToolDef[] = [
         weight:{type:'number',default:0.8},mode:{type:'string',enum:['branch','fold','ref'],default:'branch'}
       }}},
       enableRelayVsr:{type:'boolean'},preset:{enum:['preview','default','stream','hd','turbo']},
+      audioMode:{enum:['generate','none','file']},audioPath:{type:'string'},audioRange:{type:'string'},
       width:{type:'integer'},height:{type:'integer'}
     }}},
   {
@@ -1125,7 +1126,8 @@ export class WorkbenchMcpServer {
       case 'tela_status': return this.hooks.telaManager.status();
       case 'tela_generate_video': return this.hooks.telaManager.generate({
         mode:args.mode, prompt:args.prompt, firstFrame:args.firstFrame, refImage:args.refImage, loras:args.loras,
-        preset:args.preset, enableRelayVsr:args.enableRelayVsr, width:args.width,height:args.height
+        preset:args.preset, enableRelayVsr:args.enableRelayVsr, width:args.width,height:args.height,
+        audioMode:args.audioMode, audioPath:args.audioPath, audioRange:args.audioRange
       });
       case 'compile_manga_page': {
         const result = compileMangaPage(args.page, args.project);

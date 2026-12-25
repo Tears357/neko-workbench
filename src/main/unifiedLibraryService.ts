@@ -20,6 +20,12 @@ db.execute('PRAGMA query_only=ON')
 db.execute('PRAGMA temp_store=MEMORY')
 db.execute('PRAGMA cache_size=-16000')
 db.row_factory = sqlite3.Row
+def _exact_token_match(text, target):
+    t = (target or '').strip().lower()
+    if not t or not text:
+        return 0
+    return 1 if any(tok.strip().lower() == t for tok in re.split(r'[，|;,]', str(text))) else 0
+db.create_function('exact_token_match', 2, _exact_token_match)
 unified = p['private'] or db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='items'").fetchone()
 media = pathlib.Path(p['media']).resolve() if unified and p.get('media') else None
 if unified:
@@ -45,10 +51,15 @@ else:
     base, kind, fields_sql = ' FROM ('+source+')', 'libType', '*'
 
 categories, totals = {}, {}
+MAX_CATEGORIES_RETURNED = 150
 def counts(field):
     return dict(db.execute('SELECT '+field+',count(*)'+base+' GROUP BY '+field))
 
+status_cache = None
 def status():
+    global status_cache
+    if status_cache is not None:
+        return status_cache
     meta = {}
     if unified and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone():
         rows = db.execute('SELECT * FROM meta')
@@ -64,6 +75,7 @@ def status():
     result = dict(mounted=True,mode='unified_db' if unified else 'danbooru_db',path=str(path),
         totalItems=int(meta.get('total_items',sum(types.values()))),typeCounts=types,ratingCounts=read('rating_counts','rating'))
     if media: result['mediaDir']=str(media)
+    status_cache = result
     return result
 
 def item(row):
@@ -74,46 +86,115 @@ def item(row):
         if media in thumb.parents and thumb.is_file():
             d['thumbUrl']='neko-media://file/?path='+urllib.parse.quote(str(thumb),safe='')
     return d
+
+def build_query_clause(q_text, match_mode):
+    clauses, q_args = [], []
+    q_clean = (q_text or '').strip()
+    if not q_clean:
+        return clauses, q_args
+    if match_mode == 'exact':
+        clauses.append(
+            "(lower(name) = lower(?) OR lower(value) = lower(?) OR lower(coalesce(series,'')) = lower(?)"
+            " OR exact_token_match(alias, ?) = 1"
+            " OR exact_token_match(value, ?) = 1)"
+        )
+        q_args.extend([q_clean, q_clean, q_clean, q_clean, q_clean])
+    else:
+        tokens = [t for t in q_clean.split() if t][:6]
+        for tok in tokens:
+            clauses.append("instr(lower(name||' '||value||' '||coalesce(alias,'')||' '||coalesce(series,'')),lower(?)) > 0")
+            q_args.append(tok)
+    return clauses, q_args
+
 def handle(action,q):
     if action=='status': return status()
     size = q['pageSize']
     lib, stage = q.get('libType','all'), bool(q.get('includeStage'))
     allowed = ['sfw'] + [r for r,k in [('ecchi','allowEcchi'),('r18','allowR18'),('r18g','allowR18G')] if q.get(k) is True]
-    key = (lib,tuple(allowed),stage,q.get('category') or '')
-    cacheable = not q.get('query')
-    if action=='categories' and cacheable and key in categories: return categories[key]
-    args = allowed[:]
-    where = ['rating COLLATE BINARY IN ('+','.join('?' for _ in allowed)+')']
-    if lib=='lighting' and stage:
-        where.append(kind+" IN ('lighting','stage')")
-    elif lib!='all':
-        where.append(kind+'=?')
-        args.append(lib)
-    if q.get('category'):
-        where.append('category=?')
-        args.append(q['category'])
-    if q.get('query'):
-        where.append("instr(lower(name||' '||value||' '||coalesce(alias,'')||' '||coalesce(series,'')),lower(?))")
-        args.append(q['query'])
-    filtered = base+' WHERE '+' AND '.join(where)
+    raw_query = (q.get('query') or '').strip()
+    match_mode = 'exact' if q.get('matchMode') == 'exact' else 'fuzzy'
+    cat = q.get('category') or ''
+    cat_filter = (q.get('categoryFilter') or '').strip().lower()
+    cacheable = not raw_query
+    cat_key = (lib,tuple(allowed),stage)
+    total_key = (lib,tuple(allowed),stage,cat)
+
+    def build_where(include_cat=True):
+        args = allowed[:]
+        where = ['rating COLLATE BINARY IN ('+','.join('?' for _ in allowed)+')']
+        if lib=='lighting' and stage:
+            where.append(kind+" IN ('lighting','stage')")
+        elif lib!='all':
+            where.append(kind+'=?')
+            args.append(lib)
+        if include_cat and cat:
+            where.append('category=?')
+            args.append(cat)
+        if raw_query:
+            qc, qa = build_query_clause(raw_query, match_mode)
+            where.extend(qc)
+            args.extend(qa)
+        return base+' WHERE '+' AND '.join(where), args
+
     if action=='categories':
-        result = [dict(r) for r in db.execute("SELECT coalesce(category,'') name,count(*) count,min("+kind+") libType"+filtered+" GROUP BY coalesce(category,'') ORDER BY count DESC",args)]
-        if cacheable:
-            categories[key] = result
-            totals[key] = sum(r['count'] for r in result)
-        return result
+        if cacheable and cat_key in categories:
+            full_cats = categories[cat_key]
+        else:
+            filtered, args = build_where(include_cat=False)
+            full_cats = [dict(r) for r in db.execute("SELECT coalesce(category,'') name,count(*) count,min("+kind+") libType"+filtered+" GROUP BY coalesce(category,'') ORDER BY count DESC",args)]
+            if cacheable:
+                categories[cat_key] = full_cats
+                totals[(lib,tuple(allowed),stage,'')] = sum(r['count'] for r in full_cats)
+                for r in full_cats:
+                    if r['name']:
+                        totals[(lib,tuple(allowed),stage,r['name'])] = r['count']
+        if cat_filter:
+            full_cats = [r for r in full_cats if cat_filter in (r['name'] or '').lower()]
+        return full_cats[:MAX_CATEGORIES_RETURNED]
+
+    filtered, args = build_where(include_cat=True)
     if action=='random':
         sql = 'SELECT '+fields_sql+',row_number() OVER (PARTITION BY '+kind+' ORDER BY random()) seq'+filtered
         result = [item(r) for r in db.execute('SELECT * FROM ('+sql+') ORDER BY seq LIMIT ?',args+[size])]
         for r in result: r.pop('seq')
         return result
-    if cacheable and key in totals:
-        total = totals[key]
+
+    if cacheable and total_key in totals:
+        total = totals[total_key]
+    elif unified and cacheable and not cat:
+        st = status()
+        rc = st.get('ratingCounts', {})
+        all_ratings_present = bool(rc) and set(rc.keys()).issubset(set(allowed))
+        if all_ratings_present and lib == 'all':
+            total = int(st['totalItems'])
+            totals[total_key] = total
+        elif all_ratings_present and lib != 'all' and not (lib == 'lighting' and stage):
+            total = int(st.get('typeCounts', {}).get(lib, 0))
+            totals[total_key] = total
+        else:
+            total = db.execute('SELECT count(*)'+filtered,args).fetchone()[0]
+            totals[total_key] = total
     else:
         total = db.execute('SELECT count(*)'+filtered,args).fetchone()[0]
-        if cacheable: totals[key] = total
+        if cacheable: totals[total_key] = total
+
     page = min(q['page'],max(1,(total+size-1)//size))
-    rows = db.execute('SELECT '+fields_sql+filtered+' ORDER BY popularity DESC,'+kind+',id LIMIT ? OFFSET ?',args+[size,(page-1)*size])
+    offset = (page-1)*size
+
+    # Fast top-K merge pagination for unified DB libType='all' (avoids full 495k table scan + temp sort)
+    if unified and not raw_query and not cat and lib == 'all' and (offset + size) <= 2000:
+        st = status()
+        lib_types = [t for t in st.get('typeCounts', {}).keys() if t]
+        need = offset + size
+        candidates = []
+        r_placeholders = ','.join('?' for _ in allowed)
+        per_sql = 'SELECT '+fields_sql+base+' WHERE '+kind+'=? AND rating COLLATE BINARY IN ('+r_placeholders+') ORDER BY popularity DESC,id LIMIT ?'
+        for lt in lib_types:
+            candidates.extend(db.execute(per_sql, [lt] + allowed + [need]).fetchall())
+        candidates.sort(key=lambda r: (-(r['popularity'] or 0), r['libType'] or '', (1, str(r['id'])) if isinstance(r['id'], str) else (0, r['id'] or 0)))
+        rows = candidates[offset:offset+size]
+    else:
+        rows = db.execute('SELECT '+fields_sql+filtered+' ORDER BY popularity DESC,'+kind+',id LIMIT ? OFFSET ?',args+[size,offset])
     return dict(items=[item(r) for r in rows],total=total,page=page,pageSize=size)
 
 def respond(request):

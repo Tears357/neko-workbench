@@ -28,7 +28,7 @@ import {
   Trash2,
   Wand2
 } from 'lucide-react';
-import { loadSessionDraft, patchSessionDraft } from '../core/draftStore';
+import { loadSessionDraft, patchSessionDraft, pushRecentImportedBatch } from '../core/draftStore';
 import type {
   AppearanceConfig,
   AppUpdateInfo,
@@ -233,6 +233,8 @@ export default function App() {
   const [pendingPresetId, setPendingPresetId] = useState<string | null>(null);
   const [pendingK2Patch, setPendingK2Patch] = useState<McpK2EditorialInput | null>(null);
   const [pendingRecreatePatch, setPendingRecreatePatch] = useState<FullRecreatePatch | null>(null);
+  const [modelsSubTabRequest, setModelsSubTabRequest] = useState<{ tab: 'local' | 'nsfw_vault' | 'catalog' | 'market' | 'proxy'; nonce: number } | null>(null);
+  const [bgImageBroken, setBgImageBroken] = useState(false);
   const [pendingPromptPatch, setPendingPromptPatch] = useState<{
     layoutSize?: [number, number];
     promptSize?: [number, number];
@@ -329,7 +331,7 @@ export default function App() {
           window.workbench.getMcpInfo(),
           window.workbench.getSplashStartupInfo(),
           window.workbench.getSystemTheme(),
-          window.workbench.getAppVersion().catch(() => '1.6.2')
+          window.workbench.getAppVersion().catch(() => '1.7.0')
         ]);
       if (currentVer) setAppVersion(currentVer);
       void window.workbench.getVault().then(setVaultData).catch(() => {});
@@ -583,18 +585,30 @@ export default function App() {
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    const filePath = window.workbench.getPathForFile(file);
-    if (filePath && filePath.toLowerCase().endsWith('.json')) {
-      try {
-        const loaded = await window.workbench.loadWorkflowFile(filePath);
-        setImportedWorkflow({ filePath: loaded.filePath, raw: loaded.raw });
-        setTab('create');
-        notify(`已载入工作流: ${loaded.filePath.split(/[\\/]/).pop()}`);
-      } catch (err) {
-        notify(`工作流载入失败: ${err instanceof Error ? err.message : String(err)}`);
-      }
+    const jsonPaths = Array.from(e.dataTransfer.files || [])
+      .map((f) => window.workbench.getPathForFile(f))
+      .filter((p): p is string => Boolean(p && p.toLowerCase().endsWith('.json')));
+    if (jsonPaths.length === 0) return;
+
+    if (jsonPaths.length > 1) {
+      const nextRecent = pushRecentImportedBatch(jsonPaths);
+      void window.workbench.saveRecentImported(nextRecent).catch(() => {});
+      window.dispatchEvent(new Event('workbench-recent-imported-updated'));
+    }
+
+    const lastPath = jsonPaths[jsonPaths.length - 1];
+    try {
+      const loaded = await window.workbench.loadWorkflowFile(lastPath);
+      setImportedWorkflow({ filePath: loaded.filePath, raw: loaded.raw });
+      setTab('create');
+      const shortName = loaded.filePath.split(/[\\/]/).pop();
+      notify(
+        jsonPaths.length > 1
+          ? `已拖入收录 ${jsonPaths.length} 个工作流到「最近导入」，当前打开：${shortName}`
+          : `已载入工作流: ${shortName}`
+      );
+    } catch (err) {
+      notify(`工作流载入失败: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -773,12 +787,15 @@ export default function App() {
   );
 
   const [useTela,setUseTela] = useState(false);
-  const [telaSource,setTelaSource] = useState<{mode:'fl2va'|'ref2va';path:string}>();
-  const sendToTela = (path:string,mode:'fl2va'|'ref2va') => {
+  const [telaSource,setTelaSource] = useState<{mode:'fl2va'|'ref2va'|'upscale';path:string}>();
+  const sendToTela = (path:string,mode:'fl2va'|'ref2va'|'upscale') => {
     setTelaSource({path,mode});
     setUseTela(true);
     setTab('video');
   };
+  useEffect(() => {
+    setBgImageBroken(false);
+  }, [effectiveAppearance.mediaPath, effectiveAppearance.mode]);
   const telaActive = tab === 'video' && useTela;
   const isStudioTab = tab === 'create' || (tab === 'video' && !useTela);
 
@@ -822,11 +839,12 @@ export default function App() {
           <span className="cosmos-meteor cosmos-meteor-2" />
         </div>
       )}
-      {effectiveAppearance.mode === 'image' && effectiveAppearance.mediaPath && (
+      {effectiveAppearance.mode === 'image' && effectiveAppearance.mediaPath && !bgImageBroken && (
         <img
           className="bg-media-layer"
           src={toMediaUrl(effectiveAppearance.mediaPath)}
-          alt="background"
+          alt=""
+          onError={() => setBgImageBroken(true)}
         />
       )}
       {effectiveAppearance.mode === 'image' && <div className="bg-dim-layer" />}
@@ -836,7 +854,7 @@ export default function App() {
           <div className="brand-group">
             <BrandMark size={22} />
             <span className="brand-title">猫猫工作台</span>
-            <span className="pill pill-cyan">v{appVersion || '1.6.2'}</span>
+            <span className="pill pill-cyan">v{appVersion || '1.7.0'}</span>
             {addon?.loaded && (
               <span className="pill pill-violet brand-addon-pill">
                 扩展包 · {addon.presets.length} 预设
@@ -1267,7 +1285,18 @@ export default function App() {
                 onExportChange={async (customExportDir, customExportMode) => {
                   if (!config) return;
                   try {
-                    const saved = await window.workbench.saveConfig({ ...config, customExportDir, customExportMode });
+                    const nextGallerySource =
+                      customExportDir && customExportMode !== 'off'
+                        ? config.gallerySource || 'custom'
+                        : customExportDir
+                          ? config.gallerySource
+                          : 'output';
+                    const saved = await window.workbench.saveConfig({
+                      ...config,
+                      customExportDir,
+                      customExportMode,
+                      gallerySource: nextGallerySource
+                    });
                     setConfig(saved);
                     notify(saved.customExportMode === 'off' ? '已恢复默认输出目录' : '已更新成品存放路径');
                   } catch (err) {
@@ -1438,6 +1467,7 @@ export default function App() {
                 loading={modelsLoading}
                 depChecks={studioSnapshot.depChecks}
                 bossKeyActive={bossKeyActive}
+                subTabRequest={modelsSubTabRequest}
                 onRefresh={() => void refreshModels()}
                 onConfigSaved={(next) => {
                   setConfig(next);
@@ -1458,7 +1488,22 @@ export default function App() {
 
             {tab === 'gallery' && (
               <GalleryView onSendToTela={sendToTela}
+                telaMounted={Boolean(config?.tela?.exePath)}
                 customExportDir={config?.customExportDir}
+                customExportMode={config?.customExportMode}
+                gallerySource={config?.gallerySource}
+                onGallerySourceChange={async (nextSource) => {
+                  if (!config) return;
+                  try {
+                    const saved = await window.workbench.saveConfig({
+                      ...config,
+                      gallerySource: nextSource
+                    });
+                    setConfig(saved);
+                  } catch (err) {
+                    notify('画廊目录偏好保存失败 ' + String(err));
+                  }
+                }}
                 upscaleConfig={config?.upscale}
                 comfyStatus={comfyStatus}
                 privacy={config?.privacy}
@@ -1534,6 +1579,10 @@ export default function App() {
                 onOpenAppearanceModal={() => setAppearanceOpen(true)}
                 onOpenGuideModal={() => setGuideOpen(true)}
                 onOpenAboutModal={() => setAboutOpen(true)}
+                onOpenModelsProxy={() => {
+                  setModelsSubTabRequest({ tab: 'proxy', nonce: Date.now() });
+                  setTab('models');
+                }}
                 onNotify={notify}
               />
             )}

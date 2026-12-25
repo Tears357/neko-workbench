@@ -350,6 +350,23 @@ export function resolveK2ThumbPath(config: ComfyConfig, tail: string): string | 
   if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
     return resolved;
   }
+  // characters.json references thumbs/<name>.webp even when the file lives under thumbs/anima/.
+  if (clean.startsWith('thumbs/')) {
+    const filename = path.basename(clean);
+    const stem = filename.replace(/\.webp$/i, '');
+    const sanitized = stem.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+    const fallbacks = [
+      path.join(k2Dir, 'thumbs', 'anima', filename),
+      path.join(path.dirname(k2Dir), 'Comfyui-Anima-Wardrobe-V6', 'presets', 'thumbs', filename),
+      path.join(k2Dir, 'thumbs', 'anima', `${sanitized}.webp`),
+      path.join(k2Dir, 'thumbs', `${sanitized}.webp`)
+    ];
+    for (const candidate of fallbacks) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    }
+  }
   return null;
 }
 

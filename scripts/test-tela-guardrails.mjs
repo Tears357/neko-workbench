@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 
 const bundle = await build({ entryPoints:['src/main/telaManager.ts'],bundle:true,platform:'node',format:'esm',write:false });
 const { alignTo32,computeDwdSinglePassWindowFrames,validateTelaModelCombo,renderPlan,
-  discoverTelaMountLayout,parseTelaDoctorJson,verifyMedia,telaEnv,TelaManager } =
+  upscalePlan,probeVideoBasic,buildMuxAudioArgs,discoverTelaMountLayout,parseTelaDoctorJson,verifyMedia,telaEnv,TelaManager } =
   await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 const config = { modelsDir:'models',spillDir:'spill',exePath:path.join('bin','tela.exe'),ffmpegDir:'tools',
   defaultVramBudget:'4gb',defaultRamBudgetGb:18 };
@@ -137,4 +137,92 @@ test('Comfy submission holds exclusion and releases on failure', async () => {
     throw Error('queue failed');
   }),/queue failed/);
   await assert.rejects(manager.generate(request),/配置/);
+});
+
+test('audioMode none/generate/file validation and silent verifyMedia', () => {
+  const nonePlan = renderPlan(config, { ...request, audioMode: 'none' }, []);
+  assert.equal(nonePlan.body.audio, 'none');
+  assert.equal(value(nonePlan.args, '--audio'), 'none');
+  assert.equal(nonePlan.expectAudio, false);
+
+  const genPlan = renderPlan(config, { ...request, audioMode: 'generate' }, []);
+  assert.equal(genPlan.body.audio, 'generate');
+  assert.equal(genPlan.expectAudio, true);
+
+  const tmpWav = path.resolve('mock-audio-test.wav');
+  fs.writeFileSync(tmpWav, Buffer.alloc(64));
+  try {
+    const filePlan = renderPlan(config, { ...request, audioMode: 'file', audioPath: tmpWav }, []);
+    assert.equal(filePlan.body.audio, tmpWav);
+    assert.equal(value(filePlan.args, '--audio'), tmpWav);
+    assert.equal(filePlan.expectAudio, true);
+
+    const rangePlan = renderPlan(config, { ...request, audioMode: 'file', audioPath: tmpWav, audioRange: '0-5' }, []);
+    assert.equal(rangePlan.body.audio, `${tmpWav}:0-5`);
+    assert.throws(() => renderPlan(config, { ...request, audioMode: 'file', audioPath: tmpWav, audioRange: 'bad' }, []), /截取秒段/);
+    assert.throws(() => renderPlan(config, { ...request, audioMode: 'file', audioPath: path.resolve('bad.txt') }, []), /有效的本地音频/);
+  } finally {
+    fs.rmSync(tmpWav, { force: true });
+  }
+
+  const videoOnly = { codec_type: 'video', avg_frame_rate: '24/1', duration: '5', width: 864, height: 480 };
+  const silentRes = verifyMedia(JSON.stringify({ streams: [videoOnly] }), 864, 480, 5, false);
+  assert.equal(silentRes.hasAudio, false);
+  assert.throws(() => verifyMedia(JSON.stringify({ streams: [videoOnly] }), 864, 480, 5, true), /ffprobe/);
+  assert.throws(() => verifyMedia(JSON.stringify({ streams: [{ ...videoOnly, duration: '2.0' }] }), 864, 480, 5, false), /ffprobe/);
+});
+
+test('standalone RelayVSR upscalePlan excludes H3 flags and validates required models', () => {
+  const inputVideo = path.resolve('mock-in.mp4');
+  const ckpt = path.resolve('models/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors');
+  const vae = path.resolve('models/vae/relayvsr_flash_vae_x2_fp32.safetensors');
+  assert.throws(() => upscalePlan(config, { mode: 'upscale', prompt: '', inputVideo }, []), /RelayVSR/);
+  assert.throws(() => upscalePlan(config, { mode: 'upscale', prompt: '', inputVideo }, [ckpt]), /Flash VAE/);
+  assert.throws(() => upscalePlan(config, { mode: 'upscale', prompt: '', inputVideo: path.resolve('bad.txt') }, [ckpt, vae]), /有效的本地视频/);
+
+  const plan = upscalePlan(config, { mode: 'upscale', prompt: '', inputVideo, preset: 'stream' }, [ckpt, vae]);
+  assert.equal(plan.scale, 2);
+  assert.equal(value(plan.args, '--checkpoint'), ckpt);
+  assert.equal(value(plan.args, '-i'), inputVideo);
+  assert.equal(value(plan.args, '--quant'), 'dit=int8');
+  assert.equal(value(plan.args, '--vram-budget'), '3gb');
+  assert.equal(value(plan.args, '--ram-budget'), '8gb');
+  assert.equal(plan.args.includes('--lora'), false);
+  assert.equal(plan.args.includes('--upscaler'), false);
+  assert.equal(plan.args.includes('--text-encoder'), false);
+  assert.equal(plan.args.includes('--prompt'), false);
+
+  const basic = probeVideoBasic(JSON.stringify({
+    streams: [{ codec_type: 'video', width: 1728, height: 960, avg_frame_rate: '24/1', duration: '5.0' }],
+    format: { duration: '5.0' }
+  }));
+  assert.deepEqual(basic, { width: 1728, height: 960, fps: 24, duration: 5, hasAudio: false });
+});
+
+test('buildMuxAudioArgs builds lossless video-copy replace/mix args and validates range', () => {
+  const replace = buildMuxAudioArgs({ videoPath: 'a.mp4', audioPath: 'b.wav', outputPath: 'c.mp4', mode: 'replace' });
+  assert.ok(replace.includes('-c:v') && replace[replace.indexOf('-c:v') + 1] === 'copy');
+  assert.ok(replace.includes('-shortest'));
+  const replaceDur = buildMuxAudioArgs({ videoPath: 'a.mp4', audioPath: 'b.wav', outputPath: 'c.mp4', mode: 'replace', videoDurationSec: 5.2, audioVolume: 0.8 });
+  assert.equal(replaceDur.includes('-shortest'), false);
+  assert.ok(replaceDur.includes('-t') && replaceDur[replaceDur.indexOf('-t') + 1] === '5.2');
+  const replaceDefaultVol = buildMuxAudioArgs({ videoPath: 'a.mp4', audioPath: 'b.wav', outputPath: 'c.mp4', mode: 'replace', videoDurationSec: 7.5 });
+  assert.equal(replaceDefaultVol.includes('-shortest'), false);
+  assert.ok(replaceDefaultVol.includes('-t') && replaceDefaultVol[replaceDefaultVol.indexOf('-t') + 1] === '7.5');
+  const mix = buildMuxAudioArgs({ videoPath: 'a.mp4', audioPath: 'b.mp3', outputPath: 'c.mp4', mode: 'mix', videoHasAudio: true, audioRange: '1-6', audioVolume: 0.5 });
+  assert.ok(mix.includes('-ss') && mix[mix.indexOf('-ss') + 1] === '1');
+  assert.ok(mix.includes('-t') && mix[mix.indexOf('-t') + 1] === '5');
+  assert.ok(mix.includes('-filter_complex'));
+  assert.throws(() => buildMuxAudioArgs({ videoPath: 'a.mp4', audioPath: 'b.wav', outputPath: 'c.mp4', audioRange: '5-2' }), /截取秒段/);
+  assert.throws(() => renderPlan(config, { mode: 't2va', prompt: 'x', audioMode: 'file', audioPath: process.execPath.replace(/\.exe$/i, '.wav'), audioRange: '5-2' }, []), /音频文件|截取秒段/);
+});
+
+test('telaManager allows continuing from tela-up and tela-bgm outputs', () => {
+  const src = fs.readFileSync(path.resolve('src/main/telaManager.ts'), 'utf8');
+  const re = /^tela-(?:(?:up|bgm)-)?[a-f0-9-]+\.mp4$/i;
+  assert.match(src, /tela-\(\?:\(\?:up\|bgm\)-\)\?\[a-f0-9-\]\+\\\.mp4/);
+  assert.equal(re.test('tela-12345678-abcd-ef01-2345-6789abcdef01.mp4'), true);
+  assert.equal(re.test('tela-up-12345678-abcd-ef01-2345-6789abcdef01.mp4'), true);
+  assert.equal(re.test('tela-bgm-12345678-abcd-ef01-2345-6789abcdef01.mp4'), true);
+  assert.equal(re.test('../evil.mp4'), false);
 });

@@ -239,6 +239,44 @@ const FALLBACK_WIDGET_SPECS: Record<string, WidgetFieldSpec[]> = {
     { name: 'feathering', type: 'INT' }
   ],
   SeedVR2PostProcessing: [{ name: 'color_correction_method', type: 'COMBO' }],
+  LoadVideo: [{ name: 'file', type: 'COMBO' }],
+  SeedVR2TemporalChunk: [
+    { name: 'temporal_overlap', type: 'INT' },
+    { name: 'chunking_mode', type: 'COMBO' }
+  ],
+  SaveVideo: [
+    { name: 'filename_prefix', type: 'STRING' },
+    { name: 'format', type: 'COMBO' },
+    { name: 'format.codec', type: 'COMBO' }
+  ],
+  'TextEncodeAceStepAudio1.5': [
+    { name: 'tags', type: 'STRING' },
+    { name: 'lyrics', type: 'STRING' },
+    { name: 'seed', type: 'INT', hasControlAfterGenerate: true },
+    { name: 'bpm', type: 'INT' },
+    { name: 'duration', type: 'FLOAT' },
+    { name: 'timesignature', type: 'COMBO' },
+    { name: 'language', type: 'COMBO' },
+    { name: 'keyscale', type: 'COMBO' },
+    { name: 'generate_audio_codes', type: 'BOOLEAN' },
+    { name: 'cfg_scale', type: 'FLOAT' },
+    { name: 'temperature', type: 'FLOAT' },
+    { name: 'top_p', type: 'FLOAT' },
+    { name: 'top_k', type: 'INT' },
+    { name: 'min_p', type: 'FLOAT' }
+  ],
+  'EmptyAceStep1.5LatentAudio': [
+    { name: 'seconds', type: 'FLOAT' },
+    { name: 'batch_size', type: 'INT' }
+  ],
+  TrimAudioDuration: [
+    { name: 'start_index', type: 'FLOAT' },
+    { name: 'duration', type: 'FLOAT' }
+  ],
+  CreateVideo: [
+    { name: 'fps', type: 'FLOAT' }
+  ],
+  VAEDecodeAudio: [],
   PrimitiveBoolean: [{ name: 'value', type: 'BOOLEAN' }],
   PrimitiveInt: [{ name: 'value', type: 'INT', hasControlAfterGenerate: true }],
   PrimitiveFloat: [{ name: 'value', type: 'FLOAT' }],
@@ -1059,6 +1097,63 @@ function getRichWidgetSpecsFromObjectInfo(
         continue;
       }
 
+      if (typeOrOptions === 'COMFY_DYNAMICCOMBO_V3') {
+        const dynamicOpts = Array.isArray(meta.options) ? meta.options : [];
+        const keys = dynamicOpts
+          .map((opt: any) => (opt && typeof opt === 'object' ? String(opt.key ?? '') : ''))
+          .filter(Boolean);
+        specs.push({
+          name,
+          type: 'COMBO',
+          options: keys
+        });
+        const seenSubKeys = new Set<string>();
+        for (const opt of dynamicOpts) {
+          if (!opt || typeof opt !== 'object' || !opt.inputs || typeof opt.inputs !== 'object') {
+            continue;
+          }
+          for (const subGroup of ['required', 'optional'] as const) {
+            const subMap = opt.inputs[subGroup];
+            if (!subMap || typeof subMap !== 'object') continue;
+            for (const [subName, subSpec] of Object.entries<any>(subMap)) {
+              const dotted = `${name}.${subName}`;
+              if (seenSubKeys.has(dotted)) continue;
+              if (!Array.isArray(subSpec) || subSpec.length === 0) continue;
+              const subType = subSpec[0];
+              const subMeta = subSpec[1] && typeof subSpec[1] === 'object' ? subSpec[1] : {};
+              if (Array.isArray(subType)) {
+                seenSubKeys.add(dotted);
+                specs.push({
+                  name: dotted,
+                  type: 'COMBO',
+                  options: subType.map((x) => String(x))
+                });
+              } else if (
+                typeof subType === 'string' &&
+                !LINK_ONLY_TYPES.has(subType) &&
+                (subType === 'INT' ||
+                  subType === 'FLOAT' ||
+                  subType === 'STRING' ||
+                  subType === 'BOOLEAN' ||
+                  subType === 'COMBO')
+              ) {
+                seenSubKeys.add(dotted);
+                specs.push({
+                  name: dotted,
+                  type: subType,
+                  options: subType === 'COMBO' ? extractComboOptionsFromSpec(subSpec) : undefined,
+                  min: typeof subMeta.min === 'number' ? subMeta.min : undefined,
+                  max: typeof subMeta.max === 'number' ? subMeta.max : undefined,
+                  step: typeof subMeta.step === 'number' ? subMeta.step : undefined,
+                  multiline: Boolean(subMeta.multiline)
+                });
+              }
+            }
+          }
+        }
+        continue;
+      }
+
       if (typeof typeOrOptions === 'string' && !LINK_ONLY_TYPES.has(typeOrOptions)) {
         if (
           typeOrOptions === 'INT' ||
@@ -1085,7 +1180,17 @@ function getRichWidgetSpecsFromObjectInfo(
     }
   }
 
-  return native?.map((widget) => specs.find((spec) => spec.name === widget.name) ?? widget) ?? specs;
+  const merged =
+    native?.map((widget) => specs.find((spec) => spec.name === widget.name) ?? widget) ?? specs;
+  if (nodeType === 'SaveVideo') {
+    const saveFallback = FALLBACK_WIDGET_SPECS['SaveVideo'] || [];
+    for (const fb of saveFallback) {
+      if (!merged.some((spec) => spec.name === fb.name)) {
+        merged.push(fb);
+      }
+    }
+  }
+  return merged;
 }
 
 function getWidgetSpecsFromObjectInfo(
@@ -1611,7 +1716,25 @@ export function extractEditableControls(
           kind: 'video',
           nodeId,
           title,
-          filename: String(obj.video ?? '')
+          filename: String(obj.video ?? ''),
+          nodeType: 'VHS_LoadVideo',
+          field: 'video'
+        });
+        break;
+      }
+      case 'LoadVideo': {
+        const fname = Array.isArray(node.widgets_values)
+          ? node.widgets_values[0]
+          : node.widgets_values && typeof node.widgets_values === 'object'
+            ? (node.widgets_values as Record<string, unknown>).file
+            : '';
+        controls.push({
+          kind: 'video',
+          nodeId,
+          title,
+          filename: String(fname ?? ''),
+          nodeType: 'LoadVideo',
+          field: 'file'
         });
         break;
       }
@@ -2684,12 +2807,17 @@ export function applyOverridesToLiteGraph(rawWorkflow: unknown, overrides: Workf
     }
 
     if (
-      node.type === 'VHS_LoadVideo' &&
+      (node.type === 'VHS_LoadVideo' || node.type === 'LoadVideo') &&
       node.widgets_values &&
       !Array.isArray(node.widgets_values) &&
       typeof node.widgets_values === 'object'
     ) {
-      if (ov.video !== undefined) {
+      if (node.type === 'LoadVideo') {
+        const v = ov.file ?? ov.video;
+        if (v !== undefined) {
+          (node.widgets_values as Record<string, unknown>).file = String(v);
+        }
+      } else if (ov.video !== undefined) {
         (node.widgets_values as Record<string, unknown>).video = String(ov.video);
       }
       continue;
@@ -2698,6 +2826,11 @@ export function applyOverridesToLiteGraph(rawWorkflow: unknown, overrides: Workf
     if (!Array.isArray(node.widgets_values)) continue;
 
     switch (node.type) {
+      case 'LoadVideo': {
+        const v = ov.file ?? ov.video;
+        if (v !== undefined) node.widgets_values[0] = String(v);
+        break;
+      }
       case 'TextEncodeQwenImage21':
         if (ov.prompt !== undefined) node.widgets_values[0] = String(ov.prompt);
         if (ov.negative_prompt !== undefined) node.widgets_values[1] = String(ov.negative_prompt);
