@@ -1110,7 +1110,7 @@ export const SettingsView: React.FC<Props> = ({
             工作台版本与 GitHub 自动更新
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.7.0'}</span>
+            <span className="pill pill-emerald tabular">当前版本 v{appVersion || '1.7.1'}</span>
             <span className="pill pill-cyan">{appUpdateCfg.repo}</span>
             <button type="button" className="btn btn-sm" onClick={onOpenAboutModal}>
               <Info size={12} /> 关于 · 许可与鸣谢

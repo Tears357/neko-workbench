@@ -126,11 +126,11 @@ export function telaEnv(c: ComfyConfig) {
     COMFYUI_MODELS: selectComfyModelsRoot(c) };
 }
 
-const DURATION_FRAMES: Record<number, number> = { 3: 73, 5: 121, 8: 193, 10: 241, 15: 361 };
+const DURATION_FRAMES: Record<number, number> = { 3: 73, 5: 124, 8: 192, 10: 243, 15: 362 };
 
 export function durationToFrames(durationSec?: number) {
   const sec = Number.isFinite(durationSec) ? Math.max(1, Math.min(15, Math.round(durationSec!))) : 5;
-  return { seconds: sec, frames: DURATION_FRAMES[sec] ?? (sec * 24 + 1) };
+  return { seconds: sec, frames: DURATION_FRAMES[sec] ?? computeDwdSinglePassWindowFrames(sec * 24) };
 }
 
 export function resolveTelaAudioSpec(req: Pick<TelaRequest, 'audioMode' | 'audioPath' | 'audioRange'>) {
@@ -472,16 +472,29 @@ function modelFiles(c: ComfyConfig) {
   return files;
 }
 
-export function verifyMedia(raw: string, width: number, height: number, seconds: number, expectAudio = true) {
+export function verifyMedia(
+  raw: string,
+  width: number,
+  height: number,
+  seconds: number,
+  expectAudio = true,
+  maxOverflowSec = 0.25
+) {
   const data = JSON.parse(raw);
   const video = data.streams?.find((s: any) => s.codec_type === 'video');
   const audio = data.streams?.find((s: any) => s.codec_type === 'audio');
   const [n,d] = String(video?.avg_frame_rate).split('/').map(Number);
   const fps = n / d;
   const duration = Number(video?.duration ?? data.format?.duration);
-  const audioInvalid = expectAudio && (!audio || (audio.duration && !(Math.abs(+audio.duration - seconds) < 0.3)));
+  const upperTolerance = Math.max(0.25, maxOverflowSec);
+  const audioUpperTolerance = Math.max(0.3, upperTolerance + 0.05);
+  const hasAudioDuration = audio?.duration !== undefined && audio?.duration !== null && String(audio.duration).trim() !== '';
+  const audioDuration = hasAudioDuration ? Number(audio.duration) : NaN;
+  const audioInvalid =
+    expectAudio &&
+    (!audio || (hasAudioDuration && !(Number.isFinite(audioDuration) && audioDuration > seconds - 0.3 && audioDuration < seconds + audioUpperTolerance)));
   if (video?.width !== width || video?.height !== height || !(Math.abs(fps-24) < 0.1) ||
-    !(Math.abs(duration-seconds) < 0.25) || audioInvalid)
+    !(duration > seconds - 0.25 && duration < seconds + upperTolerance) || audioInvalid)
     throw Error('ffprobe 核验失败，预期 ' + width + '×' + height + ' 24fps ' + seconds +
       's ' + (expectAudio ? '音视频' : '静音视频') + '，实际 ' + video?.width + '×' + video?.height + ' ' + fps + 'fps ' + duration + 's 音频 ' + (audio?.duration ?? !!audio));
   return { width, height, fps, duration, hasAudio: Boolean(audio) };
@@ -688,9 +701,14 @@ export class TelaManager {
       const output = () => path.join(t.outputDir,'tela-' + randomUUID() + '.mp4');
       const clips: string[] = [];
       const count = req.mode === 'relay' ? 3 : 1;
-      const probe = async (file: string, plan: ReturnType<typeof renderPlan>, seconds: number) =>
+      const probe = async (
+        file: string,
+        plan: ReturnType<typeof renderPlan>,
+        seconds: number,
+        maxOverflowSec = 0.25
+      ) =>
         verifyMedia(await this.media('ffprobe',['-v','error','-show_streams','-show_format','-of','json',file]),
-          plan.width,plan.height,seconds,plan.expectAudio);
+          plan.width,plan.height,seconds,plan.expectAudio,maxOverflowSec);
       if (continueFrom) frame = await this.extractLastFrame(continueFrom);
       signal.throwIfAborted();
       await this.releaseComfy();
@@ -714,7 +732,8 @@ export class TelaManager {
             this.stopHost();
             await run(c,t.exePath,[...plan.args,'-o',out],signal);
           }
-          let media = await probe(out,plan,plan.seconds);
+          const rawOverflowSec = Math.max(0.25, (computeDwdSinglePassWindowFrames(plan.frames) / 24) - plan.seconds + 0.75);
+          let media = await probe(out,plan,plan.seconds,rawOverflowSec);
           // H3 can pad requested frames to its latent grid; trim when relaying or overflowing.
           if (count > 1 && media.duration > plan.seconds + 0.02 || media.duration > plan.seconds + 0.25) {
             const trimmed = output();

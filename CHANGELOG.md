@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.7.1（2026-12-25）
+- **修复 Tela 裸金属引擎选择「8 秒」时长生成成片后误报 `ffprobe` 核验失败的问题（`telaManager.ts`, `test-tela-guardrails.mjs`）**：
+  - 将 `DURATION_FRAMES` 规范对齐至 MiniMax-H3 24fps 潜空间合法帧数网格 `17k + 5`（`{ 3: 73, 5: 124, 8: 192, 10: 243, 15: 362 }`），并将非常规秒数兜底公式统一为 `computeDwdSinglePassWindowFrames(sec * 24)`，根治请求 8 秒（原 `193` 帧）被引擎向上补齐到 `209` 帧（`8.708s`）引发的误报。
+  - 为 `verifyMedia` 新增可选上限溢出容差 `maxOverflowSec`（默认仍维持严格 `0.25s`），在 `TelaManager.generate()` 原始输出初检阶段允许一个 H3 潜空间步长内的合法向上取整，使既有 FFmpeg 自动裁切分支恢复可达；裁切后与接力成品核验继续保持严格 `±0.25s`。
+  - 补齐 `durationToFrames` 网格对齐与 `verifyMedia` 溢出边界回归单元测试（`18/18` 通过）。
+
 ## v1.7.0（2026-12-25）
 - **创作页工作流多选导入与「最近导入」扩容至 200 条（对应 PR #7，`index.ts`, `preload/index.ts`, `draftStore.ts`, `userPresetStore.ts`, `StudioView.tsx`, `styles.css`）**：
   - 新增 `workflow:pickFiles` IPC 支持一次多选导入多个 ComfyUI `.json` 工作流，批量仅登记路径并只解析打开最后一个文件，避免多次同步扫盘阻塞主进程；原 `workflow:pickFile` 单选接口原样保留给社区投稿页。

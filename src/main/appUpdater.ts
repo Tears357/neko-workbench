@@ -53,7 +53,7 @@ export function getCurrentAppVersion(): string {
       // ignore parse failures
     }
   }
-  return '1.7.0';
+  return '1.7.1';
 }
 
 function parseSemverTuple(ver: string): [number, number, number] {

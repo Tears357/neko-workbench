@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { build } from 'esbuild';
 
 const bundle = await build({ entryPoints:['src/main/telaManager.ts'],bundle:true,platform:'node',format:'esm',write:false });
-const { alignTo32,computeDwdSinglePassWindowFrames,validateTelaModelCombo,renderPlan,
+const { alignTo32,computeDwdSinglePassWindowFrames,durationToFrames,validateTelaModelCombo,renderPlan,
   upscalePlan,probeVideoBasic,buildMuxAudioArgs,discoverTelaMountLayout,parseTelaDoctorJson,verifyMedia,telaEnv,TelaManager } =
   await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 const config = { modelsDir:'models',spillDir:'spill',exePath:path.join('bin','tela.exe'),ffmpegDir:'tools',
@@ -51,7 +51,7 @@ test('INT4 text encoder w4a8 priority and durationSec frame mapping', () => {
   assert.equal(int4.body.frames,73);
   assert.equal(int4.body.window_frames,73);
   const d15 = renderPlan(config,{...request,durationSec:15},[]);
-  assert.equal(d15.body.frames,361);
+  assert.equal(d15.body.frames,362);
   assert.equal(d15.body.window_frames,362);
 });
 
@@ -225,4 +225,57 @@ test('telaManager allows continuing from tela-up and tela-bgm outputs', () => {
   assert.equal(re.test('tela-up-12345678-abcd-ef01-2345-6789abcdef01.mp4'), true);
   assert.equal(re.test('tela-bgm-12345678-abcd-ef01-2345-6789abcdef01.mp4'), true);
   assert.equal(re.test('../evil.mp4'), false);
+});
+
+test('durationToFrames snaps presets and custom seconds onto the H3 17k+5 frame grid', () => {
+  const expected = { 3: 73, 4: 107, 5: 124, 7: 175, 8: 192, 10: 243, 15: 362 };
+  for (const [secStr, frames] of Object.entries(expected)) {
+    const sec = Number(secStr);
+    const mapped = durationToFrames(sec);
+    assert.equal(mapped.seconds, sec);
+    assert.equal(mapped.frames, frames);
+    assert.equal((mapped.frames - 5) % 17, 0);
+    assert.equal(computeDwdSinglePassWindowFrames(mapped.frames), mapped.frames);
+  }
+
+  const d8 = renderPlan(config, { ...request, durationSec: 8 }, []);
+  assert.equal(d8.body.frames, 192);
+  assert.equal(d8.body.window_frames, 192);
+  assert.equal(value(d8.args, '--frames'), '192');
+});
+
+test('verifyMedia allows bounded raw H3 overflow for trimming while rejecting truncation and excess', () => {
+  const padded = JSON.stringify({
+    streams: [
+      { codec_type: 'video', avg_frame_rate: '24/1', duration: '8.708333', width: 2560, height: 1472 },
+      { codec_type: 'audio', duration: '8.700000' }
+    ]
+  });
+  assert.throws(() => verifyMedia(padded, 2560, 1472, 8, true), /ffprobe/);
+  const allowed = verifyMedia(padded, 2560, 1472, 8, true, 0.75);
+  assert.equal(allowed.hasAudio, true);
+  assert.equal(allowed.duration, 8.708333);
+
+  const truncated = JSON.stringify({
+    streams: [
+      { codec_type: 'video', avg_frame_rate: '24/1', duration: '7.5', width: 2560, height: 1472 },
+      { codec_type: 'audio', duration: '7.5' }
+    ]
+  });
+  assert.throws(() => verifyMedia(truncated, 2560, 1472, 8, true, 0.75), /ffprobe/);
+
+  const excessive = JSON.stringify({
+    streams: [
+      { codec_type: 'video', avg_frame_rate: '24/1', duration: '9.5', width: 2560, height: 1472 },
+      { codec_type: 'audio', duration: '9.5' }
+    ]
+  });
+  assert.throws(() => verifyMedia(excessive, 2560, 1472, 8, true, 0.75), /ffprobe/);
+
+  const videoOnly = JSON.stringify({
+    streams: [
+      { codec_type: 'video', avg_frame_rate: '24/1', duration: '8.708333', width: 2560, height: 1472 }
+    ]
+  });
+  assert.throws(() => verifyMedia(videoOnly, 2560, 1472, 8, true, 0.75), /ffprobe/);
 });

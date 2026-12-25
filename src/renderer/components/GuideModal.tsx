@@ -18,7 +18,7 @@ export const GuideModal: React.FC<Props> = ({ open, appVersion, onClose, onOpenA
         <div className="pane-header">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <BookOpen size={15} color="#8b5cf6" />
-            猫猫工作台 v{appVersion || '1.7.0'} 使用说明
+            猫猫工作台 v{appVersion || '1.7.1'} 使用说明
           </span>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             <X size={13} /> 关闭
